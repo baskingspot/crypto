@@ -1,5 +1,10 @@
+const backend = @import("backend.zig");
+
 test {
-    _ = @import("backend.zig");
+    _ = backend;
     _ = @import("backend_native.zig");
     _ = @import("backend_primitive_tests.zig");
+    if (comptime !backend.native_selected) {
+        _ = @import("backend_libcrypto_primitive_tests.zig");
+    }
 }
