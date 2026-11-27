@@ -4,14 +4,52 @@ Crypto primitives for Zig with a native or libcrypto backend behind one interfac
 
 This project is incubating. It is unstable, its API will change, and it is not ready to depend on.
 
-The exported surface includes the AEAD, key-exchange, signing, KEM, SHA-2,
-ECDSA, and entropy primitives. `ecdsa` provides the shared deterministic-nonce
-implementation used by providers and in-tree verifiers. `entropy.fill` is the
-OS CSPRNG used by key generators.
+The provider is chosen at build time. `native` uses `std.crypto` and in-tree
+primitives and needs no headers or library. `auto` detects OpenSSL, AWS-LC, or
+BoringSSL from the selected headers, and `openssl`, `aws-lc`, and `boringssl`
+name a family explicitly. The default is `native`.
+
+**The `native` backend is for development and iteration, not production.** It
+has no independent security review, and its AEAD composition is materially
+slower than a stitched libcrypto implementation. Production builds should
+select `-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
+
+## Install
+
+```sh
+zig fetch --save git+https://github.com/baskingspot/crypto
+```
+
+```zig
+const crypto = b.dependency("crypto", .{
+    .target = target,
+    .optimize = optimize,
+    .crypto = .native,
+});
+exe.root_module.addImport("crypto", crypto.module("crypto"));
+```
+
+An explicit libcrypto backend needs `pkg-config` and the library's headers and
+library on the search path. The devshell provides all three families.
+
+## Surface
+
+- `aead`: AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a keyed context,
+  with caller-supplied nonce, associated data, and a distinct argument-error set
+  from authentication failure. A failed open clears the whole output slice.
+- `x25519`, `p256`, `p384`: key agreement.
+- `sign`: private-key loading, signing, and certificate key pairing.
+- `kem`: ML-KEM parameter sets.
+- `sha2`: SHA-256 and SHA-384 over the selected backend.
+- `ecdsa`: the deterministic-nonce implementation the provider signs through
+  and in-tree verifiers use.
+- `entropy`: the OS CSPRNG used by the key generators.
+- `Backend`, `active`, `approved_only`, and the `supports*` predicates.
 
 ## Work on it
 
-`nix develop` provides the toolchain, and `just ci` runs what CI runs.
+`nix develop` provides the toolchain. `just ci` runs what CI runs, and
+`just test-aws-lc` and `just test-openssl` run the unit suite against a family.
 
 ## License
 

@@ -5,10 +5,29 @@
 default:
     @just --list
 
-[doc("Unit tests")]
+[doc("Unit tests on the default native backend")]
 [group("test")]
-test:
-    zig build test --summary all
+test: test-native
+
+[doc("Native backend, no headers or library")]
+[group("test")]
+test-native:
+    zig build test -Dcrypto=native --summary all
+
+[doc("OpenSSL backend through pkg-config")]
+[group("test")]
+test-openssl:
+    zig build test -Dcrypto=openssl --summary all
+
+[doc("AWS-LC backend through pkg-config")]
+[group("test")]
+test-aws-lc:
+    PKG_CONFIG_PATH="$TLS_AWS_LC_PKG_CONFIG_PATH" zig build test -Dcrypto=aws-lc --summary all
+
+[doc("BoringSSL backend through pkg-config")]
+[group("test")]
+test-boringssl:
+    PKG_CONFIG_PATH="$TLS_BORINGSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=boringssl --summary all
 
 [doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
@@ -29,6 +48,6 @@ fmt:
     oxfmt README.md AGENTS.md .github
     just --fmt
 
-[doc("Everything CI runs")]
+[doc("Every backend's unit suite, then lint")]
 [group("ci")]
-ci: test lint
+ci: test-native test-openssl test-aws-lc test-boringssl lint
