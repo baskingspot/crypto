@@ -17,6 +17,8 @@ pub const p384 = backend.p384;
 pub const sign = backend.sign;
 pub const kem = backend.kem_impl;
 pub const sha2 = backend.sha2;
+pub const ecdsa = @import("ecdsa.zig");
+pub const entropy = @import("entropy.zig");
 
 pub const supportsAlg = backend.supportsAlg;
 pub const supportsCurve = backend.supportsCurve;
