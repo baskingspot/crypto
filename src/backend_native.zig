@@ -818,6 +818,50 @@ pub fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
     };
 }
 
+pub fn privateKeyPairsWithCertificate(
+    key: pkey,
+    leaf_cert_der: []const u8,
+) error{InvalidEncoding}!bool {
+    // One exact DER certificate, matching the libcrypto loader's trailing-byte
+    // rejection. No signature or path validation belongs to this comparison.
+    const outer = DerElement.parse(leaf_cert_der, 0) catch
+        return error.InvalidEncoding;
+    if (outer.identifier.tag != .sequence or outer.slice.end != leaf_cert_der.len)
+        return error.InvalidEncoding;
+    const leaf = Certificate.parse(.{ .buffer = leaf_cert_der, .index = 0 }) catch
+        return error.InvalidEncoding;
+
+    switch (key) {
+        .p256_private => |*secret| {
+            const curve = switch (leaf.pub_key_algo) {
+                .X9_62_id_ecPublicKey => |curve| curve,
+                else => return false,
+            };
+            if (curve != .X9_62_prime256v1) return false;
+            const public_key = publicFromSecret(P256, secret) catch return false;
+            return mem.eql(u8, &public_key, leaf.pubKey());
+        },
+        .p384_private => |*secret| {
+            const curve = switch (leaf.pub_key_algo) {
+                .X9_62_id_ecPublicKey => |curve| curve,
+                else => return false,
+            };
+            if (curve != .secp384r1) return false;
+            const public_key = publicFromSecret(P384, secret) catch return false;
+            return mem.eql(u8, &public_key, leaf.pubKey());
+        },
+        .ed25519_private => |*keypair| {
+            switch (leaf.pub_key_algo) {
+                .curveEd25519 => {},
+                else => return false,
+            }
+            const public_key = keypair.public_key.toBytes();
+            return mem.eql(u8, &public_key, leaf.pubKey());
+        },
+        else => return false,
+    }
+}
+
 pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) ScalarKeyError!pkey {
     return p256PrivateKeyFromSecret(scalar) catch |err| switch (err) {
         // RFC 6979 §2.2 — a scalar of zero or at least the group order is not
@@ -1088,6 +1132,10 @@ test "native PKCS#8 loads P-256 and P-384 from PEM and DER" {
     var p256_der = try privateKeyFromDer(&fixtures.native_p256_pkcs8_der);
     defer freeEcKey(&p256_der);
     try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, try keyScheme(p256_der));
+    try testing.expect(try privateKeyPairsWithCertificate(
+        p256_der,
+        &fixtures.server_cert_der,
+    ));
     const p256_pem_public = try p256RawPublicKeyFromPrivate(p256_pem);
     const p256_der_public = try p256RawPublicKeyFromPrivate(p256_der);
     try testing.expectEqualSlices(u8, &p256_pem_public, &p256_der_public);
@@ -1109,6 +1157,7 @@ test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
     const fixtures = @import("fixtures");
     var der_key = try privateKeyFromDer(&fixtures.native_p256_sec1_der);
     defer freeEcKey(&der_key);
+    try testing.expect(try privateKeyPairsWithCertificate(der_key, &fixtures.server_cert_der));
 
     var crlf: [512]u8 = undefined;
     var crlf_len: usize = 0;
@@ -1232,6 +1281,7 @@ test "native PEM skips non-key blocks before the first private key" {
     combined_pem.add(fixtures.ec_p256_key_pem);
     var combined_key = try privateKeyFromPem(combined_pem.text());
     defer freeEcKey(&combined_key);
+    try testing.expect(try privateKeyPairsWithCertificate(combined_key, &fixtures.server_cert_der));
 
     // A file with no key block keeps the label error instead of the parse error.
     try testing.expectError(
@@ -1248,6 +1298,7 @@ test "native SEC1 accepts a compressed public point" {
     const fixtures = @import("fixtures");
     var key = try privateKeyFromDer(&fixtures.native_p256_sec1_compressed_der);
     defer freeEcKey(&key);
+    try testing.expect(try privateKeyPairsWithCertificate(key, &fixtures.server_cert_der));
 
     // The comparison decodes the point, so a different x is still a mismatch.
     var wrong_point = fixtures.native_p256_sec1_compressed_der;

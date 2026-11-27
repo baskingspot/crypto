@@ -773,6 +773,22 @@ fn ecCurveNid(key: *const pkey) ?c_int {
     return c.EC_GROUP_get_curve_name(group);
 }
 
+/// Check whether a private key matches one exact DER certificate. The X509 is
+/// provider-owned and freed before returning. Trailing bytes are rejected.
+pub fn privateKeyPairsWithCertificate(
+    key: *const pkey,
+    leaf_cert_der: []const u8,
+) error{InvalidEncoding}!bool {
+    errqEnter();
+    defer errqExit();
+    var ptr: ?[*]const u8 = leaf_cert_der.ptr;
+    const x509 = c.d2i_X509(null, &ptr, @intCast(leaf_cert_der.len)) orelse
+        return error.InvalidEncoding;
+    defer c.X509_free(x509);
+    if (ptr.? != leaf_cert_der.ptr + leaf_cert_der.len) return error.InvalidEncoding;
+    return c.X509_check_private_key(x509, key) == 1;
+}
+
 /// Outermost entry point (key load for signing): guards on its own and calls
 /// the unguarded p256 impl — a guard in the impl would nest behind this one
 /// (#88 finding 2, see the hygiene comment above).

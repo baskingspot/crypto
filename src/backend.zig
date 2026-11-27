@@ -319,6 +319,13 @@ pub const sign = struct {
         return sign_impl.keyScheme(key);
     }
 
+    pub inline fn privateKeyPairsWithCertificate(
+        key: pkey,
+        leaf_cert_der: []const u8,
+    ) error{InvalidEncoding}!bool {
+        return sign_impl.privateKeyPairsWithCertificate(key, leaf_cert_der);
+    }
+
     pub inline fn privateKeyFromP256Scalar(scalar: *const [32]u8) ScalarKeyError!pkey {
         return sign_impl.privateKeyFromP256Scalar(scalar);
     }
