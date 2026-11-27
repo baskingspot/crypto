@@ -6,5 +6,6 @@ test {
     _ = @import("backend_primitive_tests.zig");
     if (comptime !backend.native_selected) {
         _ = @import("backend_libcrypto_primitive_tests.zig");
+        _ = @import("backend_native_mlkem_tests.zig");
     }
 }
