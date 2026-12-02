@@ -19,3 +19,7 @@ All notable changes to crypto are recorded here. The format follows
   and `crypto.mldsa.supportsSign` reports header-backed availability. Every
   backend hedges: the libcrypto backends use the provider RNG, and native
   draws its noise from the entropy seam.
+
+### Fixed
+
+- Native Linux builds without libc use the kernel `getrandom` syscall for entropy.
