@@ -16,5 +16,6 @@ All notable changes to crypto are recorded here. The format follows
   availability.
 - ML-DSA signing: `crypto.mldsa.sign` signs FIPS 204 pure-mode messages (empty
   context) from a 32-byte seed (`crypto.mldsa.seed_len`) for all three sets,
-  and `crypto.mldsa.supportsSign` reports header-backed availability. Native
-  signs deterministically; the libcrypto backends hedge with the provider RNG.
+  and `crypto.mldsa.supportsSign` reports header-backed availability. Every
+  backend hedges: the libcrypto backends use the provider RNG, and native
+  draws its noise from the entropy seam.

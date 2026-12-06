@@ -387,11 +387,11 @@ pub const mldsa = struct {
     }
 
     /// FIPS 204 ML-DSA.Sign, pure mode, empty context string.
-    /// `seed` is the 32-byte FIPS 204 private seed. Native signs
-    /// deterministically; the libcrypto backends hedge with the provider RNG,
-    /// so signatures are interoperable but not byte-identical across
-    /// backends. The signature length is checked here before any backend
-    /// call; the returned slice is exactly `signatureLen(parameter_set)`.
+    /// `seed` is the 32-byte FIPS 204 private seed. Every backend hedges:
+    /// libcrypto uses the provider RNG and native draws from the entropy
+    /// seam, so signatures are interoperable but not byte-identical across
+    /// calls or backends. The signature length is checked here before any
+    /// backend call; the returned slice is exactly `signatureLen(parameter_set)`.
     pub fn sign(
         parameter_set: MldsaParameterSet,
         seed: *const [seed_len]u8,
