@@ -296,9 +296,10 @@ pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
 }
 
 /// FIPS 204 ML-DSA.Sign, pure mode with the empty context string. `seed` is
-/// the 32-byte FIPS 204 private seed. Native signs deterministically (noise
-/// null); the libcrypto backends hedge with the provider RNG, so signatures
-/// are interoperable but not byte-identical across backends.
+/// the 32-byte FIPS 204 private seed. Every backend hedges: the libcrypto
+/// provider draws its own randomness, and native draws 32 bytes from the
+/// entropy seam. Signatures are interoperable but not byte-identical across
+/// calls or backends.
 pub fn mldsaSign(
     parameter_set: MldsaParameterSet,
     seed: *const [32]u8,
@@ -314,8 +315,13 @@ pub fn mldsaSign(
             };
             if (out.len < M.Signature.encoded_length) return error.BufferTooShort;
 
-            const keys = M.newKeyFromSeed(seed);
-            var signer = keys.sk.signer(null) catch unreachable;
+            var keys = M.newKeyFromSeed(seed);
+            defer crypto.secureZero(u8, mem.asBytes(&keys));
+            var noise: [M.noise_length]u8 = undefined;
+            defer crypto.secureZero(u8, &noise);
+            entropy.fill(&noise);
+            var signer = keys.sk.signer(noise) catch unreachable;
+            defer crypto.secureZero(u8, mem.asBytes(&signer));
             signer.update(message);
             const bytes = signer.finalize().toBytes();
             @memcpy(out[0..bytes.len], &bytes);
