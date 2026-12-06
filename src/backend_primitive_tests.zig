@@ -957,3 +957,143 @@ test "backend.mldsa: tampered and short inputs map to the named errors" {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// ML-DSA — signing seam (FIPS 204, pure mode, empty context)
+// ---------------------------------------------------------------------------
+
+const MldsaSignFixture = struct {
+    seed: *const [backend.mldsa.seed_len]u8,
+    public_key: []const u8,
+    signature: []const u8,
+};
+
+fn mldsaSignFixture(comptime set: backend.mldsa.ParameterSet) MldsaSignFixture {
+    return switch (set) {
+        .mldsa44 => .{
+            .seed = &fixtures.mldsa44_sign_seed,
+            .public_key = &fixtures.mldsa44_sign_public_key,
+            .signature = &fixtures.mldsa44_sign_signature,
+        },
+        .mldsa65 => .{
+            .seed = &fixtures.mldsa65_sign_seed,
+            .public_key = &fixtures.mldsa65_sign_public_key,
+            .signature = &fixtures.mldsa65_sign_signature,
+        },
+        .mldsa87 => .{
+            .seed = &fixtures.mldsa87_sign_seed,
+            .public_key = &fixtures.mldsa87_sign_public_key,
+            .signature = &fixtures.mldsa87_sign_signature,
+        },
+    };
+}
+
+// `supportsSign` must fold at comptime like `supports`: tls gates its
+// advertised schemes on it and cannot read a runtime capability there.
+test "backend.mldsa: supportsSign folds at comptime" {
+    comptime {
+        _ = backend.mldsa.supportsSign(.mldsa44);
+        _ = backend.mldsa.supportsSign(.mldsa65);
+        _ = backend.mldsa.supportsSign(.mldsa87);
+    }
+}
+
+// The seed fixtures are FIPS 204 private seeds from OpenSSL seed-only keys:
+// signing with one must produce a signature that verifies against the
+// independently generated public key on every lane that can sign. Native
+// output is deterministic; the libcrypto lanes hedge, so only the verify
+// result is compared. The committed OpenSSL signature is checked too, which
+// pins the seed/public-key pairing.
+test "backend.mldsa: sign with fixture seeds verifies against fixture public keys" {
+    inline for (std.enums.values(backend.mldsa.ParameterSet)) |set| {
+        if (comptime !backend.mldsa.supportsSign(set)) return error.SkipZigTest;
+        const fixture = mldsaSignFixture(set);
+        try testing.expectEqual(@as(usize, backend.mldsa.seed_len), fixture.seed.len);
+        try testing.expectEqual(
+            @as(usize, set.publicKeyLen()),
+            fixture.public_key.len,
+        );
+        try testing.expectEqual(
+            @as(usize, set.signatureLen()),
+            fixture.signature.len,
+        );
+
+        try backend.mldsa.verify(
+            set,
+            fixture.public_key,
+            fixtures.mldsa_message,
+            fixture.signature,
+        );
+
+        var out: [backend.mldsa.ParameterSet.max_signature_len]u8 = undefined;
+        const signature = try backend.mldsa.sign(
+            set,
+            fixture.seed,
+            fixtures.mldsa_message,
+            &out,
+        );
+        try testing.expectEqual(@as(usize, set.signatureLen()), signature.len);
+        try backend.mldsa.verify(
+            set,
+            fixture.public_key,
+            fixtures.mldsa_message,
+            signature,
+        );
+    }
+}
+
+// A flipped byte in the produced signature is a verification failure.
+test "backend.mldsa: tampered sign output fails verification" {
+    inline for (std.enums.values(backend.mldsa.ParameterSet)) |set| {
+        if (comptime !backend.mldsa.supportsSign(set)) return error.SkipZigTest;
+        const fixture = mldsaSignFixture(set);
+
+        var out: [backend.mldsa.ParameterSet.max_signature_len]u8 = undefined;
+        const signature = try backend.mldsa.sign(
+            set,
+            fixture.seed,
+            fixtures.mldsa_message,
+            &out,
+        );
+        var tampered: [backend.mldsa.ParameterSet.max_signature_len]u8 = undefined;
+        @memcpy(tampered[0..signature.len], signature);
+        tampered[0] ^= 1;
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            backend.mldsa.verify(
+                set,
+                fixture.public_key,
+                fixtures.mldsa_message,
+                tampered[0..signature.len],
+            ),
+        );
+    }
+}
+
+// The facade checks `signatureLen` before any backend call: one byte short is
+// BufferTooShort, exactly signatureLen succeeds and returns that length.
+test "backend.mldsa: sign enforces the signatureLen buffer contract" {
+    inline for (std.enums.values(backend.mldsa.ParameterSet)) |set| {
+        if (comptime !backend.mldsa.supportsSign(set)) return error.SkipZigTest;
+        const fixture = mldsaSignFixture(set);
+        const signature_len = @as(usize, set.signatureLen());
+
+        var out: [backend.mldsa.ParameterSet.max_signature_len]u8 = undefined;
+        try testing.expectError(
+            error.BufferTooShort,
+            backend.mldsa.sign(
+                set,
+                fixture.seed,
+                fixtures.mldsa_message,
+                out[0 .. signature_len - 1],
+            ),
+        );
+        const signature = try backend.mldsa.sign(
+            set,
+            fixture.seed,
+            fixtures.mldsa_message,
+            out[0..signature_len],
+        );
+        try testing.expectEqual(signature_len, signature.len);
+    }
+}

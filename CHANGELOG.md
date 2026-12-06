@@ -13,4 +13,8 @@ All notable changes to crypto are recorded here. The format follows
 - ML-DSA verification: `crypto.mldsa.verify` checks FIPS 204 pure-mode signatures
   (empty context) for ML-DSA-44, ML-DSA-65, and ML-DSA-87 from raw public-key
   bytes on every backend, and `crypto.mldsa.supports` reports header-backed
-  availability. Signing is not included.
+  availability.
+- ML-DSA signing: `crypto.mldsa.sign` signs FIPS 204 pure-mode messages (empty
+  context) from a 32-byte seed (`crypto.mldsa.seed_len`) for all three sets,
+  and `crypto.mldsa.supportsSign` reports header-backed availability. Native
+  signs deterministically; the libcrypto backends hedge with the provider RNG.

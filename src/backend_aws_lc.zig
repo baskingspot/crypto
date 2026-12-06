@@ -173,6 +173,48 @@ fn mldsaVerifySet(
     return compat.digestVerifyOnce(key, message, signature);
 }
 
+pub const MldsaSignError = compat.MldsaSignError;
+
+pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return @hasDecl(c, "EVP_PKEY_pqdsa_new_raw_private_key");
+}
+
+/// FIPS 204 ML-DSA.Sign, pure mode with the empty context string. AWS-LC
+/// loads the 32-byte seed through the PQDSA constructor and signs through the
+/// same one-shot EVP sequence as OpenSSL. The library RNG hedges each
+/// signature, so the output is not deterministic.
+pub fn mldsaSign(
+    parameter_set: MldsaParameterSet,
+    seed: *const [32]u8,
+    message: []const u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    compat.errqEnter();
+    defer compat.errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSignSupports(set))
+            mldsaSignSet(set, seed, message, out)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaSignSet(
+    comptime set: MldsaParameterSet,
+    seed: *const [32]u8,
+    message: []const u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    const key = c.EVP_PKEY_pqdsa_new_raw_private_key(
+        mldsaNid(set),
+        seed,
+        seed.len,
+    ) orelse return error.LibcryptoFailed;
+    defer c.EVP_PKEY_free(key);
+    return compat.digestSignOnce(key, message, out);
+}
+
 pub const freeKey = compat.freeKey;
 pub const freeEcKey = compat.freeEcKey;
 

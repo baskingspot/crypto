@@ -224,6 +224,11 @@ pub const MldsaError = error{
     LibcryptoFailed,
 };
 
+pub const MldsaSignError = error{
+    BufferTooShort,
+    LibcryptoFailed,
+};
+
 /// FIPS 204 ML-DSA.Verify, pure mode with the empty context string.
 /// The loader string selects the set; the key and the MD_CTX are freed on
 /// every path inside the error-queue guard.
@@ -258,6 +263,80 @@ fn mldsaVerifySet(
     ) orelse return error.LibcryptoFailed;
     defer c.EVP_PKEY_free(key);
     return digestVerifyOnce(key, message, signature);
+}
+
+/// Comptime-known. The seed parameter is the one ML-DSA signing knob the
+/// OpenSSL 3.x provider exposes by name; the header must carry it for the
+/// `OSSL_PARAM` load below to compile and run.
+pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return mldsa_supported and @hasDecl(c, "OSSL_PKEY_PARAM_ML_DSA_SEED");
+}
+
+/// FIPS 204 ML-DSA.Sign, pure mode with the empty context string. `seed` is
+/// the 32-byte FIPS 204 private seed, loaded through the provider API; the
+/// provider RNG hedges each signature, so the output is not deterministic.
+pub fn mldsaSign(
+    parameter_set: MldsaParameterSet,
+    seed: *const [32]u8,
+    message: []const u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    errqEnter();
+    defer errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSignSupports(set))
+            mldsaSignSet(set, seed, message, out)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaSignSet(
+    comptime set: MldsaParameterSet,
+    seed: *const [32]u8,
+    message: []const u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    const ctx = c.EVP_PKEY_CTX_new_from_name(null, mldsaName(set), null) orelse
+        return error.LibcryptoFailed;
+    defer c.EVP_PKEY_CTX_free(ctx);
+    if (c.EVP_PKEY_fromdata_init(ctx) != 1) return error.LibcryptoFailed;
+
+    var key: ?*pkey = null;
+    defer c.EVP_PKEY_free(key);
+    var params = [2]c.OSSL_PARAM{
+        c.OSSL_PARAM_construct_octet_string(
+            c.OSSL_PKEY_PARAM_ML_DSA_SEED,
+            @constCast(seed),
+            seed.len,
+        ),
+        c.OSSL_PARAM_construct_end(),
+    };
+    if (c.EVP_PKEY_fromdata(ctx, &key, c.EVP_PKEY_KEYPAIR, &params) != 1 or key == null)
+        return error.LibcryptoFailed;
+    return digestSignOnce(key.?, message, out);
+}
+
+/// One-shot `EVP_DigestSign` with a NULL digest: the only signing form the
+/// three libcrypto families share for ML-DSA. Unguarded — the ML-DSA wrappers
+/// are the outermost entry points and own the `errqEnter`/`errqExit` pair,
+/// and a nested guard would drain the caller's entries on the BoringSSL-family
+/// queues (#88 finding 2).
+pub fn digestSignOnce(
+    key: *pkey,
+    message: []const u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    const ctx = c.EVP_MD_CTX_new() orelse return error.LibcryptoFailed;
+    defer c.EVP_MD_CTX_free(ctx);
+    if (c.EVP_DigestSignInit(ctx, null, null, null, key) != 1)
+        return error.LibcryptoFailed;
+    var len: usize = out.len;
+    if (c.EVP_DigestSign(ctx, out.ptr, &len, message.ptr, message.len) != 1)
+        return error.LibcryptoFailed;
+    if (len != out.len) return error.LibcryptoFailed;
+    return out[0..len];
 }
 
 /// One-shot `EVP_DigestVerify` with a NULL digest: the only verify form the

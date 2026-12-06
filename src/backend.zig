@@ -361,15 +361,46 @@ pub const sign = struct {
 pub const mldsa = struct {
     pub const ParameterSet = MldsaParameterSet;
 
+    /// FIPS 204 §3.2 — every parameter set takes a 32-byte private seed.
+    pub const seed_len = 32;
+
     pub const VerifyError = error{
         InvalidEncoding,
         SignatureVerificationFailed,
         LibcryptoFailed,
     };
 
+    pub const SignError = error{
+        BufferTooShort,
+        LibcryptoFailed,
+    };
+
     /// Comptime-known. False when the selected headers lack the symbols.
     pub inline fn supports(parameter_set: MldsaParameterSet) bool {
         return mldsa_impl.mldsaSupports(parameter_set);
+    }
+
+    /// Comptime-known. False when the selected headers lack the signing
+    /// loader or its seed parameter.
+    pub inline fn supportsSign(parameter_set: MldsaParameterSet) bool {
+        return mldsa_impl.mldsaSignSupports(parameter_set);
+    }
+
+    /// FIPS 204 ML-DSA.Sign, pure mode, empty context string.
+    /// `seed` is the 32-byte FIPS 204 private seed. Native signs
+    /// deterministically; the libcrypto backends hedge with the provider RNG,
+    /// so signatures are interoperable but not byte-identical across
+    /// backends. The signature length is checked here before any backend
+    /// call; the returned slice is exactly `signatureLen(parameter_set)`.
+    pub fn sign(
+        parameter_set: MldsaParameterSet,
+        seed: *const [seed_len]u8,
+        message: []const u8,
+        out: []u8,
+    ) SignError![]const u8 {
+        const signature_len = @as(usize, parameter_set.signatureLen());
+        if (out.len < signature_len) return error.BufferTooShort;
+        return mldsa_impl.mldsaSign(parameter_set, seed, message, out[0..signature_len]);
     }
 
     /// FIPS 204 ML-DSA.Verify, pure mode, empty context string.

@@ -32,6 +32,11 @@
 #include <openssl/ec.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
+#if !defined(OPENSSL_IS_AWSLC) && !defined(OPENSSL_IS_BORINGSSL)
+// OSSL_PKEY_PARAM_ML_DSA_SEED (the FIPS 204 seed parameter). The provider
+// API exists only on OpenSSL 3.x; the BoringSSL family has its own loaders.
+#include <openssl/core_names.h>
+#endif
 #include <openssl/obj_mac.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>

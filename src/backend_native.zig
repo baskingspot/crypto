@@ -283,6 +283,47 @@ pub fn mldsaVerify(
     }
 }
 
+pub const MldsaSignError = error{
+    BufferTooShort,
+    LibcryptoFailed,
+};
+
+/// FIPS 204 is in Zig 0.17.0's standard library for all three sets, so the
+/// native backend claims no signing capability gap here.
+pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return true;
+}
+
+/// FIPS 204 ML-DSA.Sign, pure mode with the empty context string. `seed` is
+/// the 32-byte FIPS 204 private seed. Native signs deterministically (noise
+/// null); the libcrypto backends hedge with the provider RNG, so signatures
+/// are interoperable but not byte-identical across backends.
+pub fn mldsaSign(
+    parameter_set: MldsaParameterSet,
+    seed: *const [32]u8,
+    message: []const u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| {
+            const M = switch (set) {
+                .mldsa44 => crypto.sign.mldsa.MLDSA44,
+                .mldsa65 => crypto.sign.mldsa.MLDSA65,
+                .mldsa87 => crypto.sign.mldsa.MLDSA87,
+            };
+            if (out.len < M.Signature.encoded_length) return error.BufferTooShort;
+
+            const keys = M.newKeyFromSeed(seed);
+            var signer = keys.sk.signer(null) catch unreachable;
+            signer.update(message);
+            const bytes = signer.finalize().toBytes();
+            @memcpy(out[0..bytes.len], &bytes);
+            return out[0..bytes.len];
+        },
+    }
+}
+
 /// Inline keys keep native construction allocation-free. Libcrypto backends
 /// use a pointer at the same facade boundary.
 pub const pkey = union(enum) {

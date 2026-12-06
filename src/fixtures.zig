@@ -411,3 +411,29 @@ pub const mldsa65_public_key = hex(@embedFile("fixtures/mldsa65_public_key.hex")
 pub const mldsa65_signature = hex(@embedFile("fixtures/mldsa65_signature.hex"));
 pub const mldsa87_public_key = hex(@embedFile("fixtures/mldsa87_public_key.hex"));
 pub const mldsa87_signature = hex(@embedFile("fixtures/mldsa87_signature.hex"));
+
+// ML-DSA signing fixtures: a second seed-only key per set over the same
+// message. The committed seed is the 32-byte FIPS 204 private seed from the
+// PKCS#8 inner OCTET STRING (the `80 20`-prefixed value selected by
+// `-strparse 18`); the public key is the raw encoding (the last
+// `publicKeyLen` bytes of the SubjectPublicKeyInfo DER); the signature is one
+// OpenSSL 3.6.5 signature over `mldsa_message`. Provenance per set (ML-DSA-44
+// shown; use ML-DSA-65/ML-DSA-87 and 1952/2592 for the others):
+//
+//     openssl genpkey -algorithm ML-DSA-44 \
+//         -provparam ml-dsa.output_formats=seed-only -out key.pem
+//     openssl asn1parse -in key.pem -inform PEM -strparse 18 -out inner.der -noout
+//     tail -c 32 inner.der > seed.bin
+//     openssl pkey -in key.pem -pubout -outform DER | tail -c 1312 > public_key.bin
+//     printf '%s' 'baskingspot/crypto ML-DSA verify fixture' > msg
+//     openssl pkeyutl -sign -inkey key.pem -rawin -in msg -out signature.bin
+
+pub const mldsa44_sign_seed = hex(@embedFile("fixtures/mldsa44_sign_seed.hex"));
+pub const mldsa44_sign_public_key = hex(@embedFile("fixtures/mldsa44_sign_public_key.hex"));
+pub const mldsa44_sign_signature = hex(@embedFile("fixtures/mldsa44_sign_signature.hex"));
+pub const mldsa65_sign_seed = hex(@embedFile("fixtures/mldsa65_sign_seed.hex"));
+pub const mldsa65_sign_public_key = hex(@embedFile("fixtures/mldsa65_sign_public_key.hex"));
+pub const mldsa65_sign_signature = hex(@embedFile("fixtures/mldsa65_sign_signature.hex"));
+pub const mldsa87_sign_seed = hex(@embedFile("fixtures/mldsa87_sign_seed.hex"));
+pub const mldsa87_sign_public_key = hex(@embedFile("fixtures/mldsa87_sign_public_key.hex"));
+pub const mldsa87_sign_signature = hex(@embedFile("fixtures/mldsa87_sign_signature.hex"));
