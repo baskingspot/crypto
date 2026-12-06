@@ -18,6 +18,7 @@ const assert = std.debug.assert;
 const c = @import("c_openssl.zig").openssl;
 const compat = @import("backend_openssl.zig");
 const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
+const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
 const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
 const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
 
@@ -123,6 +124,59 @@ pub fn kemDecapsulate(
         key,
     ) != 1) return error.LibcryptoFailed;
     return secret_out[0..secret_len];
+}
+
+pub const MldsaError = compat.MldsaError;
+
+const mldsa_supported = @hasDecl(c, "EVP_pkey_ml_dsa_44") and
+    @hasDecl(c, "EVP_pkey_ml_dsa_65") and
+    @hasDecl(c, "EVP_pkey_ml_dsa_87");
+
+pub fn mldsaSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return mldsa_supported;
+}
+
+fn mldsaAlgorithm(comptime set: MldsaParameterSet) *const c.EVP_PKEY_ALG {
+    return switch (set) {
+        .mldsa44 => c.EVP_pkey_ml_dsa_44() orelse unreachable,
+        .mldsa65 => c.EVP_pkey_ml_dsa_65() orelse unreachable,
+        .mldsa87 => c.EVP_pkey_ml_dsa_87() orelse unreachable,
+    };
+}
+
+/// FIPS 204 ML-DSA.Verify, pure mode with the empty context string. BoringSSL
+/// loads ML-DSA keys from the EVP_PKEY_ALG constructor and verifies through
+/// the same one-shot EVP sequence as OpenSSL.
+pub fn mldsaVerify(
+    parameter_set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    compat.errqEnter();
+    defer compat.errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSupports(set))
+            mldsaVerifySet(set, public_key, message, signature)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaVerifySet(
+    comptime set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    const key = c.EVP_PKEY_from_raw_public_key(
+        mldsaAlgorithm(set),
+        public_key.ptr,
+        public_key.len,
+    ) orelse return error.LibcryptoFailed;
+    defer c.EVP_PKEY_free(key);
+    return compat.digestVerifyOnce(key, message, signature);
 }
 
 pub const freeKey = compat.freeKey;

@@ -10,3 +10,7 @@ All notable changes to crypto are recorded here. The format follows
 - The provider seam extracted from `tls`: AEAD, X25519, P-256, P-384, signing,
   ML-KEM, SHA-2, ECDSA, and entropy, with `native`, OpenSSL, AWS-LC, and
   BoringSSL backends behind one interface and a build-time family selection.
+- ML-DSA verification: `crypto.mldsa.verify` checks FIPS 204 pure-mode signatures
+  (empty context) for ML-DSA-44, ML-DSA-65, and ML-DSA-87 from raw public-key
+  bytes on every backend, and `crypto.mldsa.supports` reports header-backed
+  availability. Signing is not included.

@@ -6,6 +6,7 @@ const c_openssl = @import("c_openssl.zig");
 const c = c_openssl.openssl;
 const ecdsa = @import("ecdsa.zig");
 const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
+const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
 const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
 const CurveId = @import("types.zig").CurveId;
 const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
@@ -195,6 +196,95 @@ pub fn kemDecapsulate(
         ciphertext.len,
     ) != 1) return error.LibcryptoFailed;
     return secret_out[0..secret_len];
+}
+
+/// FIPS 204 verification. The fail-closed capability rule from the seam memo:
+/// the header must name all three sets, because the loader is selected by
+/// name and a runtime library older than the headers fails at load time.
+const mldsa_supported = @hasDecl(c, "EVP_PKEY_ML_DSA_44") and
+    @hasDecl(c, "EVP_PKEY_ML_DSA_65") and
+    @hasDecl(c, "EVP_PKEY_ML_DSA_87");
+
+pub fn mldsaSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return mldsa_supported;
+}
+
+fn mldsaName(comptime set: MldsaParameterSet) [*:0]const u8 {
+    return switch (set) {
+        .mldsa44 => "ML-DSA-44",
+        .mldsa65 => "ML-DSA-65",
+        .mldsa87 => "ML-DSA-87",
+    };
+}
+
+pub const MldsaError = error{
+    InvalidEncoding,
+    SignatureVerificationFailed,
+    LibcryptoFailed,
+};
+
+/// FIPS 204 ML-DSA.Verify, pure mode with the empty context string.
+/// The loader string selects the set; the key and the MD_CTX are freed on
+/// every path inside the error-queue guard.
+pub fn mldsaVerify(
+    parameter_set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    errqEnter();
+    defer errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSupports(set))
+            mldsaVerifySet(set, public_key, message, signature)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaVerifySet(
+    comptime set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    const key = c.EVP_PKEY_new_raw_public_key_ex(
+        null,
+        mldsaName(set),
+        null,
+        public_key.ptr,
+        public_key.len,
+    ) orelse return error.LibcryptoFailed;
+    defer c.EVP_PKEY_free(key);
+    return digestVerifyOnce(key, message, signature);
+}
+
+/// One-shot `EVP_DigestVerify` with a NULL digest: the only verify form the
+/// three libcrypto families share for ML-DSA. Unguarded — the ML-DSA wrappers
+/// are the outermost entry points and own the `errqEnter`/`errqExit` pair,
+/// and a nested guard would drain the caller's entries on the BoringSSL-family
+/// queues (#88 finding 2).
+pub fn digestVerifyOnce(
+    key: *pkey,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    const ctx = c.EVP_MD_CTX_new() orelse return error.LibcryptoFailed;
+    defer c.EVP_MD_CTX_free(ctx);
+    if (c.EVP_DigestVerifyInit(ctx, null, null, null, key) != 1)
+        return error.LibcryptoFailed;
+    return switch (c.EVP_DigestVerify(
+        ctx,
+        signature.ptr,
+        signature.len,
+        message.ptr,
+        message.len,
+    )) {
+        1 => {},
+        0 => error.SignatureVerificationFailed,
+        else => error.LibcryptoFailed,
+    };
 }
 
 pub fn freeKey(key: anytype) void {

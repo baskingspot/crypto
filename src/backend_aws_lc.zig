@@ -17,6 +17,7 @@ const assert = std.debug.assert;
 const c = @import("c_openssl.zig").openssl;
 const compat = @import("backend_openssl.zig");
 const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
+const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
 const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
 const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
 
@@ -121,6 +122,55 @@ pub fn kemDecapsulate(
         ciphertext.len,
     ) != 1) return error.LibcryptoFailed;
     return secret_out[0..secret_len];
+}
+
+pub const MldsaError = compat.MldsaError;
+
+pub fn mldsaSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return @hasDecl(c, "EVP_PKEY_pqdsa_new_raw_public_key");
+}
+
+fn mldsaNid(comptime set: MldsaParameterSet) c_int {
+    return switch (set) {
+        .mldsa44 => c.NID_MLDSA44,
+        .mldsa65 => c.NID_MLDSA65,
+        .mldsa87 => c.NID_MLDSA87,
+    };
+}
+
+/// FIPS 204 ML-DSA.Verify, pure mode with the empty context string. AWS-LC
+/// loads ML-DSA keys through the PQDSA constructor and verifies through the
+/// same one-shot EVP sequence as OpenSSL.
+pub fn mldsaVerify(
+    parameter_set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    compat.errqEnter();
+    defer compat.errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSupports(set))
+            mldsaVerifySet(set, public_key, message, signature)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaVerifySet(
+    comptime set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    const key = c.EVP_PKEY_pqdsa_new_raw_public_key(
+        mldsaNid(set),
+        public_key.ptr,
+        public_key.len,
+    ) orelse return error.LibcryptoFailed;
+    defer c.EVP_PKEY_free(key);
+    return compat.digestVerifyOnce(key, message, signature);
 }
 
 pub const freeKey = compat.freeKey;

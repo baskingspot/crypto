@@ -1,4 +1,6 @@
 //! Provider test fixtures, extracted from the tls fixture archive.
+const std = @import("std");
+
 pub const ec_p256_key_pem = @embedFile("fixtures/ec_p256_key_pem");
 pub const ec_p384_key_pem = @embedFile("fixtures/ec_p384_key_pem");
 pub const ec_p521_key_pem = @embedFile("fixtures/ec_p521_key_pem");
@@ -379,3 +381,33 @@ pub const server_ecdsa_scalar = [_]u8{
     0x70, 0x06, 0x38, 0x22, 0x02, 0xbc, 0x07, 0x8c, 0x9b, 0xc3, 0x1d, 0x21,
     0x80, 0xf1, 0x34, 0xb2, 0x22, 0x0e, 0x69, 0xe6,
 };
+
+// FIPS 204 raw public keys and signatures. Each pair was generated with
+// OpenSSL 3.6.5 from a seed-only private key, the output format ML-DSA signing
+// fixtures must use:
+//
+//     openssl genpkey -algorithm ML-DSA-44 \
+//         -provparam ml-dsa.output_formats=seed-only -out key.pem
+//     openssl pkey -in key.pem -pubout -outform DER
+//     openssl pkeyutl -sign -inkey key.pem -rawin -in msg -out signature
+//
+// The key file is SubjectPublicKeyInfo; the committed bytes are the raw FIPS
+// 204 public key (the BIT STRING contents), not the DER wrapper. The message
+// is `mldsa_message`; signatures are pure ML-DSA with the empty FIPS 204
+// context. The `.hex` files carry one unbroken lowercase hex string because
+// the tls fixture policy rejects tracked binary blobs.
+fn hex(comptime encoded: []const u8) [encoded.len / 2]u8 {
+    @setEvalBranchQuota(2 * encoded.len + 1_000);
+    var out: [encoded.len / 2]u8 = undefined;
+    _ = std.fmt.hexToBytes(&out, encoded) catch unreachable;
+    return out;
+}
+
+pub const mldsa_message = "baskingspot/crypto ML-DSA verify fixture";
+
+pub const mldsa44_public_key = hex(@embedFile("fixtures/mldsa44_public_key.hex"));
+pub const mldsa44_signature = hex(@embedFile("fixtures/mldsa44_signature.hex"));
+pub const mldsa65_public_key = hex(@embedFile("fixtures/mldsa65_public_key.hex"));
+pub const mldsa65_signature = hex(@embedFile("fixtures/mldsa65_signature.hex"));
+pub const mldsa87_public_key = hex(@embedFile("fixtures/mldsa87_public_key.hex"));
+pub const mldsa87_signature = hex(@embedFile("fixtures/mldsa87_signature.hex"));
