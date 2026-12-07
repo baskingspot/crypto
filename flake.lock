@@ -3,18 +3,17 @@
     "baskingspot": {
       "inputs": {
         "flake-parts": "flake-parts",
-        "mattware": "mattware",
         "nixpkgs": [
           "nixpkgs"
         ],
-        "treefmt-nix": "treefmt-nix_2"
+        "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1795657296,
-        "narHash": "sha256-9BHRYOi+QAf4BV6S102mKVNAw9TSUq3ren3REDoXvdU=",
+        "lastModified": 1796234846,
+        "narHash": "sha256-5JccdjGJNi1Q/aoiDxNneO+DTV0ZvyprbYFyp7B2HK0=",
         "owner": "baskingspot",
         "repo": "nix",
-        "rev": "b2d140e706b0ad80e92d8d2db9f64295e230cc32",
+        "rev": "cf798f0d4911bc190fea23dad1e088d22673abc3",
         "type": "github"
       },
       "original": {
@@ -44,60 +43,38 @@
     "mattware": {
       "inputs": {
         "nixpkgs": [
-          "baskingspot",
           "nixpkgs"
         ],
-        "treefmt-nix": "treefmt-nix"
+        "treefmt-nix": "treefmt-nix_2"
       },
       "locked": {
-        "lastModified": 1795230636,
-        "narHash": "sha256-8AU31gSSdr87mJBhqVHeP7rlAk0xpsZCsE1f65ksy20=",
+        "lastModified": 1796439891,
+        "narHash": "sha256-cRpj0PASjrt0zPSkUG+U5v13jyG6Xv4XXIUf+ukjKXI=",
         "owner": "mattrobenolt",
         "repo": "nixpkgs",
-        "rev": "c845514a95629a1656034c21b16e807d4c936bd6",
+        "rev": "317cf787a3090cdff92ce548a33f15fbe9cc7674",
         "type": "github"
       },
       "original": {
         "owner": "mattrobenolt",
         "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "mattware_2": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "treefmt-nix": "treefmt-nix_3"
-      },
-      "locked": {
-        "lastModified": 1793394364,
-        "narHash": "sha256-XhAnUx+fIXHPb70n9WrKkvHzr6NmnBiqs8eAJk1/Iso=",
-        "owner": "mattrobenolt",
-        "repo": "nixpkgs",
-        "rev": "488532ddc011f43508a593c088ed47440ea13fa5",
-        "type": "github"
-      },
-      "original": {
-        "owner": "mattrobenolt",
-        "repo": "nixpkgs",
-        "rev": "488532ddc011f43508a593c088ed47440ea13fa5",
+        "rev": "317cf787a3090cdff92ce548a33f15fbe9cc7674",
         "type": "github"
       }
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1792773339,
-        "narHash": "sha256-rZLrzrC6i+jnTAlvPZHogKDulY7WWDEv9hJeHieO7Zw=",
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
         "owner": "nixos",
         "repo": "nixpkgs",
-        "rev": "3ec636362e1816bc2f0888fa0fa2c69f1bc9e504",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       },
       "original": {
         "owner": "nixos",
         "repo": "nixpkgs",
-        "rev": "3ec636362e1816bc2f0888fa0fa2c69f1bc9e504",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       }
     },
@@ -123,7 +100,7 @@
           "baskingspot",
           "flake-parts"
         ],
-        "mattware": "mattware_2",
+        "mattware": "mattware",
         "nixpkgs": "nixpkgs"
       }
     },
@@ -131,16 +108,15 @@
       "inputs": {
         "nixpkgs": [
           "baskingspot",
-          "mattware",
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791885023,
-        "narHash": "sha256-C3alQ2MEt0zVrUSho5NUDo3jmhbff72++bfwoqT9Omo=",
+        "lastModified": 1795894162,
+        "narHash": "sha256-gd/ELBtxxNGVD6f4pGBsQw3E/Yd6u0qfbZHT2E7NGvQ=",
         "owner": "numtide",
         "repo": "treefmt-nix",
-        "rev": "0d6d739a833ba9a9c93034862e4a7b061a062a1c",
+        "rev": "36bb2486e0426bb2b4bee60f62378aa45f8a74e2",
         "type": "github"
       },
       "original": {
@@ -150,27 +126,6 @@
       }
     },
     "treefmt-nix_2": {
-      "inputs": {
-        "nixpkgs": [
-          "baskingspot",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795173499,
-        "narHash": "sha256-J8IYl3oEdctyvBgWr+/L01MY5Xm0TU4WXwZDccN5jjk=",
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "rev": "a0a97e31a897a3537eea5c49df4f8adaa83b3b37",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "type": "github"
-      }
-    },
-    "treefmt-nix_3": {
       "inputs": {
         "nixpkgs": [
           "mattware",

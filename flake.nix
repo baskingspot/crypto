@@ -1,13 +1,13 @@
 {
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/3ec636362e1816bc2f0888fa0fa2c69f1bc9e504";
+    nixpkgs.url = "github:nixos/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
     flake-parts.follows = "baskingspot/flake-parts";
     baskingspot = {
       url = "github:baskingspot/nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     mattware = {
-      url = "github:mattrobenolt/nixpkgs/488532ddc011f43508a593c088ed47440ea13fa5";
+      url = "github:mattrobenolt/nixpkgs/317cf787a3090cdff92ce548a33f15fbe9cc7674";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -36,7 +36,12 @@
             inherit system;
             overlays = [ mattware.overlays.default ];
           };
-          openssl = pkgs.openssl_3_6;
+          # OpenSSL 3.5 is the current LTS line; 3.6 went end of life
+          # upstream on 2026-11-01 and nixpkgs removes it.
+          openssl = pkgs.openssl_3_5;
+          # nixpkgs ships AWS-LC with a symbol prefix now; translate-c cannot
+          # evaluate BORINGSSL_ADD_PREFIX aliases, so link the unprefixed build.
+          awsLc = pkgs.aws-lc.override { symbolPrefix = null; };
           zig-tools = {
             zig = pkgs.zig_0_17;
           };
@@ -79,8 +84,8 @@
             mkdir -p "$ZIG_GLOBAL_CACHE_DIR/tmp"
             export TLS_OPENSSL_PKG_CONFIG_PATH=${openssl.dev}/lib/pkgconfig
             export TLS_OPENSSL_LIB_DIR=${openssl.out}/lib
-            export TLS_AWS_LC_PKG_CONFIG_PATH=${pkgs.aws-lc.dev}/lib/pkgconfig
-            export TLS_AWS_LC_LIB_DIR=${pkgs.aws-lc}/lib
+            export TLS_AWS_LC_PKG_CONFIG_PATH=${awsLc.dev}/lib/pkgconfig
+            export TLS_AWS_LC_LIB_DIR=${awsLc}/lib
             export TLS_BORINGSSL_PKG_CONFIG_PATH=${boringsslPc}
             export TLS_BORINGSSL_LIB_DIR=${pkgs.boringssl}/lib
             export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
@@ -121,10 +126,10 @@
             openssl = opensslShell;
             aws-lc = backendShell {
               name = "crypto-aws-lc";
-              pkgConfigPath = "${pkgs.aws-lc.dev}/lib/pkgconfig";
+              pkgConfigPath = "${awsLc.dev}/lib/pkgconfig";
               packages = [
-                pkgs.aws-lc.dev
-                pkgs.aws-lc
+                awsLc.dev
+                awsLc
               ];
             };
             boringssl = backendShell {
