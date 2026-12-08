@@ -28,10 +28,17 @@ pub fn build(b: *Build) void {
     build_options.addOption(CryptoBackend, "crypto", crypto_backend);
     build_options.addOption(bool, "crypto_approved_only", approved_only);
 
+    const libs_backend: crypto_libs.Backend = switch (crypto_backend) {
+        .auto => .auto,
+        .native => .auto, // unused: native links no libcrypto.
+        .openssl => .openssl,
+        .@"aws-lc" => .@"aws-lc",
+        .boringssl => .boringssl,
+    };
     const c_libs: ?crypto_libs.Libraries = if (native_crypto)
         null
     else
-        crypto_libs.resolve(b);
+        crypto_libs.resolveFor(b, libs_backend);
 
     const mod = b.addModule("crypto", .{
         .root_source_file = b.path("src/root.zig"),
