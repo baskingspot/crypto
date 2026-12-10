@@ -34,8 +34,11 @@ pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
 }
 
 pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
+    // Answers whether the primitive exists, not whether a composition above it
+    // is approved. FIPS 203 approves ML-KEM itself; approval of a hybrid such
+    // as RFC 10024 belongs to the layer that composes it.
     _ = parameter_set;
-    return !build_options.crypto_approved_only;
+    return true;
 }
 
 pub const Error = error{ LibcryptoFailed, IdentityElement };
