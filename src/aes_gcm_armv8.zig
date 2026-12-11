@@ -9,9 +9,7 @@ const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
 
-pub const compiled = builtin.cpu.arch == .aarch64 and
-    builtin.os.tag == .linux and
-    std.Target.aarch64.featureSetHas(builtin.cpu.features, .aes);
+pub const compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
 
 const block_length = 16;
 const HTable = [6][block_length]u8;
@@ -55,12 +53,30 @@ extern fn baskingspot_aes_gcm_dec_kernel(
 
 /// Linux reports both instructions used by the kernel. Other aarch64 targets
 /// and targets without AES+PMULL retain the generic native implementation.
+/// The auxv walk runs once; every later call reads an atomic.
+var available_state = std.atomic.Value(u8).init(0);
+
 pub fn available() bool {
     if (comptime !compiled) return false;
-    const getauxval = if (builtin.link_libc) std.c.getauxval else std.os.linux.getauxval;
-    const hwcap = getauxval(std.elf.AT.HWCAP);
+    switch (available_state.load(.acquire)) {
+        1 => return false,
+        2 => return true,
+        else => {},
+    }
+    const hwcap = if (builtin.link_libc)
+        std.c.getauxval(std.elf.AT.HWCAP)
+    else blk: {
+        const auxv = std.os.linux.elf_aux_maybe orelse break :blk 0;
+        var i: usize = 0;
+        while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
+            if (auxv[i].a_type == std.elf.AT.HWCAP) break :blk auxv[i].a_un.a_val;
+        }
+        break :blk 0;
+    };
     const required = std.os.linux.HWCAP.AES | std.os.linux.HWCAP.PMULL;
-    return hwcap & required == required;
+    const enabled = hwcap & required == required;
+    available_state.store(if (enabled) 2 else 1, .release);
+    return enabled;
 }
 
 fn expandKey(secret: [16]u8) AesKey {
@@ -75,6 +91,7 @@ fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_lengt
     inline for (0..9) |round| {
         const round_key = mem.bytesToValue(Vec, &key.round_keys[round]);
         state = asm (
+            \\.arch_extension aes
             \\ mov %[out].16b, %[in].16b
             \\ aese %[out].16b, %[round_key].16b
             \\ aesmc %[out].16b, %[out].16b
@@ -85,6 +102,7 @@ fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_lengt
     }
     const round_key = mem.bytesToValue(Vec, &key.round_keys[9]);
     state = asm (
+        \\.arch_extension aes
         \\ mov %[out].16b, %[in].16b
         \\ aese %[out].16b, %[round_key].16b
         : [out] "=&x" (-> Vec),
@@ -219,7 +237,8 @@ pub fn decrypt(
     npub: [12]u8,
     key: [16]u8,
 ) crypto.errors.AuthenticationError!void {
-    const computed_tag = crypt(true, plaintext, ciphertext, ad, npub, key);
+    var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, key);
+    defer crypto.secureZero(u8, &computed_tag);
     if (!crypto.timing_safe.eql([block_length]u8, computed_tag, tag)) {
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;

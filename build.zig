@@ -46,9 +46,7 @@ pub fn build(b: *Build) void {
         .optimize = optimize,
     });
     mod.addOptions("build_options", build_options);
-    const aarch64_linux = target.result.cpu.arch == .aarch64 and
-        target.result.os.tag == .linux and
-        std.Target.aarch64.featureSetHas(target.result.cpu.features, .aes);
+    const aarch64_linux = target.result.cpu.arch == .aarch64 and target.result.os.tag == .linux;
     if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
     if (!native_crypto) {
         mod.link_libc = true;

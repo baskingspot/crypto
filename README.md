@@ -57,4 +57,4 @@ key loaders with the built-in runner.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. The aarch64 AES-GCM assembly carries the AWS-LC notices in `THIRD_PARTY_NOTICES.md`.

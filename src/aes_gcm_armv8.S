@@ -12,7 +12,7 @@
 // Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
 // generated assembly is checked in, symbols are namespaced, dispatch/PAC
 // wrappers are removed, gcm_init_v8 stops after the H1-H4 table entries, and
-// aes_v8_set_encrypt_key retains only its AES-128 branch. The AES-128
+// aes_hw_set_encrypt_key retains only its AES-128 branch. The AES-128
 // encrypt/decrypt kernels and GHASH arithmetic are otherwise unchanged.
 
 .arch armv8-a+crypto
