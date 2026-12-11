@@ -2,14 +2,14 @@
 const std = @import("std");
 
 const build_options = @import("build_options");
-const c_openssl = @import("c_openssl.zig");
+const c_openssl = @import("../c_openssl.zig");
 const c = c_openssl.openssl;
-const ecdsa = @import("ecdsa.zig");
-const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
-const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
-const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
-const CurveId = @import("types.zig").CurveId;
-const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
+const ecdsa = @import("../ecdsa.zig");
+const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
+const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
+const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
+const CurveId = @import("../types.zig").CurveId;
+const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 
 pub fn supportsAlg(algorithm: AeadAlgorithm) bool {
     if (build_options.crypto_approved_only) return algorithm != .chacha20_poly1305;

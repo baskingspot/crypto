@@ -4,9 +4,9 @@ const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
 
-const backend = @import("backend.zig");
-const backend_native = @import("backend_native.zig");
-const c_openssl = @import("c_openssl.zig");
+const backend = @import("../backend.zig");
+const backend_native = @import("native.zig");
+const c_openssl = @import("../c_openssl.zig");
 const c = c_openssl.openssl;
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
 

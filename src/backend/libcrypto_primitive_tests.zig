@@ -7,9 +7,9 @@ const std = @import("std");
 const testing = std.testing;
 const assert = std.debug.assert;
 
-const backend = @import("backend.zig");
-const backend_native = @import("backend_native.zig");
-const types = @import("types.zig");
+const backend = @import("../backend.zig");
+const backend_native = @import("native.zig");
+const types = @import("../types.zig");
 const SignatureAlgorithm = types.SignatureAlgorithm;
 const fixtures = @import("fixtures");
 
@@ -765,8 +765,8 @@ test "backend.sign: key/scheme mismatch is a libcrypto failure" {
 // tests pin the contract through the facade so they run under every backend
 // lane.
 
-const c = @import("c_openssl.zig").openssl;
-const c_openssl = @import("c_openssl.zig");
+const c = @import("../c_openssl.zig").openssl;
+const c_openssl = @import("../c_openssl.zig");
 
 /// A malformed uncompressed P-256 point (0x04 || 0xff×64): the same shape an
 /// attacker sends in a bad key_share. Rejected by `o2i_ECPublicKey`.

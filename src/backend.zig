@@ -16,13 +16,13 @@ const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
 pub const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
 pub const CurveId = @import("types.zig").CurveId;
 pub const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
-const backend_native = @import("backend_native.zig");
+const backend_native = @import("backend/native.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
-const backend_aws_lc = if (native_selected) struct {} else @import("backend_aws_lc.zig");
+const backend_aws_lc = if (native_selected) struct {} else @import("backend/aws_lc.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
-const backend_boringssl = if (native_selected) struct {} else @import("backend_boringssl.zig");
+const backend_boringssl = if (native_selected) struct {} else @import("backend/boringssl.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
-const backend_openssl = if (native_selected) struct {} else @import("backend_openssl.zig");
+const backend_openssl = if (native_selected) struct {} else @import("backend/openssl.zig");
 
 /// Libcrypto uses runtime dispatch (#138). The default native backend uses
 /// std's compile-time-selected SHA-256 and SHA-384 implementation.

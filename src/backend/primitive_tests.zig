@@ -8,9 +8,9 @@ const std = @import("std");
 const testing = std.testing;
 const assert = std.debug.assert;
 
-const backend = @import("backend.zig");
-const backend_native = @import("backend_native.zig");
-const types = @import("types.zig");
+const backend = @import("../backend.zig");
+const backend_native = @import("native.zig");
+const types = @import("../types.zig");
 const fixtures = @import("fixtures");
 const P256 = std.crypto.ecc.P256;
 const P384 = std.crypto.ecc.P384;

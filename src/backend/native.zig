@@ -11,14 +11,14 @@ const testing = std.testing;
 const assert = std.debug.assert;
 
 const Certificate = std.crypto.Certificate;
-const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
-const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
-const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
-const CurveId = @import("types.zig").CurveId;
-const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
-const aes_gcm = @import("aes_gcm_native.zig");
-const ecdsa = @import("ecdsa.zig");
-const entropy = @import("entropy.zig");
+const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
+const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
+const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
+const CurveId = @import("../types.zig").CurveId;
+const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
+const aes_gcm = @import("../aes_gcm_native.zig");
+const ecdsa = @import("../ecdsa.zig");
+const entropy = @import("../entropy.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
 const P256 = crypto.ecc.P256;
 const P384 = crypto.ecc.P384;
@@ -1462,4 +1462,3 @@ const PemFile = struct {
         return self.bytes[0..self.len];
     }
 };
-

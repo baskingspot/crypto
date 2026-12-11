@@ -14,12 +14,12 @@
 //! `core_names.h`, and `params.h` from the AWS-LC translation (#145).
 const std = @import("std");
 const assert = std.debug.assert;
-const c = @import("c_openssl.zig").openssl;
-const compat = @import("backend_openssl.zig");
-const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
-const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
-const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
-const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
+const c = @import("../c_openssl.zig").openssl;
+const compat = @import("openssl.zig");
+const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
+const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
+const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
+const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 
 pub const supportsAlg = compat.supportsAlg;
 pub const supportsCurve = compat.supportsCurve;
