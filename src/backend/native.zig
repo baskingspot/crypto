@@ -17,6 +17,7 @@ const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
 const CurveId = @import("../types.zig").CurveId;
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const aes_gcm = @import("../aes_gcm_native.zig");
+const chacha20_poly1305_armv8 = @import("../chacha20_poly1305_armv8.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
@@ -151,14 +152,26 @@ pub fn aeadEncrypt(
             npub.*,
             ctx.key,
         ),
-        .chacha20_poly1305 => crypto.aead.chacha_poly.ChaCha20Poly1305.encrypt(
-            ciphertext,
-            tag,
-            plaintext,
-            ad,
-            npub.*,
-            ctx.key,
-        ),
+        .chacha20_poly1305 => {
+            if (comptime chacha20_poly1305_armv8.compiled) {
+                if (chacha20_poly1305_armv8.available()) return chacha20_poly1305_armv8.encrypt(
+                    ciphertext,
+                    tag,
+                    plaintext,
+                    ad,
+                    npub.*,
+                    ctx.key,
+                );
+            }
+            crypto.aead.chacha_poly.ChaCha20Poly1305.encrypt(
+                ciphertext,
+                tag,
+                plaintext,
+                ad,
+                npub.*,
+                ctx.key,
+            );
+        },
     }
 }
 
@@ -189,14 +202,26 @@ pub fn aeadDecrypt(
             npub.*,
             ctx.key,
         ),
-        .chacha20_poly1305 => crypto.aead.chacha_poly.ChaCha20Poly1305.decrypt(
-            plaintext,
-            ciphertext,
-            tag.*,
-            ad,
-            npub.*,
-            ctx.key,
-        ),
+        .chacha20_poly1305 => {
+            if (comptime chacha20_poly1305_armv8.compiled) {
+                if (chacha20_poly1305_armv8.available()) return chacha20_poly1305_armv8.decrypt(
+                    plaintext,
+                    ciphertext,
+                    tag.*,
+                    ad,
+                    npub.*,
+                    ctx.key,
+                );
+            }
+            return crypto.aead.chacha_poly.ChaCha20Poly1305.decrypt(
+                plaintext,
+                ciphertext,
+                tag.*,
+                ad,
+                npub.*,
+                ctx.key,
+            );
+        },
     } catch |err| switch (err) {
         error.AuthenticationFailed => return error.AuthenticationFailed,
     };

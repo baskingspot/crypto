@@ -47,7 +47,10 @@ pub fn build(b: *Build) void {
     });
     mod.addOptions("build_options", build_options);
     const aarch64_linux = target.result.cpu.arch == .aarch64 and target.result.os.tag == .linux;
+    const chacha_armv8 = aarch64_linux and
+        std.Target.aarch64.featureSetHas(target.result.cpu.features, .neon);
     if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
+    if (native_crypto and chacha_armv8) mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
     if (!native_crypto) {
         mod.link_libc = true;
         mod.linkSystemLibrary(c_libs.?.crypto, .{});
@@ -82,6 +85,7 @@ pub fn build(b: *Build) void {
     test_mod.addOptions("build_options", build_options);
     // Native differential tests run in every backend lane.
     if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
+    if (chacha_armv8) test_mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
     if (!native_crypto) {
         test_mod.link_libc = true;
         test_mod.linkSystemLibrary(c_libs.?.crypto, .{});
@@ -121,6 +125,7 @@ pub fn build(b: *Build) void {
         });
         bench_mod.addOptions("build_options", build_options);
         if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
+        if (native_crypto and chacha_armv8) bench_mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
         if (!native_crypto) {
             bench_mod.link_libc = true;
             bench_mod.linkSystemLibrary(c_libs.?.crypto, .{});

@@ -1,5 +1,52 @@
 # Third-Party Notices
 
+## AWS-LC ChaCha20-Poly1305 aarch64 kernels
+
+`src/chacha20_poly1305_armv8.S` and `src/chacha20_poly1305_armv8.zig` are
+derived from AWS-LC **v5.14.0**, commit
+**7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
+
+- `generated-src/linux-aarch64/crypto/cipher_extra/chacha20_poly1305_armv8.S`
+  and its source `crypto/cipher_extra/asm/chacha20_poly1305_armv8.pl`
+  (CloudFlare ISC)
+- `crypto/cipher_extra/e_chacha20poly1305.c` (Google ISC)
+- `crypto/cipher_extra/internal.h` (union ABI layout; OpenSSL Apache-2.0,
+  reproduced below)
+
+The files retain the source copyright and SPDX headers and record the Zig
+changes. The stitched seal/open arithmetic is unchanged; symbols are
+namespaced, dispatch/PAC wrappers are removed, and the C composition is
+translated to Zig with `extra_ciphertext_len` fixed to zero.
+
+### AWS-LC NOTICE
+
+AWS-LC
+
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+Version: v5.14.0
+
+Commit: 7821a7544c6dce1bb5fc927aa273d4ee7a536988
+
+### CloudFlare and Google ISC License
+
+Copyright (c) 2020, CloudFlare Ltd.
+
+Copyright (c) 2014, Google Inc.
+
+Permission to use, copy, modify, and/or distribute this software for
+any purpose with or without fee is hereby granted, provided that the
+above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
 ## AWS-LC AES-GCM aarch64 kernels
 
 `src/aes_gcm_armv8.S` is derived from AWS-LC **v5.14.0**, commit
