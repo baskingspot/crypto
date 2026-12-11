@@ -40,7 +40,7 @@ lint:
     ziglint
     zig fmt --check src build.zig
     nix fmt -- --ci
-    oxfmt --check README.md AGENTS.md .github
+    oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github
     actionlint
     zizmor .
     just --fmt --check
@@ -50,7 +50,7 @@ lint:
 fmt:
     zig fmt src build.zig
     nix fmt
-    oxfmt README.md AGENTS.md .github
+    oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github
     just --fmt
 
 [doc("Fuzz the native key loaders with an iteration budget, for example `just fuzz 10M`. Uses the built-in test runner, which testingx does not replace in fuzz mode")]
