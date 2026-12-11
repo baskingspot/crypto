@@ -18,18 +18,18 @@ composition (#12).
 validation claim. Signature verification, key-path code above the primitive, and
 all randomness run outside the linked module.
 
-## What works, and how it is known
+## What works, and the evidence
 
 | Surface | Status | Evidence |
 |---|---|---|
 | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | Proven | NIST CAVP AES-GCM blocks and the RFC 8439 §2.8.2 example on all five lanes. A flipped tag returns `AuthenticationFailed` and zeroes the output. `src/fixtures/aead.txtar`, `src/aead_conformance_tests.zig` |
 | X25519 | Proven | RFC 7748 §5.2 and §6.1 vectors, Wycheproof tcId 1, and low-order rejection. `src/backend/primitive_tests.zig` |
-| P-256 and P-384 ECDH | Proven | Wycheproof tcId 1 shared secrets, off-curve and identity rejection, native/libcrypto differential. `src/backend/primitive_tests.zig`, `src/backend/libcrypto_primitive_tests.zig` |
-| ECDSA P-256 and P-384 | Proven for the seam | RFC 6979 §3.2 deterministic and random signing, both schemes verify, native/libcrypto differential. `src/backend/native.zig`, `src/backend/libcrypto_primitive_tests.zig` |
+| P-256 and P-384 ECDH | Proven | Wycheproof tcId 1 shared secrets on the libcrypto lanes, off-curve and identity rejection, and a native/libcrypto differential. `src/backend/primitive_tests.zig`, `src/backend/libcrypto_primitive_tests.zig` |
+| ECDSA P-256 and P-384 | Proven for the seam | Deterministic and random signing round-trip and verify, native/libcrypto differential. No RFC 6979 known-answer vector is committed. `src/backend/native.zig`, `src/backend/libcrypto_primitive_tests.zig` |
 | Ed25519 | Partial | Raw-seed sign and verify plus the RFC 8032 §7.1 TEST 1 vector exist as `backend_native.ed25519`. The `crypto.sign` facade does not advertise the scheme. `src/backend/native.zig` |
-| ML-KEM-768 and ML-KEM-1024 | Proven for the native primitive | NIST ACVP key generation, encapsulation, and decapsulation for both sets, including the FIPS 203 §7.3 implicit-rejection path. Native/OpenSSL differential and a facade round trip. `src/fixtures/mlkem_acvp.txtar`, `src/backend/native_mlkem_acvp_tests.zig` |
-| ML-DSA-44, ML-DSA-65, ML-DSA-87 | Partial | One valid and one invalid ACVP verification vector per set, with the vector's context, through `std.crypto.ml_dsa`. The facade is empty-context only (#13). Signing hedges, so no byte-exact ACVP sigGen evidence. `src/fixtures/mldsa_acvp.txtar`, `src/backend/native_mldsa_acvp_tests.zig` |
-| SHA-256 and SHA-384 | Partial | Differential against `std.crypto.hash.sha2` for lengths 0..300, 1 KiB, and 64 KiB, split updates, copy semantics, and HMAC/HKDF. No independent FIPS 180-4 vector in-tree. `src/backend/primitive_tests.zig` |
+| ML-KEM-768 and ML-KEM-1024 | Proven for the native primitive | NIST ACVP key generation, encapsulation, and decapsulation for both sets, including the FIPS 203 §7.3 implicit-rejection path. The ACVP cases call the std primitive directly; the facade has a native/OpenSSL differential and a cross-backend contract test. `src/fixtures/mlkem_acvp.txtar`, `src/backend/native_mlkem_acvp_tests.zig`, `src/backend/native_mlkem_tests.zig`, `src/backend/kem_contract_tests.zig` |
+| ML-DSA-44, ML-DSA-65, ML-DSA-87 | Partial | One valid and one invalid ACVP verification vector per set, with the vector's context, through `std.crypto.sign.mldsa`. The facade is empty-context only (#13). Signing hedges, so no byte-exact ACVP sigGen evidence. `src/fixtures/mldsa_acvp.txtar`, `src/backend/native_mldsa_acvp_tests.zig` |
+| SHA-256 and SHA-384 | Proven | 19 NIST CAVP byte-oriented vectors, plus a differential against `std.crypto.hash.sha2` for lengths 0..300, 4 KiB, and 64 KiB, split updates, copy semantics, and HMAC/HKDF. `src/fixtures/sha2_cavp.txtar`, `src/sha2_conformance_tests.zig`, `src/backend/primitive_tests.zig` |
 | Native DER and PEM key loaders | Partial | The loaders run under the Zig fuzzer with the valid fixtures as corpus. A 100,000-run pass produced no panic. `src/backend/native_fuzz_tests.zig` |
 | Entropy | Partial | The OS CSPRNG through `arc4random_buf` or `getrandom`, with a panic on failure. No statistical test. `src/entropy.zig` |
 | RSA | Not supported on native | Libcrypto only. #10 |
@@ -51,4 +51,3 @@ suite builds and runs.
 - FIPS 204 context strings in the facade: #13.
 - Native AES-GCM performance for AES-256 and ChaCha: #12.
 - Native AES-128 key schedule timing surface: #15.
-- Independent FIPS 180-4 SHA-2 vectors: #14.
