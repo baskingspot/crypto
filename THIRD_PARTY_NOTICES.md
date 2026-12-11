@@ -10,8 +10,8 @@ derived from AWS-LC **v5.14.0**, commit
   and its source `crypto/cipher_extra/asm/chacha20_poly1305_armv8.pl`
   (CloudFlare ISC)
 - `crypto/cipher_extra/e_chacha20poly1305.c` (Google ISC)
-- `crypto/cipher_extra/internal.h` (union ABI layout; OpenSSL Apache-2.0,
-  reproduced below)
+- `crypto/cipher_extra/internal.h` (union ABI layout; Eric Young 1995 /
+  OpenSSL Apache-2.0, reproduced below)
 
 The files retain the source copyright and SPDX headers and record the Zig
 changes. The stitched seal/open arithmetic is unchanged; symbols are
@@ -56,8 +56,8 @@ PERFORMANCE OF THIS SOFTWARE.
 - `crypto/fipsmodule/modes/asm/ghashv8-armx.pl` (OpenSSL Apache-2.0)
 - `crypto/fipsmodule/aes/asm/aesv8-armx.pl` (OpenSSL Apache-2.0)
 
-The file retains the source copyright and SPDX headers and records the Zig
-changes. No other AWS-LC third-party code is included.
+The AES-GCM file retains the source copyright and SPDX headers and records the
+Zig changes. No other AWS-LC code is included in that file set.
 
 ### AWS-LC NOTICE
 

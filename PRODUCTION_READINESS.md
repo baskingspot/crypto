@@ -10,9 +10,8 @@ nothing automatically.
 ## The claim
 
 The libcrypto backends are the production path. `native` is for development and
-iteration: no independent security review exists. AES-128-GCM and AES-256-GCM
-on aarch64 Linux now use a stitched kernel; ChaCha20-Poly1305 still runs the
-std composition (#12).
+iteration: no independent security review exists. AES-128-GCM, AES-256-GCM,
+and ChaCha20-Poly1305 on aarch64 Linux use stitched kernels (#12, #17).
 
 `-Dcrypto-approved-only=true` is an algorithm policy. It is not a FIPS 140-3
 validation claim. Signature verification, key-path code above the primitive, and
@@ -49,5 +48,4 @@ builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 - Native RSA-PSS and PKCS#1 v1.5: #10.
 - Native encrypted PEM: #9.
 - FIPS 204 context strings in the facade: #13.
-- Native AES-GCM on x86_64: #12.
-- Native ChaCha20-Poly1305 performance: #17.
+- Native AEAD on x86_64: #12, #17.

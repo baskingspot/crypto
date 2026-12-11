@@ -10,9 +10,9 @@ BoringSSL from the selected headers, and `openssl`, `aws-lc`, and `boringssl`
 name a family explicitly. The default is `native`.
 
 **The `native` backend is for development and iteration, not production.** It
-has no independent security review, and its AEAD composition is materially
-slower than a stitched libcrypto implementation. Production builds should
-select `-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
+has no independent security review. AEAD on aarch64 Linux uses stitched kernels;
+other targets keep a slower composition. Production builds should select
+`-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
 
 ## Install
 
