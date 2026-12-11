@@ -8,7 +8,7 @@ Crypto primitives for Zig with a native or libcrypto backend behind one interfac
 
 ## Environment
 
-Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: `nix develop` provides Zig, `ziglint`, and the base tools, and nothing comes from the system PATH. The justfile is the command interface: `just test`, `just bench`, `just lint`, `just ci`. `just test-openssl`, `just test-openssl-4`, `just test-aws-lc`, and `just test-boringssl` run the same suite against one library; `just ci` runs every suite and lint. The OpenSSL lane runs 3.5 LTS and 4.1 side by side, because nixpkgs' plain `openssl` is still 3.5. Run `just fmt` before you commit.
+Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: `nix develop` provides Zig, `ziglint`, and the base tools, and nothing comes from the system PATH. The justfile is the command interface: `just test`, `just bench`, `just fuzz`, `just lint`, `just ci`. `just test-openssl`, `just test-openssl-4`, `just test-aws-lc`, and `just test-boringssl` run the same suite against one library; `just ci` runs every suite and lint. The OpenSSL lane runs 3.5 LTS and 4.1 side by side, because nixpkgs' plain `openssl` is still 3.5. Run `just fmt` before you commit.
 
 ## Project state
 

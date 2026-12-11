@@ -41,8 +41,8 @@ all randomness run outside the linked module.
 ## Running the evidence
 
 `just ci` runs the native suite, both OpenSSL lines, AWS-LC, BoringSSL, and the
-lint. `just bench` measures the primitives, and `just bench-smoke` proves the
-suite builds and runs.
+lint. `just bench` measures the primitives, `just bench-smoke` proves the suite
+builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 
 ## Open gaps
 
