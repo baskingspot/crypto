@@ -33,18 +33,38 @@ fn runSet(comptime MLDSA: type, text: []const u8) !usize {
         const expected = acvp.textField(block, "expected") orelse return error.MissingField;
 
         const public_key = try MLDSA.PublicKey.fromBytes(public_key_bytes);
-        const signature = try MLDSA.Signature.fromBytes(signature_bytes);
+        const expected_ok = std.mem.eql(u8, expected, "true");
+        if (!expected_ok and !std.mem.eql(u8, expected, "false")) return error.InvalidExpected;
+
+        // An invalid encoding is a rejection for a negative vector, not a
+        // harness failure. FIPS 204 §5.5 requires the verifier to reject it.
+        const signature = MLDSA.Signature.fromBytes(signature_bytes) catch |err| {
+            if (expected_ok) return err;
+            count += 1;
+            continue;
+        };
+
         const verified = signature.verifyWithContext(
             message[0..message_len],
             public_key,
             context[0..context_len],
         );
-        if (std.mem.eql(u8, expected, "true")) {
+        if (expected_ok) {
             try verified;
-        } else if (std.mem.eql(u8, expected, "false")) {
-            try testing.expectError(error.SignatureVerificationFailed, verified);
+            if (context_len > 0) {
+                var wrong_context = context;
+                wrong_context[0] ^= 1;
+                try testing.expectError(
+                    error.SignatureVerificationFailed,
+                    signature.verifyWithContext(
+                        message[0..message_len],
+                        public_key,
+                        wrong_context[0..context_len],
+                    ),
+                );
+            }
         } else {
-            return error.InvalidExpected;
+            try testing.expectError(error.SignatureVerificationFailed, verified);
         }
         count += 1;
     }
