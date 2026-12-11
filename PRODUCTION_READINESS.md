@@ -10,8 +10,9 @@ nothing automatically.
 ## The claim
 
 The libcrypto backends are the production path. `native` is for development and
-iteration: no independent security review exists, and its AES-GCM composition is
-about 5x behind libcrypto at record sizes (#12).
+iteration: no independent security review exists. AES-128-GCM on aarch64 Linux
+now uses a stitched kernel; AES-256-GCM and ChaCha20-Poly1305 still run the std
+composition (#12).
 
 `-Dcrypto-approved-only=true` is an algorithm policy. It is not a FIPS 140-3
 validation claim. Signature verification, key-path code above the primitive, and
@@ -33,7 +34,8 @@ all randomness run outside the linked module.
 | Entropy | Partial | The OS CSPRNG through `arc4random_buf` or `getrandom`, with a panic on failure. No statistical test. `src/entropy.zig` |
 | RSA | Not supported on native | Libcrypto only. #10 |
 | Encrypted PEM | Not supported on native | Libcrypto only. #9 |
-| Native AES-GCM performance | Gap | About 5x behind libcrypto at 4 KiB and 16 KiB. #12 |
+| Native AES-GCM performance | Partial | AES-128 on aarch64 Linux with AES and PMULL uses the stitched 4x kernel: 760 ns seal at 4 KiB against 3426 ns before, and 2719 ns at 16 KiB against 12046 ns. AES-256-GCM and ChaCha20-Poly1305 remain on the std composition. #12 |
+| Native AES-128 key schedule | Gap | The stitched path expands the key with a table lookup where the reference uses hardware instructions. #15 |
 | Independent security review | None | No third-party review of the native backend exists. |
 
 ## Running the evidence
@@ -47,5 +49,6 @@ suite builds and runs.
 - Native RSA-PSS and PKCS#1 v1.5: #10.
 - Native encrypted PEM: #9.
 - FIPS 204 context strings in the facade: #13.
-- Native AES-GCM performance: #12.
+- Native AES-GCM performance for AES-256 and ChaCha: #12.
+- Native AES-128 key schedule timing surface: #15.
 - Independent FIPS 180-4 SHA-2 vectors: #14.
