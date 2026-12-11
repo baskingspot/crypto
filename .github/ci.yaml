@@ -1,0 +1,6 @@
+# The x86_64 gate and the aarch64 gate. Native AES-GCM has an aarch64-only
+# stitched path, and the x86_64 runner never compiles it.
+jobs:
+  - recipe: ci
+  - recipe: ci
+    runners: [ubuntu-26.04-arm]
