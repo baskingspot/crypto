@@ -24,13 +24,15 @@ zig fetch --save git+https://github.com/baskingspot/crypto
 const crypto = b.dependency("crypto", .{
     .target = target,
     .optimize = optimize,
-    .crypto = .native,
+    .crypto = .auto,
 });
 exe.root_module.addImport("crypto", crypto.module("crypto"));
 ```
 
-An explicit libcrypto backend needs `pkg-config` and the library's headers and
-library on the search path. The devshell provides all three families.
+`auto` detects OpenSSL, AWS-LC, or BoringSSL from the selected headers. Name
+`.openssl` or `.aws-lc` to pin the family. An explicit libcrypto backend needs
+`pkg-config` and the library's headers and library on the search path. The
+devshell provides all three families.
 
 ## Surface
 
