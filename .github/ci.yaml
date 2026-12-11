@@ -1,6 +1,9 @@
-# The x86_64 gate and the aarch64 gate. Native AES-GCM has an aarch64-only
-# stitched path, and the x86_64 runner never compiles it.
+# The x86_64 gate, the aarch64 gate, and the native suite on macOS. Native
+# AES-GCM has an aarch64 Linux stitched path; the other runners exercise the
+# fallback and the platform compile.
 jobs:
   - recipe: ci
   - recipe: ci
     runners: [ubuntu-26.04-arm]
+  - recipe: test
+    runners: [macos-26]
