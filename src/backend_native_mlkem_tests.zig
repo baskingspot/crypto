@@ -14,7 +14,7 @@ const MlKem768 = crypto.kem.ml_kem.MLKem768;
 /// derives from the native seed. The comparison therefore shares one key pair.
 fn opensslKeyFromNativeSeed(
     seed: *const [MlKem768.seed_length]u8,
-) !backend.kem_impl.KemKey {
+) !backend.kem.KemKey {
     var keypair = try MlKem768.KeyPair.generateDeterministic(seed.*);
     defer crypto.secureZero(u8, mem.asBytes(&keypair));
     var encoded = keypair.secret_key.toBytes();
@@ -35,18 +35,18 @@ fn expectNativeMlKem768Differential(seed: *const [MlKem768.seed_length]u8) !void
     const native_public = try backend_native.kemPublic(native_key, &native_public_buf);
 
     const linked_key = try opensslKeyFromNativeSeed(seed);
-    defer backend.kem_impl.freeKey(linked_key);
+    defer backend.kem.freeKey(linked_key);
     var linked_public_buf: [MlKem768.PublicKey.encoded_length]u8 = undefined;
-    const linked_public = try backend.kem_impl.kemPublic(linked_key, &linked_public_buf);
+    const linked_public = try backend.kem.kemPublic(linked_key, &linked_public_buf);
     try testing.expectEqualSlices(u8, native_public, linked_public);
 
-    var linked_peer: backend.kem_impl.KemPeerKey = undefined;
-    try backend.kem_impl.kemLoadPublic(.mlkem768, native_public, &linked_peer);
-    defer backend.kem_impl.freeKey(linked_peer);
+    var linked_peer: backend.kem.KemPeerKey = undefined;
+    try backend.kem.kemLoadPublic(.mlkem768, native_public, &linked_peer);
+    defer backend.kem.freeKey(linked_peer);
     var linked_ciphertext: [MlKem768.ciphertext_length]u8 = undefined;
     var linked_server_secret: [MlKem768.shared_length]u8 = undefined;
     defer crypto.secureZero(u8, &linked_server_secret);
-    const linked_server = try backend.kem_impl.kemEncapsulate(
+    const linked_server = try backend.kem.kemEncapsulate(
         .mlkem768,
         &linked_peer,
         &linked_ciphertext,
@@ -63,7 +63,7 @@ fn expectNativeMlKem768Differential(seed: *const [MlKem768.seed_length]u8) !void
     );
     var linked_client_secret: [MlKem768.shared_length]u8 = undefined;
     defer crypto.secureZero(u8, &linked_client_secret);
-    _ = try backend.kem_impl.kemDecapsulate(
+    _ = try backend.kem.kemDecapsulate(
         .mlkem768,
         linked_key,
         linked_server.ciphertext,
@@ -85,7 +85,7 @@ fn expectNativeMlKem768Differential(seed: *const [MlKem768.seed_length]u8) !void
     );
     var linked_native_client_secret: [MlKem768.shared_length]u8 = undefined;
     defer crypto.secureZero(u8, &linked_native_client_secret);
-    _ = try backend.kem_impl.kemDecapsulate(
+    _ = try backend.kem.kemDecapsulate(
         .mlkem768,
         linked_key,
         native_server.ciphertext,

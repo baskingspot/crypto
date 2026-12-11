@@ -86,89 +86,52 @@ fn activeLibcrypto() Backend {
 /// run outside the linked module. `PRODUCTION_READINESS.md` lists the split.
 pub const approved_only: bool = build_options.crypto_approved_only;
 
-const x25519_impl = switch (active) {
+/// The one module the facades below read through. Selection is a build-time
+/// fact, so this is a single binding rather than per-primitive tables.
+const Impl = switch (active) {
     .native => backend_native,
     .openssl, .@"openssl-approved" => backend_openssl,
     .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
     .boringssl => backend_boringssl,
 };
 
-const p256_impl = switch (active) {
-    .native => backend_native,
-    .openssl, .@"openssl-approved" => backend_openssl,
-    .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
-    .boringssl => backend_boringssl,
-};
-
-const p384_impl = switch (active) {
-    .native => backend_native,
-    .openssl, .@"openssl-approved" => backend_openssl,
-    .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
-    .boringssl => backend_boringssl,
-};
-
-const aead_impl = switch (active) {
-    .native => backend_native,
-    .openssl, .@"openssl-approved" => backend_openssl,
-    .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
-    .boringssl => backend_boringssl,
-};
-
-const sign_impl = switch (active) {
-    .native => backend_native,
-    .openssl, .@"openssl-approved" => backend_openssl,
-    .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
-    .boringssl => backend_boringssl,
-};
-
-pub const kem_impl = switch (active) {
-    .native => backend_native,
-    .openssl, .@"openssl-approved" => backend_openssl,
-    .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
-    .boringssl => backend_boringssl,
-};
-
-const mldsa_impl = switch (active) {
-    .native => backend_native,
-    .openssl, .@"openssl-approved" => backend_openssl,
-    .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
-    .boringssl => backend_boringssl,
-};
+/// The KEM module itself, exported as `crypto.kem`.
+pub const kem = Impl;
 
 pub fn supportsAlg(algorithm: AeadAlgorithm) bool {
-    return aead_impl.supportsAlg(algorithm);
+    return Impl.supportsAlg(algorithm);
 }
 
 pub fn supportsCurve(curve: CurveId) bool {
     return switch (curve) {
-        .x25519 => x25519_impl.supportsCurve(curve),
-        .p256 => p256_impl.supportsCurve(curve),
-        .p384 => p384_impl.supportsCurve(curve),
+        .x25519 => Impl.supportsCurve(curve),
+        .p256 => Impl.supportsCurve(curve),
+        .p384 => Impl.supportsCurve(curve),
     };
 }
 
 pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
-    return sign_impl.supportsScheme(scheme);
+    return Impl.supportsScheme(scheme);
 }
 
 pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
-    return kem_impl.supportsParameterSet(parameter_set);
+    return Impl.supportsParameterSet(parameter_set);
 }
 
 pub const x25519 = struct {
-    pub const Error = x25519_impl.Error;
-    pub const pkey = x25519_impl.x25519_pkey;
+    pub const Error = Impl.Error;
+    pub const pkey = Impl.x25519_pkey;
 
     pub inline fn privateKeyFromSecret(secret: *const [32]u8) Error!pkey {
-        return x25519_impl.privateKeyFromSecret(secret);
+        return Impl.privateKeyFromSecret(secret);
     }
 
     pub inline fn publicKeyFromRaw(public_key: *const [32]u8) Error!pkey {
-        return x25519_impl.publicKeyFromRaw(public_key);
+        return Impl.publicKeyFromRaw(public_key);
     }
 
     pub inline fn rawPublicKeyFromPrivate(key: *const pkey) Error![32]u8 {
-        return x25519_impl.rawPublicKeyFromPrivate(key);
+        return Impl.rawPublicKeyFromPrivate(key);
     }
 
     pub inline fn sharedSecretDerive(
@@ -176,73 +139,73 @@ pub const x25519 = struct {
         peer: *const pkey,
         out: *[32]u8,
     ) Error!void {
-        return x25519_impl.sharedSecretDerive(ours, peer, out);
+        return Impl.sharedSecretDerive(ours, peer, out);
     }
 
     pub inline fn freeKey(key: *pkey) void {
-        x25519_impl.x25519FreeKey(key);
+        Impl.x25519FreeKey(key);
     }
 };
 
 pub const p256 = struct {
-    pub const Error = p256_impl.Error;
+    pub const Error = Impl.Error;
     /// A libcrypto pointer or an inline native key, depending on the backend.
-    pub const pkey = p256_impl.EcKey;
+    pub const pkey = Impl.EcKey;
 
     pub inline fn privateKeyFromSecret(secret: *const [32]u8) Error!pkey {
-        return p256_impl.p256PrivateKeyFromSecret(secret);
+        return Impl.p256PrivateKeyFromSecret(secret);
     }
 
     pub inline fn publicKeyFromRaw(public_key: *const [65]u8) Error!pkey {
-        return p256_impl.p256PublicKeyFromRaw(public_key);
+        return Impl.p256PublicKeyFromRaw(public_key);
     }
 
     pub inline fn rawPublicKeyFromPrivate(key: pkey) Error![65]u8 {
-        return p256_impl.p256RawPublicKeyFromPrivate(key);
+        return Impl.p256RawPublicKeyFromPrivate(key);
     }
 
     /// One fixed-base multiplication, SEC1-encoded (#134).
     pub inline fn publicFromSecret(secret: *const [32]u8) Error![65]u8 {
-        return p256_impl.p256PublicFromSecret(secret);
+        return Impl.p256PublicFromSecret(secret);
     }
 
     /// The scalar alone, for ECDH (#134).
     pub inline fn ecdhKeyFromSecret(secret: *const [32]u8) Error!pkey {
-        return p256_impl.p256EcdhKeyFromSecret(secret);
+        return Impl.p256EcdhKeyFromSecret(secret);
     }
 
     pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *[32]u8) Error!void {
-        return p256_impl.p256SharedSecretDerive(ours, peer, out);
+        return Impl.p256SharedSecretDerive(ours, peer, out);
     }
 
     pub inline fn freeKey(key: *pkey) void {
-        p256_impl.freeEcKey(key);
+        Impl.freeEcKey(key);
     }
 };
 
 pub const p384 = struct {
-    pub const Error = p384_impl.Error;
+    pub const Error = Impl.Error;
     /// A libcrypto pointer or an inline native key, depending on the backend.
-    pub const pkey = p384_impl.EcKey;
+    pub const pkey = Impl.EcKey;
 
     pub inline fn privateKeyFromSecret(secret: *const [48]u8) Error!pkey {
-        return p384_impl.p384PrivateKeyFromSecret(secret);
+        return Impl.p384PrivateKeyFromSecret(secret);
     }
 
     pub inline fn publicKeyFromRaw(public_key: *const [97]u8) Error!pkey {
-        return p384_impl.p384PublicKeyFromRaw(public_key);
+        return Impl.p384PublicKeyFromRaw(public_key);
     }
 
     pub inline fn rawPublicKeyFromPrivate(key: pkey) Error![97]u8 {
-        return p384_impl.p384RawPublicKeyFromPrivate(key);
+        return Impl.p384RawPublicKeyFromPrivate(key);
     }
 
     pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *[48]u8) Error!void {
-        return p384_impl.p384SharedSecretDerive(ours, peer, out);
+        return Impl.p384SharedSecretDerive(ours, peer, out);
     }
 
     pub inline fn freeKey(key: *pkey) void {
-        p384_impl.freeEcKey(key);
+        Impl.freeEcKey(key);
     }
 };
 
@@ -254,17 +217,17 @@ fn slicesOverlap(a: []const u8, b: []const u8) bool {
 }
 
 pub const aead = struct {
-    pub const Error = aead_impl.AeadError || error{InputAliasesOutput};
-    pub const Context = aead_impl.AeadContext;
-    pub const tag_len = aead_impl.aead_tag_len;
-    pub const nonce_len = aead_impl.aead_nonce_len;
+    pub const Error = Impl.AeadError || error{InputAliasesOutput};
+    pub const Context = Impl.AeadContext;
+    pub const tag_len = Impl.aead_tag_len;
+    pub const nonce_len = Impl.aead_nonce_len;
 
     pub inline fn init(suite: AeadAlgorithm, key_bytes: []const u8) Error!Context {
-        return aead_impl.aeadInit(suite, key_bytes);
+        return Impl.aeadInit(suite, key_bytes);
     }
 
     pub inline fn deinit(ctx: *Context) void {
-        aead_impl.aeadDeinit(ctx);
+        Impl.aeadDeinit(ctx);
         ctx.* = undefined;
     }
 
@@ -276,7 +239,7 @@ pub const aead = struct {
         ad: []const u8,
         npub: *const [nonce_len]u8,
     ) Error!void {
-        return aead_impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
+        return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
     }
 
     pub inline fn decrypt(
@@ -289,57 +252,57 @@ pub const aead = struct {
     ) Error!void {
         if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
             return error.InputAliasesOutput;
-        return aead_impl.aeadDecrypt(ctx, plaintext, ciphertext, tag, ad, npub);
+        return Impl.aeadDecrypt(ctx, plaintext, ciphertext, tag, ad, npub);
     }
 };
 
 pub const sign = struct {
-    pub const Error = sign_impl.SignatureError;
+    pub const Error = Impl.SignatureError;
     /// A private key loaded from a file or from raw scalar bytes, minus what
     /// only one backend can name (#218). `signature.PrivateKey.fromPemAuto`
     /// adds its own `UnsupportedKeyScheme` on top.
     pub const LoadError = if (native_selected)
         backend_native.KeyLoadError
     else
-        sign_impl.SignatureError;
+        Impl.SignatureError;
     /// `privateKeyFromP256Scalar` only: native can name an out-of-range scalar,
     /// and libcrypto reports the same input as a provider failure (#88).
     pub const ScalarKeyError = if (native_selected)
         backend_native.ScalarKeyError
     else
-        sign_impl.SignatureError;
-    pub const SignError = sign_impl.SignError;
-    pub const NonceMode = sign_impl.NonceMode;
+        Impl.SignatureError;
+    pub const SignError = Impl.SignError;
+    pub const NonceMode = Impl.NonceMode;
 
     /// A libcrypto pointer or an inline native key, depending on the backend.
-    pub const pkey = sign_impl.EcKey;
+    pub const pkey = Impl.EcKey;
     pub inline fn privateKeyFromDer(der: []const u8) LoadError!pkey {
-        return sign_impl.privateKeyFromDer(der);
+        return Impl.privateKeyFromDer(der);
     }
 
     pub inline fn privateKeyFromPem(pem: []const u8) LoadError!pkey {
-        return sign_impl.privateKeyFromPem(pem);
+        return Impl.privateKeyFromPem(pem);
     }
 
-    pub const KeySchemeError = sign_impl.KeySchemeError;
+    pub const KeySchemeError = Impl.KeySchemeError;
 
     pub inline fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
-        return sign_impl.keyScheme(key);
+        return Impl.keyScheme(key);
     }
 
     pub inline fn privateKeyPairsWithCertificate(
         key: pkey,
         leaf_cert_der: []const u8,
     ) error{InvalidEncoding}!bool {
-        return sign_impl.privateKeyPairsWithCertificate(key, leaf_cert_der);
+        return Impl.privateKeyPairsWithCertificate(key, leaf_cert_der);
     }
 
     pub inline fn privateKeyFromP256Scalar(scalar: *const [32]u8) ScalarKeyError!pkey {
-        return sign_impl.privateKeyFromP256Scalar(scalar);
+        return Impl.privateKeyFromP256Scalar(scalar);
     }
 
     pub inline fn freeKey(key: *pkey) void {
-        sign_impl.freeEcKey(key);
+        Impl.freeEcKey(key);
     }
 
     pub inline fn sign(
@@ -349,7 +312,7 @@ pub const sign = struct {
         out: []u8,
         nonce_mode: NonceMode,
     ) SignError![]const u8 {
-        return sign_impl.signatureSign(key, scheme, msg, out, nonce_mode);
+        return Impl.signatureSign(key, scheme, msg, out, nonce_mode);
     }
 };
 
@@ -377,13 +340,13 @@ pub const mldsa = struct {
 
     /// Comptime-known. False when the selected headers lack the symbols.
     pub inline fn supports(parameter_set: MldsaParameterSet) bool {
-        return mldsa_impl.mldsaSupports(parameter_set);
+        return Impl.mldsaSupports(parameter_set);
     }
 
     /// Comptime-known. False when the selected headers lack the signing
     /// loader or its seed parameter.
     pub inline fn supportsSign(parameter_set: MldsaParameterSet) bool {
-        return mldsa_impl.mldsaSignSupports(parameter_set);
+        return Impl.mldsaSignSupports(parameter_set);
     }
 
     /// FIPS 204 ML-DSA.Sign, pure mode, empty context string.
@@ -400,7 +363,7 @@ pub const mldsa = struct {
     ) SignError![]const u8 {
         const signature_len = @as(usize, parameter_set.signatureLen());
         if (out.len < signature_len) return error.BufferTooShort;
-        return mldsa_impl.mldsaSign(parameter_set, seed, message, out[0..signature_len]);
+        return Impl.mldsaSign(parameter_set, seed, message, out[0..signature_len]);
     }
 
     /// FIPS 204 ML-DSA.Verify, pure mode, empty context string.
@@ -415,7 +378,7 @@ pub const mldsa = struct {
         if (public_key.len != @as(usize, parameter_set.publicKeyLen()) or
             signature.len != @as(usize, parameter_set.signatureLen()))
             return error.InvalidEncoding;
-        return mldsa_impl.mldsaVerify(parameter_set, public_key, message, signature);
+        return Impl.mldsaVerify(parameter_set, public_key, message, signature);
     }
 };
 
