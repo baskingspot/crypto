@@ -528,10 +528,10 @@ fn kemPublicSet(
     return out[0..Kem.PublicKey.encoded_length];
 }
 
-pub fn kemPublic(key: KemKey, out: []u8) KemError![]u8 {
-    return switch (key) {
-        .mlkem768 => |seed| kemPublicSet(.mlkem768, &seed, out),
-        .mlkem1024 => |seed| kemPublicSet(.mlkem1024, &seed, out),
+pub fn kemPublic(key: *const KemKey, out: []u8) KemError![]u8 {
+    return switch (std.meta.activeTag(key.*)) {
+        .mlkem768 => kemPublicSet(.mlkem768, &key.mlkem768, out),
+        .mlkem1024 => kemPublicSet(.mlkem1024, &key.mlkem1024, out),
     };
 }
 
@@ -628,24 +628,18 @@ fn kemDecapsulateSet(
 
 pub fn kemDecapsulate(
     parameter_set: ParameterSet,
-    our_key: KemKey,
+    our_key: *const KemKey,
     ciphertext: []const u8,
     secret_out: []u8,
 ) KemError![]u8 {
     return switch (parameter_set) {
         .mlkem768 => {
-            const seed = switch (our_key) {
-                .mlkem768 => |seed| seed,
-                else => return error.UnsupportedPrimitive,
-            };
-            return kemDecapsulateSet(.mlkem768, &seed, ciphertext, secret_out);
+            if (std.meta.activeTag(our_key.*) != .mlkem768) return error.UnsupportedPrimitive;
+            return kemDecapsulateSet(.mlkem768, &our_key.mlkem768, ciphertext, secret_out);
         },
         .mlkem1024 => {
-            const seed = switch (our_key) {
-                .mlkem1024 => |seed| seed,
-                else => return error.UnsupportedPrimitive,
-            };
-            return kemDecapsulateSet(.mlkem1024, &seed, ciphertext, secret_out);
+            if (std.meta.activeTag(our_key.*) != .mlkem1024) return error.UnsupportedPrimitive;
+            return kemDecapsulateSet(.mlkem1024, &our_key.mlkem1024, ciphertext, secret_out);
         },
     };
 }

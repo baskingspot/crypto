@@ -117,11 +117,11 @@ pub fn kemKeygen(parameter_set: ParameterSet) Error!KemKey {
 }
 
 /// Extract the raw ML-KEM encapsulation key.
-pub fn kemPublic(key: KemKey, out: []u8) Error![]u8 {
+pub fn kemPublic(key: *const KemKey, out: []u8) Error![]u8 {
     errqEnter();
     defer errqExit();
     var len: usize = out.len;
-    if (c.EVP_PKEY_get_raw_public_key(key, out.ptr, &len) != 1)
+    if (c.EVP_PKEY_get_raw_public_key(key.*, out.ptr, &len) != 1)
         return error.LibcryptoFailed;
     return out[0..len];
 }
@@ -177,14 +177,14 @@ pub fn kemEncapsulate(
 /// Decapsulate a pure ML-KEM ciphertext.
 pub fn kemDecapsulate(
     parameter_set: ParameterSet,
-    our_key: KemKey,
+    our_key: *const KemKey,
     ciphertext: []const u8,
     secret_out: []u8,
 ) Error![]u8 {
     _ = parameter_set;
     errqEnter();
     defer errqExit();
-    const ctx = c.EVP_PKEY_CTX_new(our_key, null) orelse
+    const ctx = c.EVP_PKEY_CTX_new(our_key.*, null) orelse
         return error.LibcryptoFailed;
     defer c.EVP_PKEY_CTX_free(ctx);
     if (c.EVP_PKEY_decapsulate_init(ctx, null) != 1)

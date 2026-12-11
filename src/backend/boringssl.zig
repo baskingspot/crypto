@@ -54,11 +54,11 @@ pub fn kemKeygen(parameter_set: ParameterSet) Error!KemKey {
         error.LibcryptoFailed;
 }
 
-pub fn kemPublic(key: KemKey, out: []u8) Error![]u8 {
+pub fn kemPublic(key: *const KemKey, out: []u8) Error![]u8 {
     compat.errqEnter();
     defer compat.errqExit();
     var len: usize = out.len;
-    if (c.EVP_PKEY_get_raw_public_key(key, out.ptr, &len) != 1)
+    if (c.EVP_PKEY_get_raw_public_key(key.*, out.ptr, &len) != 1)
         return error.LibcryptoFailed;
     return out[0..len];
 }
@@ -106,7 +106,7 @@ pub fn kemEncapsulate(
 
 pub fn kemDecapsulate(
     parameter_set: ParameterSet,
-    key: KemKey,
+    key: *const KemKey,
     ciphertext: []const u8,
     secret_out: []u8,
 ) Error![]u8 {
@@ -121,7 +121,7 @@ pub fn kemDecapsulate(
         secret_len,
         ciphertext.ptr,
         ciphertext.len,
-        key,
+        key.*,
     ) != 1) return error.LibcryptoFailed;
     return secret_out[0..secret_len];
 }

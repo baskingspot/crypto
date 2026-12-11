@@ -111,7 +111,7 @@ fn runFacadeRoundTrip(comptime Kem: type, comptime set: ParameterSet) !void {
     defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
 
     var public_buf: [Kem.PublicKey.encoded_length]u8 = undefined;
-    const public = try backend_native.kemPublic(key, &public_buf);
+    const public = try backend_native.kemPublic(&key, &public_buf);
 
     var peer: backend_native.KemPeerKey = undefined;
     try backend_native.kemLoadPublic(set, public, &peer);
@@ -121,7 +121,7 @@ fn runFacadeRoundTrip(comptime Kem: type, comptime set: ParameterSet) !void {
     _ = try backend_native.kemEncapsulate(set, &peer, &ciphertext, &secret);
 
     var decapsulated: [Kem.shared_length]u8 = undefined;
-    _ = try backend_native.kemDecapsulate(set, key, &ciphertext, &decapsulated);
+    _ = try backend_native.kemDecapsulate(set, &key, &ciphertext, &decapsulated);
     try testing.expectEqualSlices(u8, &secret, &decapsulated);
 }
 
@@ -152,7 +152,7 @@ test "native ML-KEM slices oversized output buffers" {
     defer backend_native.freeKey(&key);
 
     var public_buf: [1568]u8 = undefined;
-    const public = try backend_native.kemPublic(key, &public_buf);
+    const public = try backend_native.kemPublic(&key, &public_buf);
     try testing.expectEqual(@as(usize, 1184), public.len);
 
     var peer: backend_native.KemPeerKey = undefined;
@@ -173,7 +173,7 @@ test "native ML-KEM slices oversized output buffers" {
     var opened_buf: [64]u8 = undefined;
     const opened = try backend_native.kemDecapsulate(
         .mlkem768,
-        key,
+        &key,
         encapsulated.ciphertext,
         &opened_buf,
     );

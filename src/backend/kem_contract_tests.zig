@@ -13,7 +13,7 @@ test "backend.kem: oversized output buffers are sliced" {
     defer backend.kem.freeKey(&key);
 
     var public_buf: [1568]u8 = undefined;
-    const public = try backend.kem.kemPublic(key, &public_buf);
+    const public = try backend.kem.kemPublic(&key, &public_buf);
     try testing.expectEqual(@as(usize, 1184), public.len);
 
     var peer: backend.kem.KemPeerKey = undefined;
@@ -34,7 +34,7 @@ test "backend.kem: oversized output buffers are sliced" {
     var opened_buf: [64]u8 = undefined;
     const opened = try backend.kem.kemDecapsulate(
         .mlkem768,
-        key,
+        &key,
         encapsulated.ciphertext,
         &opened_buf,
     );
