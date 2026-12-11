@@ -1188,6 +1188,8 @@ test "native AEAD deinit clears the key and suite" {
 
 // RFC 8032 §7.1 TEST 1 — empty-message Ed25519 known-answer vector.
 test "native Ed25519 matches RFC 8032 TEST 1" {
+    // ziglint-ignore: Z007 -- Fixture imports stay test-local for published packages (#66).
+    const hex = @import("fixtures").hex;
     const seed = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
     const expected_public = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
     const expected_signature = hex(
@@ -1336,6 +1338,7 @@ test "native PEM rejects wrong labels truncated base64 and encrypted keys" {
 test "native DER rejects bad lengths curve mismatches and wrong public keys" {
     // ziglint-ignore: Z007 -- Fixture imports stay test-local for published packages (#66).
     const fixtures = @import("fixtures");
+    const hex = fixtures.hex;
     const bad_length = [_]u8{ 0x30, 0x04, 0x02, 0x01, 0x00 };
     try testing.expectError(error.InvalidDer, privateKeyFromDer(&bad_length));
     const trailing = fixtures.native_p256_pkcs8_der ++ [_]u8{0};
@@ -1410,6 +1413,7 @@ test "native SEC1 accepts a compressed public point" {
 test "native private-key loading rejects invalid scalars by name" {
     // ziglint-ignore: Z007 -- Fixture imports stay test-local for published packages (#66).
     const fixtures = @import("fixtures");
+    const hex = fixtures.hex;
     const p256_order = hex("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551");
     // P-384 order n, 48 bytes.
     const p384_order = hex("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" ++
@@ -1459,9 +1463,3 @@ const PemFile = struct {
     }
 };
 
-fn hex(comptime encoded: []const u8) [encoded.len / 2]u8 {
-    comptime assert(encoded.len % 2 == 0);
-    var out: [encoded.len / 2]u8 = undefined;
-    _ = std.fmt.hexToBytes(&out, encoded) catch unreachable;
-    return out;
-}

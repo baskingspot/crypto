@@ -13,12 +13,7 @@ const types = @import("types.zig");
 const SignatureAlgorithm = types.SignatureAlgorithm;
 const fixtures = @import("fixtures");
 
-fn hex(comptime encoded: []const u8) [encoded.len / 2]u8 {
-    comptime assert(encoded.len % 2 == 0);
-    var out: [encoded.len / 2]u8 = undefined;
-    _ = std.fmt.hexToBytes(&out, encoded) catch unreachable;
-    return out;
-}
+const hex = fixtures.hex;
 
 // ---------------------------------------------------------------------------
 // P-256 ECDH — direct backend.p256 facade

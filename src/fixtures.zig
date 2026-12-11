@@ -1,5 +1,6 @@
 //! Provider test fixtures, extracted from the tls fixture archive.
 const std = @import("std");
+const testingx = @import("testingx");
 
 pub const ec_p256_key_pem = @embedFile("fixtures/ec_p256_key_pem");
 pub const ec_p384_key_pem = @embedFile("fixtures/ec_p384_key_pem");
@@ -396,11 +397,9 @@ pub const server_ecdsa_scalar = [_]u8{
 // is `mldsa_message`; signatures are pure ML-DSA with the empty FIPS 204
 // context. The `.hex` files carry one unbroken lowercase hex string because
 // the tls fixture policy rejects tracked binary blobs.
-fn hex(comptime encoded: []const u8) [encoded.len / 2]u8 {
+pub fn hex(comptime encoded: []const u8) [encoded.len / 2]u8 {
     @setEvalBranchQuota(2 * encoded.len + 1_000);
-    var out: [encoded.len / 2]u8 = undefined;
-    _ = std.fmt.hexToBytes(&out, encoded) catch unreachable;
-    return out;
+    return testingx.hex(encoded)[0 .. encoded.len / 2].*;
 }
 
 pub const mldsa_message = "baskingspot/crypto ML-DSA verify fixture";

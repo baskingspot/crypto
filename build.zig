@@ -63,6 +63,15 @@ pub fn build(b: *Build) void {
 
     if (b.pkg_hash.len != 0) return;
 
+    // testingx supplies the plain-text test runner and the bench engine. It
+    // stays lazy so a consumer never fetches it; the first configure pass
+    // returns null and the build runner fetches the package and reruns.
+    const testingx_dep = b.dependencyLazy("testingx", .{ .target = target }) catch null;
+    const test_runner: ?std.Build.Step.Compile.TestRunner = if (testingx_dep) |dep|
+        .{ .path = dep.path("src/runner.zig"), .mode = .simple }
+    else
+        null;
+
     const test_mod = b.createModule(.{
         .root_source_file = b.path("src/test.zig"),
         .target = target,
@@ -80,9 +89,40 @@ pub fn build(b: *Build) void {
         .target = target,
         .optimize = optimize,
     });
+    if (testingx_dep) |dep| fixtures_mod.addImport("testingx", dep.module("testingx"));
     test_mod.addImport("fixtures", fixtures_mod);
 
-    const unit_tests = b.addTest(.{ .root_module = test_mod });
+    const unit_tests = b.addTest(.{
+        .root_module = test_mod,
+        .test_runner = test_runner,
+    });
     const run_unit_tests = b.addRunArtifact(unit_tests);
+    run_unit_tests.addPassthruArgs();
     b.step("test", "Run provider tests").dependOn(&run_unit_tests.step);
+
+    if (b.lazyImport(@This(), "testingx")) |testingx| {
+        const testingx_dependency = testingx_dep orelse unreachable;
+        // The bench suite gets its own ReleaseFast module. The exported module
+        // follows -Doptimize, so reusing it would measure a Debug build.
+        const bench_mod = b.createModule(.{
+            .root_source_file = b.path("src/root.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+        });
+        bench_mod.addOptions("build_options", build_options);
+        if (!native_crypto) {
+            bench_mod.link_libc = true;
+            bench_mod.linkSystemLibrary(c_libs.?.crypto, .{});
+        }
+        if (c_modules) |modules| bench_mod.addImport("openssl_c", modules.openssl_c);
+
+        const run_bench = testingx.addBench(b, .{
+            .module = testingx_dependency.module("testingx"),
+            .root_source_file = b.path("src/bench.zig"),
+            .imports = &.{.{ .name = "crypto", .module = bench_mod }},
+            .target = target,
+        });
+        run_bench.addPassthruArgs();
+        b.step("bench", "Run crypto benchmarks").dependOn(&run_bench.step);
+    }
 }

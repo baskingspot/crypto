@@ -15,12 +15,7 @@ const fixtures = @import("fixtures");
 const P256 = std.crypto.ecc.P256;
 const P384 = std.crypto.ecc.P384;
 
-fn hex(comptime encoded: []const u8) [encoded.len / 2]u8 {
-    comptime assert(encoded.len % 2 == 0);
-    var out: [encoded.len / 2]u8 = undefined;
-    _ = std.fmt.hexToBytes(&out, encoded) catch unreachable;
-    return out;
-}
+const hex = fixtures.hex;
 
 // ---------------------------------------------------------------------------
 // X25519 — direct backend.x25519 facade

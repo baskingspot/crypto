@@ -56,3 +56,13 @@ fmt:
 [doc("Every backend's unit suite, then lint")]
 [group("ci")]
 ci: test-native test-openssl test-openssl-4 test-aws-lc test-boringssl lint
+
+[doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=aead")]
+[group("bench")]
+bench *ARGS:
+    zig build bench -- {{ ARGS }}
+
+[doc("Run every benchmark once: proves the suite builds and runs, without measuring")]
+[group("bench")]
+bench-smoke:
+    zig build bench -- --benchtime=8x --count=1 --no-env
