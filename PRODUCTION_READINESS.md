@@ -29,6 +29,7 @@ all randomness run outside the linked module.
 | ML-KEM-768 and ML-KEM-1024 | Proven for the native primitive | NIST ACVP key generation, encapsulation, and decapsulation for both sets, including the FIPS 203 §7.3 implicit-rejection path. Native/OpenSSL differential and a facade round trip. `src/fixtures/mlkem_acvp.txtar`, `src/backend/native_mlkem_acvp_tests.zig` |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | Partial | One valid and one invalid ACVP verification vector per set, with the vector's context, through `std.crypto.ml_dsa`. The facade is empty-context only (#13). Signing hedges, so no byte-exact ACVP sigGen evidence. `src/fixtures/mldsa_acvp.txtar`, `src/backend/native_mldsa_acvp_tests.zig` |
 | SHA-256 and SHA-384 | Partial | Differential against `std.crypto.hash.sha2` for lengths 0..300, 1 KiB, and 64 KiB, split updates, copy semantics, and HMAC/HKDF. No independent FIPS 180-4 vector in-tree. `src/backend/primitive_tests.zig` |
+| Native DER and PEM key loaders | Partial | The loaders run under the Zig fuzzer with the valid fixtures as corpus. A 100,000-run pass produced no panic. `src/backend/native_fuzz_tests.zig` |
 | Entropy | Partial | The OS CSPRNG through `arc4random_buf` or `getrandom`, with a panic on failure. No statistical test. `src/entropy.zig` |
 | RSA | Not supported on native | Libcrypto only. #10 |
 | Encrypted PEM | Not supported on native | Libcrypto only. #9 |
@@ -48,4 +49,3 @@ suite builds and runs.
 - FIPS 204 context strings in the facade: #13.
 - Native AES-GCM performance: #12.
 - Independent FIPS 180-4 SHA-2 vectors: #14.
-- Fuzzing of the native DER and PEM loaders: #8.

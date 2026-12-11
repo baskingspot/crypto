@@ -53,6 +53,11 @@ fmt:
     oxfmt README.md AGENTS.md .github
     just --fmt
 
+[doc("Fuzz the native key loaders with an iteration budget, for example `just fuzz 10M`. Uses the built-in test runner, which testingx does not replace in fuzz mode")]
+[group("test")]
+fuzz LIMIT="10M":
+    zig build fuzz -Doptimize=safe --fuzz={{ LIMIT }}
+
 [doc("Every backend's unit suite, then lint")]
 [group("ci")]
 ci: test-native test-openssl test-openssl-4 test-aws-lc test-boringssl lint

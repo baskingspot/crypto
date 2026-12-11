@@ -100,6 +100,12 @@ pub fn build(b: *Build) void {
     run_unit_tests.addPassthruArgs();
     b.step("test", "Run provider tests").dependOn(&run_unit_tests.step);
 
+    // Fuzzing uses the built-in runner: testingx's main rejects fuzz mode.
+    const fuzz_tests = b.addTest(.{ .root_module = test_mod });
+    const run_fuzz_tests = b.addRunArtifact(fuzz_tests);
+    run_fuzz_tests.has_side_effects = true;
+    b.step("fuzz", "Fuzz the native key loaders (built-in runner)").dependOn(&run_fuzz_tests.step);
+
     if (b.lazyImport(@This(), "testingx")) |testingx| {
         const testingx_dependency = testingx_dep orelse unreachable;
         // The bench suite gets its own ReleaseFast module. The exported module
