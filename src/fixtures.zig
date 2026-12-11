@@ -1,6 +1,8 @@
 //! Provider test fixtures, extracted from the tls fixture archive.
 const testingx = @import("testingx");
 
+pub const aead = testingx.fixtures(@embedFile("fixtures/aead.txtar"));
+
 pub const ec_p256_key_pem = @embedFile("fixtures/ec_p256_key_pem");
 pub const ec_p384_key_pem = @embedFile("fixtures/ec_p384_key_pem");
 pub const ec_p521_key_pem = @embedFile("fixtures/ec_p521_key_pem");
