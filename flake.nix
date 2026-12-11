@@ -1,13 +1,9 @@
 {
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     flake-parts.follows = "baskingspot/flake-parts";
     baskingspot = {
       url = "github:baskingspot/nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    mattware = {
-      url = "github:mattrobenolt/nixpkgs/317cf787a3090cdff92ce548a33f15fbe9cc7674";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -15,8 +11,6 @@
   outputs =
     inputs@{
       flake-parts,
-      nixpkgs,
-      mattware,
       ...
     }:
     flake-parts.lib.mkFlake { inherit inputs; } {
@@ -27,18 +21,16 @@
 
       perSystem =
         {
-          system,
           config,
+          pkgs,
           ...
         }:
         let
-          pkgs = import nixpkgs {
-            inherit system;
-            overlays = [ mattware.overlays.default ];
-          };
           # OpenSSL 3.5 is the current LTS line; 3.6 went end of life
-          # upstream on 2026-11-01 and nixpkgs removes it.
+          # upstream on 2026-11-01 and nixpkgs removes it. The 4.1 line runs
+          # beside it, because nixpkgs' plain `openssl` is still 3.5.
           openssl = pkgs.openssl_3_5;
+          openssl4 = pkgs.openssl_4_1;
           # nixpkgs ships AWS-LC with a symbol prefix now; translate-c cannot
           # evaluate BORINGSSL_ADD_PREFIX aliases, so link the unprefixed build.
           awsLc = pkgs.aws-lc.override { symbolPrefix = null; };
@@ -84,6 +76,8 @@
             mkdir -p "$ZIG_GLOBAL_CACHE_DIR/tmp"
             export TLS_OPENSSL_PKG_CONFIG_PATH=${openssl.dev}/lib/pkgconfig
             export TLS_OPENSSL_LIB_DIR=${openssl.out}/lib
+            export TLS_OPENSSL4_PKG_CONFIG_PATH=${openssl4.dev}/lib/pkgconfig
+            export TLS_OPENSSL4_LIB_DIR=${openssl4.out}/lib
             export TLS_AWS_LC_PKG_CONFIG_PATH=${awsLc.dev}/lib/pkgconfig
             export TLS_AWS_LC_LIB_DIR=${awsLc}/lib
             export TLS_BORINGSSL_PKG_CONFIG_PATH=${boringsslPc}
@@ -124,6 +118,14 @@
           devShells = {
             default = opensslShell;
             openssl = opensslShell;
+            openssl-4 = backendShell {
+              name = "crypto-openssl-4";
+              pkgConfigPath = "${openssl4.dev}/lib/pkgconfig";
+              packages = [
+                openssl4.dev
+                openssl4.out
+              ];
+            };
             aws-lc = backendShell {
               name = "crypto-aws-lc";
               pkgConfigPath = "${awsLc.dev}/lib/pkgconfig";

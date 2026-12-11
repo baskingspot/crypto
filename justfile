@@ -14,10 +14,15 @@ test: test-native
 test-native:
     zig build test -Dcrypto=native --summary all
 
-[doc("OpenSSL backend through pkg-config")]
+[doc("OpenSSL 3.5 LTS backend through pkg-config")]
 [group("test")]
 test-openssl:
-    zig build test -Dcrypto=openssl --summary all
+    PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl --summary all
+
+[doc("OpenSSL 4.1 backend through pkg-config")]
+[group("test")]
+test-openssl-4:
+    PKG_CONFIG_PATH="$TLS_OPENSSL4_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl --summary all
 
 [doc("AWS-LC backend through pkg-config")]
 [group("test")]
@@ -50,4 +55,4 @@ fmt:
 
 [doc("Every backend's unit suite, then lint")]
 [group("ci")]
-ci: test-native test-openssl test-aws-lc test-boringssl lint
+ci: test-native test-openssl test-openssl-4 test-aws-lc test-boringssl lint
