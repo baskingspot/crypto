@@ -4,6 +4,7 @@ const testingx = @import("testingx");
 pub const aead = testingx.fixtures(@embedFile("fixtures/aead.txtar"));
 pub const mlkem_acvp = testingx.fixtures(@embedFile("fixtures/mlkem_acvp.txtar"));
 pub const mldsa_acvp = testingx.fixtures(@embedFile("fixtures/mldsa_acvp.txtar"));
+pub const sha2_cavp = testingx.fixtures(@embedFile("fixtures/sha2_cavp.txtar"));
 
 pub const ec_p256_key_pem = @embedFile("fixtures/ec_p256_key_pem");
 pub const ec_p384_key_pem = @embedFile("fixtures/ec_p384_key_pem");
