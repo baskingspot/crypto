@@ -51,6 +51,15 @@ test "backend.x25519: RFC 7748 §6.1 mutual key agreement" {
     const bob_secret: [32]u8 = hex(
         "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
     );
+    const alice_expected_pub: [32]u8 = hex(
+        "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+    );
+    const bob_expected_pub: [32]u8 = hex(
+        "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+    );
+    const expected_shared: [32]u8 = hex(
+        "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+    );
 
     var alice_priv = try backend.x25519.privateKeyFromSecret(&alice_secret);
     defer backend.x25519.freeKey(&alice_priv);
@@ -59,6 +68,9 @@ test "backend.x25519: RFC 7748 §6.1 mutual key agreement" {
     var bob_priv = try backend.x25519.privateKeyFromSecret(&bob_secret);
     defer backend.x25519.freeKey(&bob_priv);
     const bob_pub = try backend.x25519.rawPublicKeyFromPrivate(&bob_priv);
+
+    try testing.expectEqualSlices(u8, &alice_expected_pub, &alice_pub);
+    try testing.expectEqualSlices(u8, &bob_expected_pub, &bob_pub);
 
     var alice_peer = try backend.x25519.publicKeyFromRaw(&bob_pub);
     defer backend.x25519.freeKey(&alice_peer);
@@ -70,7 +82,30 @@ test "backend.x25519: RFC 7748 §6.1 mutual key agreement" {
     var bob_shared: [32]u8 = undefined;
     try backend.x25519.sharedSecretDerive(&bob_priv, &bob_peer, &bob_shared);
 
-    try testing.expectEqualSlices(u8, &alice_shared, &bob_shared);
+    try testing.expectEqualSlices(u8, &expected_shared, &alice_shared);
+    try testing.expectEqualSlices(u8, &expected_shared, &bob_shared);
+}
+
+// RFC 6979 A.2.5 — P-256/SHA-256, message "sample". The in-tree
+// deterministic signer must reproduce the RFC's r and s.
+test "backend.ecdsa: RFC 6979 A.2.5 P-256/SHA-256 deterministic signature" {
+    const E = @import("../ecdsa.zig").Ecdsa(P256, std.crypto.hash.sha2.Sha256);
+    const Scheme = std.crypto.sign.ecdsa.Ecdsa(P256, std.crypto.hash.sha2.Sha256);
+    const secret: [32]u8 = hex(
+        "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721",
+    );
+    const expected_r: [32]u8 = hex(
+        "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716",
+    );
+    const expected_s: [32]u8 = hex(
+        "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8",
+    );
+
+    var out: [Scheme.Signature.der_encoded_length_max]u8 = undefined;
+    const der = try E.sign(&secret, "sample", &out, .deterministic);
+    const signature = try Scheme.Signature.fromDer(der);
+    try testing.expectEqualSlices(u8, &expected_r, &signature.r);
+    try testing.expectEqualSlices(u8, &expected_s, &signature.s);
 }
 
 // Wycheproof v1 (google-wycheproof 0.9rc5) — X25519 tcId 1, normal case,
