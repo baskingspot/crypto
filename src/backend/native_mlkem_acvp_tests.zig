@@ -87,7 +87,15 @@ fn runDecapsulate(comptime Kem: type, text: []const u8) !usize {
             var corrupted = c;
             corrupted[0] ^= 1;
             const rejected = try secret_key.decaps(&corrupted);
-            try testing.expect(!std.mem.eql(u8, &k, &rejected));
+
+            // FIPS 203 §7.3: an invalid ciphertext returns J(z || c), not an
+            // error and not the valid secret.
+            var input: [32 + Kem.ciphertext_length]u8 = undefined;
+            @memcpy(input[0..32], dk[dk.len - 32 ..]);
+            @memcpy(input[32..], &corrupted);
+            var expected: [Kem.shared_length]u8 = undefined;
+            std.crypto.hash.sha3.Shake256.hash(&input, &expected, .{});
+            try testing.expectEqualSlices(u8, &expected, &rejected);
         }
         count += 1;
     }

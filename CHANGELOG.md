@@ -25,6 +25,8 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- `crypto.kem.freeKey` takes a pointer to the handle, so it wipes the native
+  seed and frees the libcrypto key through one call.
 - Native AES-128-GCM seal and open use the stitched AES/PMULL kernel on
   supported aarch64 Linux targets; other targets retain the existing path.
 
