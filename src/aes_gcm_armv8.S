@@ -12,13 +12,13 @@
 // Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
 // generated assembly is checked in, symbols are namespaced, dispatch/PAC
 // wrappers are removed, gcm_init_v8 stops after the H1-H4 table entries, and
-// aes_hw_set_encrypt_key retains only its AES-128 branch. The AES-128
+// aes_hw_set_encrypt_key retains only its AES-128 and AES-256 branches. The
 // encrypt/decrypt kernels and GHASH arithmetic are otherwise unchanged.
 
 .arch armv8-a+crypto
 .section .rodata
 .align	5
-.Laes128_rcon:
+.Laes_rcon:
 .long	0x01,0x01,0x01,0x01
 .long	0x0c0f0e0d,0x0c0f0e0d,0x0c0f0e0d,0x0c0f0e0d
 .long	0x1b,0x1b,0x1b,0x1b
@@ -32,8 +32,8 @@ baskingspot_aes128_set_encrypt_key_v8:
 	eor	v0.16b,v0.16b,v0.16b
 	ld1	{v3.16b},[x0]
 	mov	w2,#8
-	adrp	x3,.Laes128_rcon
-	add	x3,x3,:lo12:.Laes128_rcon
+	adrp	x3,.Laes_rcon
+	add	x3,x3,:lo12:.Laes_rcon
 	ld1	{v1.2d,v2.2d},[x3],#32
 
 .align	4
@@ -89,6 +89,57 @@ baskingspot_aes128_set_encrypt_key_v8:
 	str	w12,[x1]
 	ret
 .size	baskingspot_aes128_set_encrypt_key_v8,.-baskingspot_aes128_set_encrypt_key_v8
+
+.globl	baskingspot_aes256_set_encrypt_key_v8
+.hidden	baskingspot_aes256_set_encrypt_key_v8
+.type	baskingspot_aes256_set_encrypt_key_v8,%function
+.align	5
+baskingspot_aes256_set_encrypt_key_v8:
+	eor	v0.16b,v0.16b,v0.16b
+	ld1	{v3.16b},[x0],#16
+	mov	w2,#7
+	mov	w12,#14
+	adrp	x3,.Laes_rcon
+	add	x3,x3,:lo12:.Laes_rcon
+	ld1	{v1.2d,v2.2d},[x3],#32
+	ld1	{v4.16b},[x0]
+	st1	{v3.2d},[x1],#16
+
+.align	4
+.Laes256_loop:
+	tbl	v6.16b,{v4.16b},v2.16b
+	ext	v5.16b,v0.16b,v3.16b,#12
+	st1	{v4.2d},[x1],#16
+	aese	v6.16b,v0.16b
+	subs	w2,w2,#1
+
+	eor	v3.16b,v3.16b,v5.16b
+	ext	v5.16b,v0.16b,v5.16b,#12
+	eor	v3.16b,v3.16b,v5.16b
+	ext	v5.16b,v0.16b,v5.16b,#12
+	eor	v6.16b,v6.16b,v1.16b
+	eor	v3.16b,v3.16b,v5.16b
+	shl	v1.16b,v1.16b,#1
+	eor	v3.16b,v3.16b,v6.16b
+	st1	{v3.2d},[x1],#16
+	b.eq	.Laes256_done
+
+	dup	v6.4s,v3.s[3]
+	ext	v5.16b,v0.16b,v4.16b,#12
+	aese	v6.16b,v0.16b
+
+	eor	v4.16b,v4.16b,v5.16b
+	ext	v5.16b,v0.16b,v5.16b,#12
+	eor	v4.16b,v4.16b,v5.16b
+	ext	v5.16b,v0.16b,v5.16b,#12
+	eor	v4.16b,v4.16b,v5.16b
+	eor	v4.16b,v4.16b,v6.16b
+	b	.Laes256_loop
+
+.Laes256_done:
+	str	w12,[x1]
+	ret
+.size	baskingspot_aes256_set_encrypt_key_v8,.-baskingspot_aes256_set_encrypt_key_v8
 
 .globl	baskingspot_gcm_init_v8
 .hidden	baskingspot_gcm_init_v8

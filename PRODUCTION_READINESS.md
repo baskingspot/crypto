@@ -10,9 +10,9 @@ nothing automatically.
 ## The claim
 
 The libcrypto backends are the production path. `native` is for development and
-iteration: no independent security review exists. AES-128-GCM on aarch64 Linux
-now uses a stitched kernel; AES-256-GCM and ChaCha20-Poly1305 still run the std
-composition (#12).
+iteration: no independent security review exists. AES-128-GCM and AES-256-GCM
+on aarch64 Linux now use a stitched kernel; ChaCha20-Poly1305 still runs the
+std composition (#12).
 
 `-Dcrypto-approved-only=true` is an algorithm policy. It is not a FIPS 140-3
 validation claim. Signature verification, key-path code above the primitive, and
@@ -34,8 +34,8 @@ all randomness run outside the linked module.
 | Entropy                                     | Partial                         | The OS CSPRNG through `arc4random_buf` or `getrandom`, with a panic on failure. No statistical test. `src/entropy.zig`                                                                                                                                                                                                                                                                                                |
 | RSA                                         | Not supported on native         | Libcrypto only. #10                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Encrypted PEM                               | Not supported on native         | Libcrypto only. #9                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Native AES-GCM performance                  | Partial                         | AES-128 on aarch64 Linux with AES and PMULL uses the stitched 4x kernel: 760 ns seal at 4 KiB against 3426 ns before, and 2719 ns at 16 KiB against 12046 ns. AES-256-GCM and ChaCha20-Poly1305 remain on the std composition. #12                                                                                                                                                                                    |
-| Native AES-128 key schedule                 | Proven                          | The aarch64 path uses the AWS-LC hardware schedule without secret-indexed table lookups. FIPS 197 Appendix A.1 round keys and the block vector pass. `src/aes_gcm_armv8.S`, `src/aes_gcm_armv8.zig`. #15                                                                                                                                                                                                              |
+| Native AES-GCM performance                  | Partial                         | AES-128 and AES-256 on aarch64 Linux with AES and PMULL use the stitched 4x kernel. AES-256 runs 884 ns seal and 847 ns open at 4 KiB against 3430 ns and 3494 ns before, and 3140 ns seal and 2983 ns open at 16 KiB against 12888 ns and 13100 ns (3.9-4.4x). ChaCha20-Poly1305 remains on the std composition. #12                                                                                                 |
+| Native AES key schedule                     | Proven                          | The aarch64 path uses the AWS-LC hardware schedule without secret-indexed table lookups. FIPS 197 Appendix A.1 and A.3 round keys and block vectors pass. `src/aes_gcm_armv8.S`, `src/aes_gcm_armv8.zig`. #15                                                                                                                                                                                                         |
 | Independent security review                 | None                            | No third-party review of the native backend exists.                                                                                                                                                                                                                                                                                                                                                                   |
 
 ## Running the evidence
@@ -49,4 +49,4 @@ builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 - Native RSA-PSS and PKCS#1 v1.5: #10.
 - Native encrypted PEM: #9.
 - FIPS 204 context strings in the facade: #13.
-- Native AES-GCM performance for AES-256 and ChaCha: #12.
+- Native ChaCha20-Poly1305 performance: #12.

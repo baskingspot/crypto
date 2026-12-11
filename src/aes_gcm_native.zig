@@ -12,9 +12,9 @@ const assert = std.debug.assert;
 const armv8 = @import("aes_gcm_armv8.zig");
 
 const Aes128GcmReference = AesGcm(PaddedAes(crypto.core.aes.Aes128));
-pub const Aes256Gcm = AesGcm(PaddedAes(crypto.core.aes.Aes256));
+const Aes256GcmReference = AesGcm(PaddedAes(crypto.core.aes.Aes256));
 
-/// AES-128 uses the stitched aarch64 kernel only when Linux advertises both
+/// AES-GCM uses the stitched aarch64 kernel only when Linux advertises both
 /// AES and PMULL. Every other target retains the original std composition.
 pub const Aes128Gcm = struct {
     pub const tag_length = 16;
@@ -47,6 +47,40 @@ pub const Aes128Gcm = struct {
             if (armv8.available()) return armv8.decrypt(plaintext, ciphertext, tag, ad, npub, key);
         }
         return Aes128GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key);
+    }
+};
+
+pub const Aes256Gcm = struct {
+    pub const tag_length = 16;
+    pub const nonce_length = 12;
+    pub const key_length = 32;
+
+    pub fn encrypt(
+        ciphertext: []u8,
+        tag: *[tag_length]u8,
+        plaintext: []const u8,
+        ad: []const u8,
+        npub: [nonce_length]u8,
+        key: [key_length]u8,
+    ) void {
+        if (comptime armv8.compiled) {
+            if (armv8.available()) return armv8.encrypt(ciphertext, tag, plaintext, ad, npub, key);
+        }
+        Aes256GcmReference.encrypt(ciphertext, tag, plaintext, ad, npub, key);
+    }
+
+    pub fn decrypt(
+        plaintext: []u8,
+        ciphertext: []const u8,
+        tag: [tag_length]u8,
+        ad: []const u8,
+        npub: [nonce_length]u8,
+        key: [key_length]u8,
+    ) crypto.errors.AuthenticationError!void {
+        if (comptime armv8.compiled) {
+            if (armv8.available()) return armv8.decrypt(plaintext, ciphertext, tag, ad, npub, key);
+        }
+        return Aes256GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key);
     }
 };
 
@@ -204,15 +238,8 @@ fn AesGcm(comptime Aes: anytype) type {
 const Ghash = crypto.onetimeauth.Ghash;
 const modes = crypto.core.modes;
 
-test "AES-128-GCM stitched kernel differential and in-place contract" {
-    if (comptime !armv8.compiled) return error.SkipZigTest;
-    if (!armv8.available()) return error.SkipZigTest;
-
+fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key: [Gcm.key_length]u8) !void {
     const lengths = [_]usize{ 16, 32, 48, 64, 80, 128, 144, 256, 1, 15, 17, 63, 65, 143, 145 };
-    const key: [16]u8 = .{
-        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
-        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
-    };
     const nonce: [12]u8 = .{
         0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5,
         0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
@@ -226,7 +253,7 @@ test "AES-128-GCM stitched kernel differential and in-place contract" {
         const ad = aad[0 .. len % aad.len];
         var expected_ciphertext: [256]u8 = undefined;
         var expected_tag: [16]u8 = undefined;
-        Aes128GcmReference.encrypt(
+        Reference.encrypt(
             expected_ciphertext[0..len],
             &expected_tag,
             plaintext[0..len],
@@ -237,12 +264,12 @@ test "AES-128-GCM stitched kernel differential and in-place contract" {
 
         var ciphertext: [256]u8 = undefined;
         var tag: [16]u8 = undefined;
-        Aes128Gcm.encrypt(ciphertext[0..len], &tag, plaintext[0..len], ad, nonce, key);
+        Gcm.encrypt(ciphertext[0..len], &tag, plaintext[0..len], ad, nonce, key);
         try std.testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
         try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
 
         var expected_open: [256]u8 = undefined;
-        try Aes128GcmReference.decrypt(
+        try Reference.decrypt(
             expected_open[0..len],
             ciphertext[0..len],
             tag,
@@ -251,13 +278,13 @@ test "AES-128-GCM stitched kernel differential and in-place contract" {
             key,
         );
         var opened: [256]u8 = undefined;
-        try Aes128Gcm.decrypt(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
+        try Gcm.decrypt(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
         try std.testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
         try std.testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
 
         var in_place = plaintext;
         var in_place_tag: [16]u8 = undefined;
-        Aes128Gcm.encrypt(
+        Gcm.encrypt(
             in_place[0..len],
             &in_place_tag,
             in_place[0..len],
@@ -267,7 +294,7 @@ test "AES-128-GCM stitched kernel differential and in-place contract" {
         );
         try std.testing.expectEqualSlices(u8, ciphertext[0..len], in_place[0..len]);
         try std.testing.expectEqualSlices(u8, &tag, &in_place_tag);
-        try Aes128Gcm.decrypt(in_place[0..len], in_place[0..len], in_place_tag, ad, nonce, key);
+        try Gcm.decrypt(in_place[0..len], in_place[0..len], in_place_tag, ad, nonce, key);
         try std.testing.expectEqualSlices(u8, plaintext[0..len], in_place[0..len]);
 
         var bad_tag = tag;
@@ -275,8 +302,30 @@ test "AES-128-GCM stitched kernel differential and in-place contract" {
         @memset(opened[0..len], 0xaa);
         try std.testing.expectError(
             error.AuthenticationFailed,
-            Aes128Gcm.decrypt(opened[0..len], ciphertext[0..len], bad_tag, ad, nonce, key),
+            Gcm.decrypt(opened[0..len], ciphertext[0..len], bad_tag, ad, nonce, key),
         );
         for (opened[0..len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
     }
+}
+
+test "AES-128-GCM stitched kernel differential and in-place contract" {
+    if (comptime !armv8.compiled) return error.SkipZigTest;
+    if (!armv8.available()) return error.SkipZigTest;
+    const key = [16]u8{
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+    };
+    try expectStitchedDifferential(Aes128Gcm, Aes128GcmReference, key);
+}
+
+test "AES-256-GCM stitched kernel differential and in-place contract" {
+    if (comptime !armv8.compiled) return error.SkipZigTest;
+    if (!armv8.available()) return error.SkipZigTest;
+    const key = [32]u8{
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+    };
+    try expectStitchedDifferential(Aes256Gcm, Aes256GcmReference, key);
 }

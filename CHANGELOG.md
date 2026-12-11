@@ -29,8 +29,9 @@ All notable changes to crypto are recorded here. The format follows
   seed and frees the libcrypto key through one call.
 - `crypto.kem.kemPublic` and `kemDecapsulate` take the private-key handle by
   pointer, so neither copies the native seed.
-- Native AES-128-GCM seal and open use the stitched AES/PMULL kernel on
-  supported aarch64 Linux targets; other targets retain the existing path.
+- Native AES-128-GCM and AES-256-GCM seal and open use the stitched AES/PMULL
+  kernel on supported aarch64 Linux targets; other targets retain the existing
+  path.
 
 ### Fixed
 
