@@ -67,7 +67,7 @@ pub fn build(b: *Build) void {
     // stays lazy so a consumer never fetches it; the first configure pass
     // returns null and the build runner fetches the package and reruns.
     const testingx_dep = b.dependencyLazy("testingx", .{ .target = target }) catch null;
-    const test_runner: ?std.Build.Step.Compile.TestRunner = if (testingx_dep) |dep|
+    const test_runner: ?Build.Step.Compile.TestRunner = if (testingx_dep) |dep|
         .{ .path = dep.path("src/runner.zig"), .mode = .simple }
     else
         null;

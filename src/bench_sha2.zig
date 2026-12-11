@@ -12,7 +12,7 @@ fn fill() void {
     for (&message, 0..) |*byte, i| byte.* = @truncate(i *% 29 +% 5);
 }
 
-pub fn benchmarkSha256_4096(b: *testingx.B) !void {
+pub fn benchmarkSha256At4096(b: *testingx.B) !void {
     fill();
     var digest: [crypto.sha2.Sha256.digest_length]u8 = undefined;
     var sink: usize = 0;
@@ -25,7 +25,7 @@ pub fn benchmarkSha256_4096(b: *testingx.B) !void {
     }
 }
 
-pub fn benchmarkSha256_16384(b: *testingx.B) !void {
+pub fn benchmarkSha256At16384(b: *testingx.B) !void {
     fill();
     var digest: [crypto.sha2.Sha256.digest_length]u8 = undefined;
     var sink: usize = 0;
@@ -38,7 +38,7 @@ pub fn benchmarkSha256_16384(b: *testingx.B) !void {
     }
 }
 
-pub fn benchmarkSha384_16384(b: *testingx.B) !void {
+pub fn benchmarkSha384At16384(b: *testingx.B) !void {
     fill();
     var digest: [crypto.sha2.Sha384.digest_length]u8 = undefined;
     var sink: usize = 0;

@@ -1,5 +1,4 @@
 //! Provider test fixtures, extracted from the tls fixture archive.
-const std = @import("std");
 const testingx = @import("testingx");
 
 pub const ec_p256_key_pem = @embedFile("fixtures/ec_p256_key_pem");

@@ -1,7 +1,6 @@
 //! AEAD seal and open at record sizes. The context is built once, outside the
 //! loop, which is how a record layer holds it for a key epoch.
 
-const std = @import("std");
 const testingx = @import("testingx");
 const crypto = @import("crypto");
 
@@ -86,18 +85,18 @@ pub fn benchmarkAeadOpenAes256Gcm16384(b: *testingx.B) !void {
     try open(b, .aes_256_gcm, 16384);
 }
 
-pub fn benchmarkAeadSealChaCha20Poly1305_4096(b: *testingx.B) !void {
+pub fn benchmarkAeadSealChaCha20Poly1305At4096(b: *testingx.B) !void {
     try seal(b, .chacha20_poly1305, 4096);
 }
 
-pub fn benchmarkAeadSealChaCha20Poly1305_16384(b: *testingx.B) !void {
+pub fn benchmarkAeadSealChaCha20Poly1305At16384(b: *testingx.B) !void {
     try seal(b, .chacha20_poly1305, 16384);
 }
 
-pub fn benchmarkAeadOpenChaCha20Poly1305_4096(b: *testingx.B) !void {
+pub fn benchmarkAeadOpenChaCha20Poly1305At4096(b: *testingx.B) !void {
     try open(b, .chacha20_poly1305, 4096);
 }
 
-pub fn benchmarkAeadOpenChaCha20Poly1305_16384(b: *testingx.B) !void {
+pub fn benchmarkAeadOpenChaCha20Poly1305At16384(b: *testingx.B) !void {
     try open(b, .chacha20_poly1305, 16384);
 }
