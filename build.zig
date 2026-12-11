@@ -46,8 +46,8 @@ pub fn build(b: *Build) void {
         .optimize = optimize,
     });
     mod.addOptions("build_options", build_options);
-    const aarch64 = target.result.cpu.arch == .aarch64;
-    if (native_crypto and aarch64) mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
+    const aarch64_linux = target.result.cpu.arch == .aarch64 and target.result.os.tag == .linux;
+    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
     if (!native_crypto) {
         mod.link_libc = true;
         mod.linkSystemLibrary(c_libs.?.crypto, .{});
@@ -81,7 +81,7 @@ pub fn build(b: *Build) void {
     });
     test_mod.addOptions("build_options", build_options);
     // Native differential tests run in every backend lane.
-    if (aarch64) test_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
+    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
     if (!native_crypto) {
         test_mod.link_libc = true;
         test_mod.linkSystemLibrary(c_libs.?.crypto, .{});
@@ -120,7 +120,7 @@ pub fn build(b: *Build) void {
             .optimize = .ReleaseFast,
         });
         bench_mod.addOptions("build_options", build_options);
-        if (native_crypto and aarch64) bench_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
+        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
         if (!native_crypto) {
             bench_mod.link_libc = true;
             bench_mod.linkSystemLibrary(c_libs.?.crypto, .{});
