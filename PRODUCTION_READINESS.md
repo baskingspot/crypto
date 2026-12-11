@@ -49,4 +49,5 @@ builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 - Native RSA-PSS and PKCS#1 v1.5: #10.
 - Native encrypted PEM: #9.
 - FIPS 204 context strings in the facade: #13.
-- Native ChaCha20-Poly1305 performance: #12.
+- Native AES-GCM on x86_64: #12.
+- Native ChaCha20-Poly1305 performance: #17.
