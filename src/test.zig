@@ -5,6 +5,7 @@ test {
     _ = @import("entropy.zig");
     _ = @import("backend/native.zig");
     _ = @import("backend/native_mlkem_acvp_tests.zig");
+    _ = @import("backend/kem_contract_tests.zig");
     _ = @import("backend/native_fuzz_tests.zig");
     _ = @import("backend/native_mldsa_acvp_tests.zig");
     _ = @import("backend/primitive_tests.zig");

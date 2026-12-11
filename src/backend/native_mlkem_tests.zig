@@ -42,15 +42,15 @@ fn expectNativeDifferential(
     var native_public_buf: [Kem.PublicKey.encoded_length]u8 = undefined;
     const native_public = try backend_native.kemPublic(native_key, &native_public_buf);
 
-    const linked_key = try opensslKeyFromNativeSeed(Kem, name, seed);
-    defer backend.kem.freeKey(linked_key);
+    var linked_key = try opensslKeyFromNativeSeed(Kem, name, seed);
+    defer backend.kem.freeKey(&linked_key);
     var linked_public_buf: [Kem.PublicKey.encoded_length]u8 = undefined;
     const linked_public = try backend.kem.kemPublic(linked_key, &linked_public_buf);
     try testing.expectEqualSlices(u8, native_public, linked_public);
 
     var linked_peer: backend.kem.KemPeerKey = undefined;
     try backend.kem.kemLoadPublic(set, native_public, &linked_peer);
-    defer backend.kem.freeKey(linked_peer);
+    defer backend.kem.freeKey(&linked_peer);
     var linked_ciphertext: [Kem.ciphertext_length]u8 = undefined;
     var linked_server_secret: [Kem.shared_length]u8 = undefined;
     defer crypto.secureZero(u8, &linked_server_secret);

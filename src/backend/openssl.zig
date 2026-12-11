@@ -370,7 +370,12 @@ pub fn digestVerifyOnce(
 }
 
 pub fn freeKey(key: anytype) void {
-    c.EVP_PKEY_free(key);
+    comptime switch (@typeInfo(@TypeOf(key))) {
+        .pointer => {},
+        else => @compileError("KEM freeKey takes a pointer to the handle"),
+    };
+    c.EVP_PKEY_free(key.*);
+    key.* = undefined;
 }
 
 pub const pkey = c.EVP_PKEY;

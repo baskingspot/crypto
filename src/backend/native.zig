@@ -357,10 +357,15 @@ pub const KemPeerKey = union(enum) {
     mlkem1024: [MlKem1024.PublicKey.encoded_length]u8,
 };
 
-// Native KEM handles have no external resource. mlkem.zig wipes their inline
-// storage after this call, including the private seed.
+// Native KEM handles own inline key material. Take the handle by pointer so
+// the caller's copy is the one that gets wiped.
 pub fn freeKey(key: anytype) void {
-    _ = key;
+    comptime switch (@typeInfo(@TypeOf(key))) {
+        .pointer => {},
+        else => @compileError("native KEM freeKey takes a pointer to the handle"),
+    };
+    crypto.secureZero(u8, mem.asBytes(key));
+    key.* = undefined;
 }
 
 pub fn freeEcKey(key: *EcKey) void {
@@ -516,7 +521,7 @@ fn kemPublicSet(
     out: []u8,
 ) KemError![]u8 {
     const Kem = MlKem(set);
-    if (out.len != Kem.PublicKey.encoded_length) return error.LibcryptoFailed;
+    if (out.len < Kem.PublicKey.encoded_length) return error.LibcryptoFailed;
     var keypair = try expandKem(set, seed);
     defer crypto.secureZero(u8, mem.asBytes(&keypair));
     out[0..Kem.PublicKey.encoded_length].* = keypair.public_key.toBytes();
@@ -539,12 +544,16 @@ pub fn kemLoadPublic(
         .mlkem768 => {
             const length = MlKem768.PublicKey.encoded_length;
             if (public_key.len != length) return error.LibcryptoFailed;
-            out.* = .{ .mlkem768 = public_key[0..length].* };
+            const encoded: *const [length]u8 = public_key[0..length];
+            _ = MlKem768.PublicKey.fromBytes(encoded) catch return error.LibcryptoFailed;
+            out.* = .{ .mlkem768 = encoded.* };
         },
         .mlkem1024 => {
             const length = MlKem1024.PublicKey.encoded_length;
             if (public_key.len != length) return error.LibcryptoFailed;
-            out.* = .{ .mlkem1024 = public_key[0..length].* };
+            const encoded: *const [length]u8 = public_key[0..length];
+            _ = MlKem1024.PublicKey.fromBytes(encoded) catch return error.LibcryptoFailed;
+            out.* = .{ .mlkem1024 = encoded.* };
         },
     }
 }
@@ -558,8 +567,8 @@ fn kemEncapsulateSet(
     secret_out: []u8,
 ) KemError!Encapsulated {
     const Kem = MlKem(set);
-    if (ciphertext_out.len != Kem.ciphertext_length or
-        secret_out.len != Kem.shared_length) return error.LibcryptoFailed;
+    if (ciphertext_out.len < Kem.ciphertext_length or
+        secret_out.len < Kem.shared_length) return error.LibcryptoFailed;
     const public_key = Kem.PublicKey.fromBytes(encoded) catch
         return error.IdentityElement;
     var seed: [Kem.encaps_seed_length]u8 = undefined;
@@ -607,11 +616,12 @@ fn kemDecapsulateSet(
 ) KemError![]u8 {
     const Kem = MlKem(set);
     if (ciphertext.len != Kem.ciphertext_length or
-        secret_out.len != Kem.shared_length) return error.LibcryptoFailed;
+        secret_out.len < Kem.shared_length) return error.LibcryptoFailed;
     var keypair = try expandKem(set, seed);
     defer crypto.secureZero(u8, mem.asBytes(&keypair));
-    const secret = keypair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
+    var secret = keypair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
         return error.LibcryptoFailed;
+    defer crypto.secureZero(u8, &secret);
     secret_out[0..Kem.shared_length].* = secret;
     return secret_out[0..Kem.shared_length];
 }
