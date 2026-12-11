@@ -10,6 +10,7 @@ const std = @import("std");
 const testing = std.testing;
 const assert = std.debug.assert;
 const crypto = @import("root.zig");
+const acvp = @import("acvp.zig");
 const fixtures = @import("fixtures");
 
 const max_plaintext = 408;
@@ -41,15 +42,6 @@ const Block = struct {
     tag_len: usize = 0,
 };
 
-/// The value after `name =`. An empty field is a valid empty value.
-fn field(line: []const u8, comptime name: []const u8) ?[]const u8 {
-    if (!std.mem.startsWith(u8, line, name)) return null;
-    const rest = std.mem.trimStart(u8, line[name.len..], " ");
-    if (rest.len == 0) return null;
-    if (rest[0] != '=') return null;
-    return std.mem.trim(u8, rest[1..], " ");
-}
-
 fn parseHeader(line: []const u8, header: *Header) !void {
     const inner = std.mem.trim(u8, line, "[] \r");
     const equals = std.mem.findScalar(u8, inner, '=') orelse return error.InvalidHeader;
@@ -77,12 +69,6 @@ fn parseHeader(line: []const u8, header: *Header) !void {
     } else {
         return error.InvalidHeader;
     }
-}
-
-fn decode(dest: []u8, text: []const u8) !void {
-    if (text.len % 2 != 0) return error.InvalidHex;
-    if (dest.len < text.len / 2) return error.NoSpaceLeft;
-    _ = try std.fmt.hexToBytes(dest, text);
 }
 
 fn runBlock(header: Header, block: Block, suite: crypto.AeadAlgorithm) !void {
@@ -173,23 +159,23 @@ fn runFile(text: []const u8, suite: crypto.AeadAlgorithm, expected: usize) !void
         }
         if (!in_block) continue;
 
-        if (field(line, "Key")) |value| {
-            try decode(&block.key, value);
+        if (acvp.field(line, "Key")) |value| {
+            _ = try acvp.decodeInto(&block.key, value);
             block.key_len = value.len / 2;
-        } else if (field(line, "IV")) |value| {
-            try decode(&block.iv, value);
+        } else if (acvp.field(line, "IV")) |value| {
+            _ = try acvp.decodeInto(&block.iv, value);
             block.iv_len = value.len / 2;
-        } else if (field(line, "PT")) |value| {
-            try decode(&block.pt, value);
+        } else if (acvp.field(line, "PT")) |value| {
+            _ = try acvp.decodeInto(&block.pt, value);
             block.pt_len = value.len / 2;
-        } else if (field(line, "AAD")) |value| {
-            try decode(&block.aad, value);
+        } else if (acvp.field(line, "AAD")) |value| {
+            _ = try acvp.decodeInto(&block.aad, value);
             block.aad_len = value.len / 2;
-        } else if (field(line, "CT")) |value| {
-            try decode(&block.ct, value);
+        } else if (acvp.field(line, "CT")) |value| {
+            _ = try acvp.decodeInto(&block.ct, value);
             block.ct_len = value.len / 2;
-        } else if (field(line, "Tag")) |value| {
-            try decode(&block.tag, value);
+        } else if (acvp.field(line, "Tag")) |value| {
+            _ = try acvp.decodeInto(&block.tag, value);
             block.tag_len = value.len / 2;
         }
     }
@@ -213,15 +199,15 @@ fn runChaCha(text: []const u8) !void {
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |raw| {
         const line = std.mem.trim(u8, raw, " \r");
-        if (field(line, "key")) |value| try decode(&key, value);
-        if (field(line, "nonce")) |value| try decode(&nonce, value);
-        if (field(line, "aad")) |value| {
-            try decode(&aad, value);
+        if (acvp.field(line, "key")) |value| _ = try acvp.decodeInto(&key, value);
+        if (acvp.field(line, "nonce")) |value| _ = try acvp.decodeInto(&nonce, value);
+        if (acvp.field(line, "aad")) |value| {
+            _ = try acvp.decodeInto(&aad, value);
             aad_len = value.len / 2;
         }
-        if (field(line, "plaintext")) |value| try decode(&plaintext, value);
-        if (field(line, "ciphertext")) |value| try decode(&ciphertext, value);
-        if (field(line, "tag")) |value| try decode(&tag, value);
+        if (acvp.field(line, "plaintext")) |value| _ = try acvp.decodeInto(&plaintext, value);
+        if (acvp.field(line, "ciphertext")) |value| _ = try acvp.decodeInto(&ciphertext, value);
+        if (acvp.field(line, "tag")) |value| _ = try acvp.decodeInto(&tag, value);
     }
 
     var ctx = try crypto.aead.init(.chacha20_poly1305, &key);

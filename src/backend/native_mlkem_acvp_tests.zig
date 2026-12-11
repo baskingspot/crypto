@@ -8,32 +8,11 @@
 
 const std = @import("std");
 const testing = std.testing;
+const acvp = @import("../acvp.zig");
 const fixtures = @import("fixtures");
 const backend_native = @import("native.zig");
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const ml_kem = std.crypto.kem.ml_kem;
-
-/// The value after `name =`.
-fn field(line: []const u8, comptime name: []const u8) ?[]const u8 {
-    if (!std.mem.startsWith(u8, line, name)) return null;
-    const rest = std.mem.trimStart(u8, line[name.len..], " ");
-    if (rest.len == 0) return null;
-    if (rest[0] != '=') return null;
-    return std.mem.trim(u8, rest[1..], " ");
-}
-
-fn decodeField(dest: []u8, block: []const u8, comptime name: []const u8) !void {
-    var lines = std.mem.splitScalar(u8, block, '\n');
-    while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \r");
-        if (field(line, name)) |value| {
-            if (value.len / 2 != dest.len) return error.InvalidLength;
-            _ = try std.fmt.hexToBytes(dest, value);
-            return;
-        }
-    }
-    return error.MissingField;
-}
 
 fn runKeyGen(comptime Kem: type, text: []const u8) !usize {
     var count: usize = 0;
@@ -45,10 +24,10 @@ fn runKeyGen(comptime Kem: type, text: []const u8) !usize {
         var z: [32]u8 = undefined;
         var ek: [Kem.PublicKey.encoded_length]u8 = undefined;
         var dk: [Kem.SecretKey.encoded_length]u8 = undefined;
-        try decodeField(&d, block, "d");
-        try decodeField(&z, block, "z");
-        try decodeField(&ek, block, "ek");
-        try decodeField(&dk, block, "dk");
+        try acvp.decodeField(&d, block, "d");
+        try acvp.decodeField(&z, block, "z");
+        try acvp.decodeField(&ek, block, "ek");
+        try acvp.decodeField(&dk, block, "dk");
 
         var seed: [Kem.seed_length]u8 = undefined;
         @memcpy(seed[0..32], &d);
@@ -73,10 +52,10 @@ fn runEncapsulate(comptime Kem: type, text: []const u8) !usize {
         var m: [Kem.encaps_seed_length]u8 = undefined;
         var c: [Kem.ciphertext_length]u8 = undefined;
         var k: [Kem.shared_length]u8 = undefined;
-        try decodeField(&ek, block, "ek");
-        try decodeField(&m, block, "m");
-        try decodeField(&c, block, "c");
-        try decodeField(&k, block, "k");
+        try acvp.decodeField(&ek, block, "ek");
+        try acvp.decodeField(&m, block, "m");
+        try acvp.decodeField(&c, block, "c");
+        try acvp.decodeField(&k, block, "k");
 
         const public_key = try Kem.PublicKey.fromBytes(&ek);
         const encapsulated = public_key.encapsDeterministic(&m);
@@ -96,9 +75,9 @@ fn runDecapsulate(comptime Kem: type, text: []const u8) !usize {
         var dk: [Kem.SecretKey.encoded_length]u8 = undefined;
         var c: [Kem.ciphertext_length]u8 = undefined;
         var k: [Kem.shared_length]u8 = undefined;
-        try decodeField(&dk, block, "dk");
-        try decodeField(&c, block, "c");
-        try decodeField(&k, block, "k");
+        try acvp.decodeField(&dk, block, "dk");
+        try acvp.decodeField(&c, block, "c");
+        try acvp.decodeField(&k, block, "k");
 
         const secret_key = try Kem.SecretKey.fromBytes(&dk);
         const shared = try secret_key.decaps(&c);
