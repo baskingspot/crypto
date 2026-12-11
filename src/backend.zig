@@ -479,12 +479,7 @@ test "primitive availability follows the active provider" {
         try testing.expectEqual(expected, supportsScheme(scheme));
     }
     for (std.enums.values(ParameterSet)) |parameter_set| {
-        // Native implements only ML-KEM-768; libcrypto backends have both sets,
-        // approved-only or not (FIPS 203 approves the primitive).
-        const expected = if (active == .native)
-            parameter_set == .mlkem768
-        else
-            true;
-        try testing.expectEqual(expected, supportsParameterSet(parameter_set));
+        // Both sets are implemented on every backend.
+        try testing.expect(supportsParameterSet(parameter_set));
     }
 }

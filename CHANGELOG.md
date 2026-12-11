@@ -7,6 +7,9 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `crypto.kem` supports ML-KEM-1024 on the native backend, the second FIPS 203
+  parameter set. Key generation, encapsulation, and decapsulation match the
+  NIST ACVP vectors.
 - The provider seam extracted from `tls`: AEAD, X25519, P-256, P-384, signing,
   ML-KEM, SHA-2, ECDSA, and entropy, with `native`, OpenSSL, AWS-LC, and
   BoringSSL backends behind one interface and a build-time family selection.

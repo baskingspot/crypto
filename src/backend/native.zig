@@ -2,7 +2,7 @@
 //!
 //! This backend is for development and iteration, not production. No performance
 //! comparison against libcrypto or independent security review exists.
-//! ML-KEM-1024, RSA signing, and encrypted PEM remain unsupported. RSA
+//! RSA signing and encrypted PEM remain unsupported. RSA
 //! verification runs in `certificate_parser.zig`, outside this seam.
 const std = @import("std");
 const crypto = std.crypto;
@@ -20,6 +20,7 @@ const aes_gcm = @import("../aes_gcm_native.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
+const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
 const P256 = crypto.ecc.P256;
 const P384 = crypto.ecc.P384;
 
@@ -41,7 +42,9 @@ pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
 }
 
 pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
-    return parameter_set == .mlkem768;
+    return switch (parameter_set) {
+        .mlkem768, .mlkem1024 => true,
+    };
 }
 
 pub const sha2 = crypto.hash.sha2;
@@ -347,9 +350,11 @@ pub const EcKey = pkey;
 // hybrid_kex.zig remains the owner of the TLS construction.
 pub const KemKey = union(enum) {
     mlkem768: [MlKem768.seed_length]u8,
+    mlkem1024: [MlKem1024.seed_length]u8,
 };
 pub const KemPeerKey = union(enum) {
     mlkem768: [MlKem768.PublicKey.encoded_length]u8,
+    mlkem1024: [MlKem1024.PublicKey.encoded_length]u8,
 };
 
 // Native KEM handles have no external resource. mlkem.zig wipes their inline
@@ -460,11 +465,29 @@ pub fn p384SharedSecretDerive(ours: pkey, peer: pkey, out: *[48]u8) Error!void {
     }
 }
 
+fn MlKem(comptime parameter_set: ParameterSet) type {
+    return switch (parameter_set) {
+        .mlkem768 => MlKem768,
+        .mlkem1024 => MlKem1024,
+    };
+}
+
+fn kemKeyFromSeed(comptime set: ParameterSet, seed: *const [64]u8) KemError!KemKey {
+    comptime assert(MlKem(set).seed_length == 64);
+    return switch (set) {
+        .mlkem768 => .{ .mlkem768 = seed.* },
+        .mlkem1024 => .{ .mlkem1024 = seed.* },
+    };
+}
+
 pub fn kemKeygen(parameter_set: ParameterSet) KemError!KemKey {
-    if (parameter_set != .mlkem768) return error.UnsupportedPrimitive;
-    var seed: [MlKem768.seed_length]u8 = undefined;
+    var seed: [64]u8 = undefined;
+    defer crypto.secureZero(u8, &seed);
     entropy.fill(&seed);
-    return .{ .mlkem768 = seed };
+    return switch (parameter_set) {
+        .mlkem768 => kemKeyFromSeed(.mlkem768, &seed),
+        .mlkem1024 => kemKeyFromSeed(.mlkem1024, &seed),
+    };
 }
 
 /// Deterministic key generation for differential vectors and caller tests.
@@ -472,24 +495,39 @@ pub fn kemKeygenFromSeed(
     parameter_set: ParameterSet,
     seed: *const [MlKem768.seed_length]u8,
 ) KemError!KemKey {
-    if (parameter_set != .mlkem768) return error.UnsupportedPrimitive;
-    return .{ .mlkem768 = seed.* };
+    comptime assert(MlKem768.seed_length == MlKem1024.seed_length);
+    return switch (parameter_set) {
+        .mlkem768 => kemKeyFromSeed(.mlkem768, seed),
+        .mlkem1024 => kemKeyFromSeed(.mlkem1024, seed),
+    };
 }
 
-fn expandMlKem768(seed: *const [MlKem768.seed_length]u8) KemError!MlKem768.KeyPair {
-    return MlKem768.KeyPair.generateDeterministic(seed.*) catch
+fn expandKem(
+    comptime set: ParameterSet,
+    seed: *const [MlKem(set).seed_length]u8,
+) KemError!MlKem(set).KeyPair {
+    return MlKem(set).KeyPair.generateDeterministic(seed.*) catch
         return error.LibcryptoFailed;
 }
 
-pub fn kemPublic(key: KemKey, out: []u8) KemError![]u8 {
-    const seed = switch (key) {
-        .mlkem768 => |seed| seed,
-    };
-    if (out.len != MlKem768.PublicKey.encoded_length) return error.LibcryptoFailed;
-    var keypair = try expandMlKem768(&seed);
+fn kemPublicSet(
+    comptime set: ParameterSet,
+    seed: *const [MlKem(set).seed_length]u8,
+    out: []u8,
+) KemError![]u8 {
+    const Kem = MlKem(set);
+    if (out.len != Kem.PublicKey.encoded_length) return error.LibcryptoFailed;
+    var keypair = try expandKem(set, seed);
     defer crypto.secureZero(u8, mem.asBytes(&keypair));
-    out[0..MlKem768.PublicKey.encoded_length].* = keypair.public_key.toBytes();
-    return out;
+    out[0..Kem.PublicKey.encoded_length].* = keypair.public_key.toBytes();
+    return out[0..Kem.PublicKey.encoded_length];
+}
+
+pub fn kemPublic(key: KemKey, out: []u8) KemError![]u8 {
+    return switch (key) {
+        .mlkem768 => |seed| kemPublicSet(.mlkem768, &seed, out),
+        .mlkem1024 => |seed| kemPublicSet(.mlkem1024, &seed, out),
+    };
 }
 
 pub fn kemLoadPublic(
@@ -497,10 +535,44 @@ pub fn kemLoadPublic(
     public_key: []const u8,
     out: *KemPeerKey,
 ) KemError!void {
-    if (parameter_set != .mlkem768) return error.UnsupportedPrimitive;
-    if (public_key.len != MlKem768.PublicKey.encoded_length)
-        return error.LibcryptoFailed;
-    out.* = .{ .mlkem768 = public_key[0..MlKem768.PublicKey.encoded_length].* };
+    switch (parameter_set) {
+        .mlkem768 => {
+            const length = MlKem768.PublicKey.encoded_length;
+            if (public_key.len != length) return error.LibcryptoFailed;
+            out.* = .{ .mlkem768 = public_key[0..length].* };
+        },
+        .mlkem1024 => {
+            const length = MlKem1024.PublicKey.encoded_length;
+            if (public_key.len != length) return error.LibcryptoFailed;
+            out.* = .{ .mlkem1024 = public_key[0..length].* };
+        },
+    }
+}
+
+pub const Encapsulated = struct { ciphertext: []u8, secret: []u8 };
+
+fn kemEncapsulateSet(
+    comptime set: ParameterSet,
+    encoded: *const [MlKem(set).PublicKey.encoded_length]u8,
+    ciphertext_out: []u8,
+    secret_out: []u8,
+) KemError!Encapsulated {
+    const Kem = MlKem(set);
+    if (ciphertext_out.len != Kem.ciphertext_length or
+        secret_out.len != Kem.shared_length) return error.LibcryptoFailed;
+    const public_key = Kem.PublicKey.fromBytes(encoded) catch
+        return error.IdentityElement;
+    var seed: [Kem.encaps_seed_length]u8 = undefined;
+    defer crypto.secureZero(u8, &seed);
+    entropy.fill(&seed);
+    var encapsulated = public_key.encapsDeterministic(&seed);
+    defer crypto.secureZero(u8, mem.asBytes(&encapsulated));
+    ciphertext_out[0..Kem.ciphertext_length].* = encapsulated.ciphertext;
+    secret_out[0..Kem.shared_length].* = encapsulated.shared_secret;
+    return .{
+        .ciphertext = ciphertext_out[0..Kem.ciphertext_length],
+        .secret = secret_out[0..Kem.shared_length],
+    };
 }
 
 pub fn kemEncapsulate(
@@ -508,22 +580,40 @@ pub fn kemEncapsulate(
     peer_key: *const KemPeerKey,
     ciphertext_out: []u8,
     secret_out: []u8,
-) KemError!struct { ciphertext: []u8, secret: []u8 } {
-    if (parameter_set != .mlkem768) return error.UnsupportedPrimitive;
-    if (ciphertext_out.len != MlKem768.ciphertext_length or
-        secret_out.len != MlKem768.shared_length) return error.LibcryptoFailed;
-    const encoded = switch (peer_key.*) {
-        .mlkem768 => |*public_key| public_key,
+) KemError!Encapsulated {
+    return switch (parameter_set) {
+        .mlkem768 => {
+            const encoded = switch (peer_key.*) {
+                .mlkem768 => |*public_key| public_key,
+                else => return error.UnsupportedPrimitive,
+            };
+            return kemEncapsulateSet(.mlkem768, encoded, ciphertext_out, secret_out);
+        },
+        .mlkem1024 => {
+            const encoded = switch (peer_key.*) {
+                .mlkem1024 => |*public_key| public_key,
+                else => return error.UnsupportedPrimitive,
+            };
+            return kemEncapsulateSet(.mlkem1024, encoded, ciphertext_out, secret_out);
+        },
     };
-    const public_key = MlKem768.PublicKey.fromBytes(encoded) catch
-        return error.IdentityElement;
-    var seed: [MlKem768.encaps_seed_length]u8 = undefined;
-    defer crypto.secureZero(u8, &seed);
-    entropy.fill(&seed);
-    const encapsulated = public_key.encapsDeterministic(&seed);
-    ciphertext_out[0..MlKem768.ciphertext_length].* = encapsulated.ciphertext;
-    secret_out[0..MlKem768.shared_length].* = encapsulated.shared_secret;
-    return .{ .ciphertext = ciphertext_out, .secret = secret_out };
+}
+
+fn kemDecapsulateSet(
+    comptime set: ParameterSet,
+    seed: *const [MlKem(set).seed_length]u8,
+    ciphertext: []const u8,
+    secret_out: []u8,
+) KemError![]u8 {
+    const Kem = MlKem(set);
+    if (ciphertext.len != Kem.ciphertext_length or
+        secret_out.len != Kem.shared_length) return error.LibcryptoFailed;
+    var keypair = try expandKem(set, seed);
+    defer crypto.secureZero(u8, mem.asBytes(&keypair));
+    const secret = keypair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
+        return error.LibcryptoFailed;
+    secret_out[0..Kem.shared_length].* = secret;
+    return secret_out[0..Kem.shared_length];
 }
 
 pub fn kemDecapsulate(
@@ -532,18 +622,22 @@ pub fn kemDecapsulate(
     ciphertext: []const u8,
     secret_out: []u8,
 ) KemError![]u8 {
-    if (parameter_set != .mlkem768) return error.UnsupportedPrimitive;
-    if (ciphertext.len != MlKem768.ciphertext_length or
-        secret_out.len != MlKem768.shared_length) return error.LibcryptoFailed;
-    const seed = switch (our_key) {
-        .mlkem768 => |seed| seed,
+    return switch (parameter_set) {
+        .mlkem768 => {
+            const seed = switch (our_key) {
+                .mlkem768 => |seed| seed,
+                else => return error.UnsupportedPrimitive,
+            };
+            return kemDecapsulateSet(.mlkem768, &seed, ciphertext, secret_out);
+        },
+        .mlkem1024 => {
+            const seed = switch (our_key) {
+                .mlkem1024 => |seed| seed,
+                else => return error.UnsupportedPrimitive,
+            };
+            return kemDecapsulateSet(.mlkem1024, &seed, ciphertext, secret_out);
+        },
     };
-    var keypair = try expandMlKem768(&seed);
-    defer crypto.secureZero(u8, mem.asBytes(&keypair));
-    const secret = keypair.secret_key.decaps(ciphertext[0..MlKem768.ciphertext_length]) catch
-        return error.LibcryptoFailed;
-    secret_out[0..MlKem768.shared_length].* = secret;
-    return secret_out;
 }
 
 pub const SignatureError = error{
