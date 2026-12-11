@@ -9,6 +9,7 @@
 
 .arch armv8-a+simd
 
+.section .rodata
 .align	7
 .Lchacha20_consts:
 .byte	'e','x','p','a','n','d',' ','3','2','-','b','y','t','e',' ','k'

@@ -519,4 +519,17 @@ test "ChaCha20-Poly1305 stitched kernels support in-place operation" {
 
     try decrypt(&message, &message, tag, ad, nonce, key);
     try std.testing.expectEqualSlices(u8, &original, &message);
+
+    // In-place failure at a main-loop length: the wrapper must zero the whole
+    // buffer after the assembly has written unauthenticated plaintext.
+    var failed: [576]u8 = undefined;
+    for (&failed, 0..) |*byte, i| byte.* = @truncate(i *% 31 +% 5);
+    var failed_tag: [tag_length]u8 = undefined;
+    encrypt(&failed, &failed_tag, &failed, ad, nonce, key);
+    failed_tag[0] ^= 1;
+    try std.testing.expectError(
+        error.AuthenticationFailed,
+        decrypt(&failed, &failed, failed_tag, ad, nonce, key),
+    );
+    for (failed) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
 }
