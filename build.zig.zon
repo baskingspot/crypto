@@ -11,6 +11,9 @@
         },
     },
     .paths = .{
+        "LICENSE",
+        "README.md",
+        "THIRD_PARTY_NOTICES.md",
         "build.zig",
         "build.zig.zon",
         "src",

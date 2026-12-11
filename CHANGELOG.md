@@ -23,6 +23,11 @@ All notable changes to crypto are recorded here. The format follows
   backend hedges: the libcrypto backends use the provider RNG, and native
   draws its noise from the entropy seam.
 
+### Changed
+
+- Native AES-128-GCM seal and open use the stitched AES/PMULL kernel on
+  supported aarch64 Linux targets; other targets retain the existing path.
+
 ### Fixed
 
 - Native Linux builds without libc use the kernel `getrandom` syscall for entropy.
