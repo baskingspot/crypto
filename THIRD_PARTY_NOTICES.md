@@ -7,6 +7,7 @@
 
 - `crypto/fipsmodule/modes/asm/aesv8-gcm-armv8.pl` (ARM ISC)
 - `crypto/fipsmodule/modes/asm/ghashv8-armx.pl` (OpenSSL Apache-2.0)
+- `crypto/fipsmodule/aes/asm/aesv8-armx.pl` (OpenSSL Apache-2.0)
 
 The file retains the source copyright and SPDX headers and records the Zig
 changes. No other AWS-LC third-party code is included.

@@ -14,6 +14,11 @@ test: test-native
 test-native:
     zig build test -Dcrypto=native --summary all
 
+[doc("Native suite with the baseline CPU: proves the stitched path is optional")]
+[group("test")]
+test-baseline:
+    zig build test -Dcrypto=native -Dcpu=baseline --summary all
+
 [doc("OpenSSL 3.5 LTS backend through pkg-config")]
 [group("test")]
 test-openssl:
@@ -60,7 +65,7 @@ fuzz LIMIT="10M":
 
 [doc("Every backend's unit suite, then lint")]
 [group("ci")]
-ci: test-native test-openssl test-openssl-4 test-aws-lc test-boringssl lint
+ci: test-native test-baseline test-openssl test-openssl-4 test-aws-lc test-boringssl lint
 
 [doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=aead")]
 [group("bench")]

@@ -9,7 +9,9 @@ const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
 
-pub const compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
+pub const compiled = builtin.cpu.arch == .aarch64 and
+    builtin.os.tag == .linux and
+    std.Target.aarch64.featureSetHas(builtin.cpu.features, .aes);
 
 const block_length = 16;
 const HTable = [6][block_length]u8;

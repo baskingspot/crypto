@@ -34,6 +34,8 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- Native aarch64 AES-128 key expansion now uses hardware instructions instead
+  of secret-indexed S-box lookups (#15).
 - Native Linux builds without libc use the kernel `getrandom` syscall for entropy.
 - `crypto.supportsParameterSet` on an approved-only build now reports both
   ML-KEM parameter sets as supported on the libcrypto backends, because the
