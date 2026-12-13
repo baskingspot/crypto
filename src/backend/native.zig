@@ -21,6 +21,7 @@ const chacha20_poly1305_x86_64 = @import("../chacha20_poly1305_x86_64.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
 const rsa = @import("../rsa.zig");
+const sha512_armv8 = @import("../sha512_armv8.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
 const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
 const P256 = crypto.ecc.P256;
@@ -54,7 +55,19 @@ pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
     };
 }
 
-pub const sha2 = crypto.hash.sha2;
+pub const sha2 = struct {
+    pub const Sha224 = crypto.hash.sha2.Sha224;
+    pub const Sha256 = crypto.hash.sha2.Sha256;
+    pub const Sha384 = sha512_armv8.Sha384;
+    pub const Sha512 = sha512_armv8.Sha512;
+    pub const Sha256T192 = crypto.hash.sha2.Sha256T192;
+    pub const Sha512T224 = crypto.hash.sha2.Sha512T224;
+    pub const Sha512T256 = crypto.hash.sha2.Sha512T256;
+    // ziglint-ignore: Z006 — preserve the std.crypto.hash.sha2 name.
+    pub const Sha512_224 = crypto.hash.sha2.Sha512_224;
+    // ziglint-ignore: Z006 — preserve the std.crypto.hash.sha2 name.
+    pub const Sha512_256 = crypto.hash.sha2.Sha512_256;
+};
 const Sha256 = sha2.Sha256;
 const Sha384 = sha2.Sha384;
 const Sha512 = sha2.Sha512;

@@ -1,5 +1,19 @@
 # Third-Party Notices
 
+## AWS-LC SHA-512 aarch64 kernel
+
+`src/sha512_armv8.S` and `src/sha512_armv8.zig` are derived from AWS-LC
+**v5.14.0**, commit **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
+
+- `crypto/fipsmodule/sha/asm/sha512-armv8.pl` (OpenSSL Apache-2.0)
+- `generated-src/linux-aarch64/crypto/fipsmodule/sha512-armv8.S` (OpenSSL
+  Apache-2.0)
+
+The assembly retains the source copyright and SPDX header and records the Zig
+changes. Only the hardware compression kernel and its round constants are
+included; symbols are namespaced and dispatch/PAC wrappers are removed. The
+AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
+
 ## AWS-LC ChaCha20-Poly1305 x86_64 kernels
 
 `src/chacha20_poly1305_x86_64.S` and `src/chacha20_poly1305_x86_64.zig` are

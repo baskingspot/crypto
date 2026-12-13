@@ -717,6 +717,7 @@ test "backend.native differential: AEAD ciphertext and tags match libcrypto" {
 const sha2_pairs = .{
     .{ backend.sha2.Sha256, std.crypto.hash.sha2.Sha256 },
     .{ backend.sha2.Sha384, std.crypto.hash.sha2.Sha384 },
+    .{ backend_native.sha2.Sha512, std.crypto.hash.sha2.Sha512 },
 };
 
 fn sha2Input(buf: []u8, seed: u64) []u8 {
