@@ -326,10 +326,10 @@ fn crypt(
     var offset: usize = 0;
     if (state.avx512) {
         // OpenSSL's six-argument ABI accepts the whole input, including a
-        // partial tail. The caller owns message_len; the kernel returns the
-        // partial length and leaves that tail unreduced in Xi. Although the C
-        // declaration is unsigned int *, the assembly accesses mres/ares as
-        // one 64-bit slot, so reserve and zero both 32-bit halves.
+        // partial tail. The caller owns message_len; the kernel returns 0..16
+        // bytes pending reduction in Xi (16 is possible at a block boundary).
+        // Although the C declaration is unsigned int *, the assembly accesses
+        // mres/ares as one 64-bit slot, so reserve and zero both 32-bit halves.
         state.context.message_len = input.len;
         var partial_len: u64 = 0;
         if (input.len != 0) {
@@ -353,12 +353,9 @@ fn crypt(
                 );
             }
         }
-        // finalize first reduces a non-zero partial tail, then absorbs the
+        // finalize first reduces a non-zero pending block, then absorbs the
         // AAD/message bit lengths and XORs E(K,J0), in that order.
-        if (partial_len >= block_length) {
-            std.debug.print("AVX-512 partial_len={} (0x{x}) input_len={} decrypt={}\n", .{ partial_len, partial_len, input.len, is_decrypt });
-        }
-        assert(partial_len < block_length);
+        assert(partial_len <= block_length);
         baskingspot_aes_gcm_finalize_avx512(&state.context, @intCast(partial_len));
         return state.context.xi;
     }
