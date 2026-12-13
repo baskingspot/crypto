@@ -5,11 +5,6 @@ All notable changes to crypto are recorded here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
-- `crypto.aead` rejects an AAD longer than the `c_int` ceiling before any backend call, so the libcrypto lanes cannot narrow an unchecked length.
-
 ### Added
 
 - Native RSA supports RSA-PSS signing and verification and PKCS#1 v1.5
@@ -19,9 +14,30 @@ All notable changes to crypto are recorded here. The format follows
 - `crypto.kem` supports ML-KEM-1024 on the native backend, the second FIPS 203
   parameter set. Key generation, encapsulation, and decapsulation match the
   NIST ACVP vectors.
+  `crypto.kem.freeKey` takes a pointer to the handle, so it wipes the native
+  seed and frees the libcrypto key through one call.
+  `crypto.kem.kemPublic` and `kemDecapsulate` take the private-key handle by
+  pointer, so neither copies the native seed.
+  `crypto.supportsParameterSet` on an approved-only build now reports both
+  ML-KEM parameter sets as supported on the libcrypto backends, because the
+  predicate answers about the primitive (approved by FIPS 203) and not about
+  hybrid composition.
 - The provider seam extracted from `tls`: AEAD, X25519, P-256, P-384, signing,
   ML-KEM, SHA-2, ECDSA, and entropy, with `native`, OpenSSL, AWS-LC, and
   BoringSSL backends behind one interface and a build-time family selection.
+  `crypto.aead` rejects an AAD longer than the `c_int` ceiling before any backend call, so the libcrypto lanes cannot narrow an unchecked length.
+  `crypto.aead.encrypt` and `decrypt` reject a ciphertext/plaintext length
+  mismatch before any backend call, reject partial overlap on encrypt, and
+  return `MessageTooLong` above the 32-bit counter bound. Previously the
+  OpenSSL lane wrote past a short output slice in every build mode, and the
+  other lanes relied on a Debug-only assert.
+  Native `crypto.sha2.Sha256` uses SHA-NI compression on x86_64 Linux when
+  CPUID leaf 7 reports support; other targets and CPUs retain the std
+  implementation (#24).
+  Native `crypto.sha2.Sha384` and `Sha512` use ARMv8.2 SHA-512 hardware
+  compression on supported aarch64 Linux CPUs and AVX2+BMI compression on
+  x86_64 Linux when CPUID and OSXSAVE/XGETBV report support; other targets and
+  CPUs retain the std implementation (#22).
 - ML-DSA verification: `crypto.mldsa.verify` checks FIPS 204 pure-mode signatures
   (empty context) for ML-DSA-44, ML-DSA-65, and ML-DSA-87 from raw public-key
   bytes on every backend, and `crypto.mldsa.supports` reports header-backed
@@ -34,9 +50,6 @@ All notable changes to crypto are recorded here. The format follows
 - ML-DSA context strings: `crypto.mldsa.verifyWithContext` and
   `signWithContext` carry the FIPS 204 context up to `max_context_len` (255)
   bytes. The plain `verify` and `sign` calls keep the empty-context form.
-
-### Added
-
 - PBES2-encrypted PKCS#8 PEM loading: `crypto.sign.privateKeyFromPemWithPassword` decrypts PBKDF2 with HMAC-SHA1/224/256/384/512 and AES-128/256-CBC on native and the libcrypto backends.
 
 ### Changed
@@ -47,9 +60,6 @@ All notable changes to crypto are recorded here. The format follows
 - Native P-256 ECDH uses AWS-LC's nistz arbitrary-point multiplication on
   aarch64 and x86_64 Linux, with runtime AVX2 and BMI2/ADX selection on x86_64;
   other targets retain std, as do key validation and ECDSA (#20).
-- Native `crypto.sha2.Sha256` uses SHA-NI compression on x86_64 Linux when
-  CPUID leaf 7 reports support; other targets and CPUs retain the std
-  implementation (#24).
 - Native ML-KEM-768/1024 use a native FIPS 203 implementation with SIMD NTT
   and basemul arithmetic plus OpenSSL's AVX2 (Intel), scalar x86_64 (AMD), and
   scalar ARMv8 Keccak-f[1600] kernels on x86_64 and aarch64 Linux. Runtime feature detection and the portable
@@ -58,10 +68,6 @@ All notable changes to crypto are recorded here. The format follows
   This removes the per-call NTT expansion; ML-KEM-768 encapsulation drops from
   about 25 us to 14 us and decapsulation from 41 us to 20 us on the benchmark
   host. The handle grows to the provider key-pair size.
-- `crypto.kem.freeKey` takes a pointer to the handle, so it wipes the native
-  seed and frees the libcrypto key through one call.
-- `crypto.kem.kemPublic` and `kemDecapsulate` take the private-key handle by
-  pointer, so neither copies the native seed.
 - Native AES-128-GCM and AES-256-GCM seal and open use stitched hardware
   kernels on supported aarch64 and x86_64 Linux targets. x86_64 prefers
   OpenSSL 3.5.9's AVX-512/VAES kernel when CPUID and OS ZMM-state detection
@@ -73,22 +79,14 @@ All notable changes to crypto are recorded here. The format follows
   aarch64 Linux and prefer OpenSSL's AVX512F kernels on x86_64 Linux when
   AVX2 and OS ZMM-state detection allow them, then the SSE4.1 or AVX2+BMI2
   kernel; other targets retain the existing path (#21).
-- Native `crypto.sha2.Sha384` and `Sha512` use ARMv8.2 SHA-512 hardware
-  compression on supported aarch64 Linux CPUs and AVX2+BMI compression on
-  x86_64 Linux when CPUID and OSXSAVE/XGETBV report support; other targets and
-  CPUs retain the std implementation (#22).
 
 ### Fixed
 
+- Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - The native DER reader rejects an element whose declared length overruns the
   buffer, and a dispatch element after the version is checked for presence.
   Malformed 5-byte inputs now return `InvalidDer` instead of panicking or
   reading out of bounds.
-- `crypto.aead.encrypt` and `decrypt` reject a ciphertext/plaintext length
-  mismatch before any backend call, reject partial overlap on encrypt, and
-  return `MessageTooLong` above the 32-bit counter bound. Previously the
-  OpenSSL lane wrote past a short output slice in every build mode, and the
-  other lanes relied on a Debug-only assert.
 - The libcrypto PEM loaders bound the length to `c_int`, reject over-long
   passwords, and fail instead of falling back to the SM2 distinguishing-ID
   control for the ML-DSA context. PBES2 `keyLength` parsing and the legacy
@@ -96,7 +94,3 @@ All notable changes to crypto are recorded here. The format follows
 - Native aarch64 AES-128 key expansion now uses hardware instructions instead
   of secret-indexed S-box lookups (#15).
 - Native Linux builds without libc use the kernel `getrandom` syscall for entropy.
-- `crypto.supportsParameterSet` on an approved-only build now reports both
-  ML-KEM parameter sets as supported on the libcrypto backends, because the
-  predicate answers about the primitive (approved by FIPS 203) and not about
-  hybrid composition.
