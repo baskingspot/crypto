@@ -12,6 +12,7 @@
 //! conversion uses the same P-256 inversion addition chain as the reference.
 const std = @import("std");
 const builtin = @import("builtin");
+const assert = std.debug.assert;
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
@@ -378,7 +379,7 @@ fn affineX(result: *const Point, out: *[32]u8) error{IdentityElement}!void {
 pub fn sharedSecret(point: P256, scalar: *const [32]u8, out: *[32]u8) error{IdentityElement}!void {
     // windowedMul reads the point as Jacobian with Z = 1; std's affine
     // coordinates only ever carry Fe.one here.
-    std.debug.assert(std.meta.eql(point.z, P256.Fe.one));
+    assert(std.meta.eql(point.z, P256.Fe.one));
     const result = windowedMul(point, scalar);
     return affineX(&result, out);
 }

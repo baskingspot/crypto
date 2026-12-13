@@ -107,6 +107,7 @@ const builtin = @import("builtin");
 
 const testing = std.testing;
 const assert = std.debug.assert;
+const Io = std.Io;
 const crypto = std.crypto;
 const errors = std.crypto.errors;
 const math = std.math;
@@ -260,7 +261,7 @@ fn Kyber(comptime p: Params) type {
             /// using random bytes.
             ///
             /// This is recommended over `encapsDeterministic`.
-            pub fn encaps(pk: PublicKey, io: std.Io) EncapsulatedSecret {
+            pub fn encaps(pk: PublicKey, io: Io) EncapsulatedSecret {
                 var m: [inner_plaintext_length]u8 = undefined;
                 io.random(&m);
                 return encapsInner(pk, &m);
@@ -419,7 +420,7 @@ fn Kyber(comptime p: Params) type {
             }
 
             /// Generate a new, random key pair.
-            pub fn generate(io: std.Io) KeyPair {
+            pub fn generate(io: Io) KeyPair {
                 var random_seed: [seed_length]u8 = undefined;
                 while (true) {
                     io.random(&random_seed);
@@ -1754,7 +1755,7 @@ fn testNistKat(mode: type, hash: []const u8) !void {
     for (&seed, 0..) |*s, i| {
         s.* = @as(u8, @intCast(i));
     }
-    var fw: std.Io.Writer.Hashing(crypto.hash.sha2.Sha256) = .init(&.{});
+    var fw: Io.Writer.Hashing(crypto.hash.sha2.Sha256) = .init(&.{});
     var g = NistDRBG.init(seed);
     try fw.writer.print("# {s}\n\n", .{mode.name});
     for (0..100) |i| {

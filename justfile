@@ -17,17 +17,32 @@ test-native:
 [doc("Print the CPU model and flags, for CI diagnostics")]
 [group("test")]
 cpu:
-    @lscpu | grep -E "Model name|Flags"
+    @if command -v lscpu >/dev/null 2>&1; then lscpu | grep -E "Model name|Flags"; fi
 
 [doc("Native suite with the baseline CPU: proves the stitched path is optional")]
 [group("test")]
 test-baseline:
     zig build test -Dcrypto=native -Dcpu=baseline --summary all
 
+[doc("Native suite in safe mode: exercises optimized codegen and ABI layouts")]
+[group("test")]
+test-safe:
+    zig build test -Dcrypto=native -Doptimize=safe --summary all
+
+[doc("Native suite in fast mode")]
+[group("test")]
+test-fast:
+    zig build test -Dcrypto=native -Doptimize=fast --summary all
+
 [doc("OpenSSL 3.5 LTS backend through pkg-config")]
 [group("test")]
 test-openssl:
     PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl --summary all
+
+[doc("OpenSSL 3.5 LTS backend with -Dcrypto-approved-only=true")]
+[group("test")]
+test-openssl-approved:
+    PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl -Dcrypto-approved-only=true --summary all
 
 [doc("OpenSSL 4.1 backend through pkg-config")]
 [group("test")]
@@ -39,18 +54,24 @@ test-openssl-4:
 test-aws-lc:
     PKG_CONFIG_PATH="$TLS_AWS_LC_PKG_CONFIG_PATH" zig build test -Dcrypto=aws-lc --summary all
 
+[doc("AWS-LC backend with -Dcrypto-approved-only=true")]
+[group("test")]
+test-aws-lc-approved:
+    PKG_CONFIG_PATH="$TLS_AWS_LC_PKG_CONFIG_PATH" zig build test -Dcrypto=aws-lc -Dcrypto-approved-only=true --summary all
+
 [doc("BoringSSL backend through pkg-config")]
 [group("test")]
 test-boringssl:
     PKG_CONFIG_PATH="$TLS_BORINGSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=boringssl --summary all
 
-[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
+[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
-    zig fmt --check src build.zig
+    baskingspot-lint src build.zig
+    zig fmt --check src build.zig build.zig.zon
     nix fmt -- --ci
-    oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github
+    oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     actionlint
     zizmor .
     just --fmt --check
@@ -58,9 +79,9 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    zig fmt src build.zig
+    zig fmt src build.zig build.zig.zon
     nix fmt
-    oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github
+    oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     just --fmt
 
 [doc("Fuzz the native key loaders with an iteration budget, for example `just fuzz 10M`. Uses the built-in test runner, which testingx does not replace in fuzz mode")]
@@ -68,9 +89,13 @@ fmt:
 fuzz LIMIT="10M":
     zig build fuzz -Doptimize=safe --fuzz={{ LIMIT }}
 
-[doc("Every backend's unit suite, then lint")]
+[doc("Every backend's unit suite (including safe and approved-only) and lint, without benchmarks")]
 [group("ci")]
-ci: cpu test-native test-baseline test-openssl test-openssl-4 test-aws-lc test-boringssl lint bench-compare
+check: test-native test-baseline test-safe test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl lint
+
+[doc("Every backend's unit suite, lint, and same-host benchmark comparison")]
+[group("ci")]
+ci: cpu check bench-compare
 
 [doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=aead")]
 [group("bench")]

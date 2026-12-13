@@ -3,6 +3,7 @@
 //! Each case cites its upstream JSON file and tcId. Valid signatures must
 //! verify; invalid and acceptable-with-strict-DER cases must all reject.
 const std = @import("std");
+const print = std.debug.print;
 const testing = std.testing;
 
 const fixtures = @import("fixtures");
@@ -43,7 +44,7 @@ fn runVectors(
             });
         } else {
             result catch continue;
-            std.debug.print("accepted Wycheproof {s} tcId {d}: {s}\n", .{
+            print("accepted Wycheproof {s} tcId {d}: {s}\n", .{
                 source,
                 case.tc_id,
                 case.comment,

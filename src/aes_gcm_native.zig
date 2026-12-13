@@ -9,6 +9,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
+const print = std.debug.print;
 const testing = std.testing;
 const armv8 = @import("aes_gcm_armv8.zig");
 const x86_64 = @import("aes_gcm_x86_64.zig");
@@ -403,5 +404,5 @@ test "AES-256-GCM stitched kernel differential and in-place contract" {
 test "AES-GCM: report the selected x86_64 kernel" {
     if (comptime !x86_64.compiled) return error.SkipZigTest;
     if (!x86_64.available()) return error.SkipZigTest;
-    std.debug.print("AES-GCM x86_64 kernel: {s}\n", .{x86_64.kernelName()});
+    print("AES-GCM x86_64 kernel: {s}\n", .{x86_64.kernelName()});
 }

@@ -10,49 +10,6 @@ const c_openssl = @import("../c_openssl.zig");
 const c = c_openssl.openssl;
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
 const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
-const native_mlkem = @import("../mlkem_native.zig").nist;
-
-fn expectStdDifferential(comptime Native: type, comptime Reference: type, seed: [64]u8, m: [32]u8) !void {
-    var native = try Native.KeyPair.generateDeterministic(seed);
-    defer crypto.secureZero(u8, mem.asBytes(&native));
-    var reference = try Reference.KeyPair.generateDeterministic(seed);
-    defer crypto.secureZero(u8, mem.asBytes(&reference));
-
-    try testing.expectEqualSlices(u8, &reference.public_key.toBytes(), &native.public_key.toBytes());
-    try testing.expectEqualSlices(u8, &reference.secret_key.toBytes(), &native.secret_key.toBytes());
-
-    var native_encapsulated = native.public_key.encapsDeterministic(&m);
-    defer crypto.secureZero(u8, mem.asBytes(&native_encapsulated));
-    var reference_encapsulated = reference.public_key.encapsDeterministic(&m);
-    defer crypto.secureZero(u8, mem.asBytes(&reference_encapsulated));
-    try testing.expectEqualSlices(u8, &reference_encapsulated.ciphertext, &native_encapsulated.ciphertext);
-    try testing.expectEqualSlices(u8, &reference_encapsulated.shared_secret, &native_encapsulated.shared_secret);
-
-    const native_secret = try native.secret_key.decaps(&native_encapsulated.ciphertext);
-    const reference_secret = try reference.secret_key.decaps(&reference_encapsulated.ciphertext);
-    try testing.expectEqualSlices(u8, &reference_secret, &native_secret);
-
-    var corrupted = native_encapsulated.ciphertext;
-    corrupted[corrupted.len / 2] ^= 0x80;
-    const native_rejected = try native.secret_key.decaps(&corrupted);
-    const reference_rejected = try reference.secret_key.decaps(&corrupted);
-    try testing.expectEqualSlices(u8, &reference_rejected, &native_rejected);
-}
-
-test "native ML-KEM matches std over random seeds and implicit rejection" {
-    var prng: std.Random.DefaultPrng = .init(0x2301024);
-    for (0..8) |_| {
-        var seed: [64]u8 = undefined;
-        var m: [32]u8 = undefined;
-        prng.random().bytes(&seed);
-        prng.random().bytes(&m);
-        try expectStdDifferential(native_mlkem.MLKem768, MlKem768, seed, m);
-        prng.random().bytes(&seed);
-        prng.random().bytes(&m);
-        try expectStdDifferential(native_mlkem.MLKem1024, MlKem1024, seed, m);
-    }
-    crypto.secureZero(u8, mem.asBytes(&prng));
-}
 
 /// OpenSSL imports the exact expanded FIPS 203 decapsulation key that std
 /// derives from the native seed. The comparison therefore shares one key pair.

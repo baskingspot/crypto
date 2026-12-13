@@ -7,6 +7,7 @@
 //! that implicit rejection: the input is not rejected with an error.
 
 const std = @import("std");
+const crypto = std.crypto;
 const testing = std.testing;
 const mem = std.mem;
 const acvp = @import("../acvp.zig");
@@ -14,6 +15,48 @@ const fixtures = @import("fixtures");
 const backend_native = @import("native.zig");
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const ml_kem = @import("../mlkem_native.zig").nist;
+
+fn expectStdDifferential(comptime Native: type, comptime Reference: type, seed: [64]u8, m: [32]u8) !void {
+    var native = try Native.KeyPair.generateDeterministic(seed);
+    defer crypto.secureZero(u8, mem.asBytes(&native));
+    var reference = try Reference.KeyPair.generateDeterministic(seed);
+    defer crypto.secureZero(u8, mem.asBytes(&reference));
+
+    try testing.expectEqualSlices(u8, &reference.public_key.toBytes(), &native.public_key.toBytes());
+    try testing.expectEqualSlices(u8, &reference.secret_key.toBytes(), &native.secret_key.toBytes());
+
+    var native_encapsulated = native.public_key.encapsDeterministic(&m);
+    defer crypto.secureZero(u8, mem.asBytes(&native_encapsulated));
+    var reference_encapsulated = reference.public_key.encapsDeterministic(&m);
+    defer crypto.secureZero(u8, mem.asBytes(&reference_encapsulated));
+    try testing.expectEqualSlices(u8, &reference_encapsulated.ciphertext, &native_encapsulated.ciphertext);
+    try testing.expectEqualSlices(u8, &reference_encapsulated.shared_secret, &native_encapsulated.shared_secret);
+
+    const native_secret = try native.secret_key.decaps(&native_encapsulated.ciphertext);
+    const reference_secret = try reference.secret_key.decaps(&reference_encapsulated.ciphertext);
+    try testing.expectEqualSlices(u8, &reference_secret, &native_secret);
+
+    var corrupted = native_encapsulated.ciphertext;
+    corrupted[corrupted.len / 2] ^= 0x80;
+    const native_rejected = try native.secret_key.decaps(&corrupted);
+    const reference_rejected = try reference.secret_key.decaps(&corrupted);
+    try testing.expectEqualSlices(u8, &reference_rejected, &native_rejected);
+}
+
+test "native ML-KEM matches std over random seeds and implicit rejection" {
+    var prng: std.Random.DefaultPrng = .init(0x2301024);
+    for (0..8) |_| {
+        var seed: [64]u8 = undefined;
+        var m: [32]u8 = undefined;
+        prng.random().bytes(&seed);
+        prng.random().bytes(&m);
+        try expectStdDifferential(ml_kem.MLKem768, crypto.kem.ml_kem.MLKem768, seed, m);
+        prng.random().bytes(&seed);
+        prng.random().bytes(&m);
+        try expectStdDifferential(ml_kem.MLKem1024, crypto.kem.ml_kem.MLKem1024, seed, m);
+    }
+    crypto.secureZero(u8, mem.asBytes(&prng));
+}
 
 fn runKeyGen(comptime Kem: type, text: []const u8) !usize {
     var count: usize = 0;
@@ -95,7 +138,7 @@ fn runDecapsulate(comptime Kem: type, text: []const u8) !usize {
             @memcpy(input[0..32], dk[dk.len - 32 ..]);
             @memcpy(input[32..], &corrupted);
             var expected: [Kem.shared_length]u8 = undefined;
-            std.crypto.hash.sha3.Shake256.hash(&input, &expected, .{});
+            crypto.hash.sha3.Shake256.hash(&input, &expected, .{});
             try testing.expectEqualSlices(u8, &expected, &rejected);
         }
         count += 1;
@@ -106,10 +149,10 @@ fn runDecapsulate(comptime Kem: type, text: []const u8) !usize {
 fn runFacadeRoundTrip(comptime Kem: type, comptime set: ParameterSet) !void {
     var seed: [Kem.seed_length]u8 = undefined;
     for (&seed, 0..) |*byte, i| byte.* = @truncate(i *% 7 +% 3);
-    defer std.crypto.secureZero(u8, &seed);
+    defer crypto.secureZero(u8, &seed);
 
     var key = try backend_native.kemKeygenFromSeed(set, &seed);
-    defer std.crypto.secureZero(u8, mem.asBytes(&key));
+    defer crypto.secureZero(u8, mem.asBytes(&key));
 
     var public_buf: [Kem.PublicKey.encoded_length]u8 = undefined;
     const public = try backend_native.kemPublic(&key, &public_buf);

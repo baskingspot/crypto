@@ -5,6 +5,7 @@
 //! same portable permutation. The assembly has no allocation or hidden state.
 const std = @import("std");
 const builtin = @import("builtin");
+const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 const atomic = std.atomic;
@@ -146,7 +147,7 @@ fn Sponge(comptime rate: usize, comptime delim: u8) type {
         }
 
         fn absorb(self: *Self, bytes: []const u8) void {
-            std.debug.assert(!self.padded);
+            assert(!self.padded);
             var i: usize = 0;
             if (self.offset > 0) {
                 const left = @min(rate - self.offset, bytes.len);
@@ -218,13 +219,14 @@ fn Hash(comptime digest_length: usize, comptime delim: u8) type {
         const rate = 200 - 2 * digest_length;
         const State = Sponge(rate, delim);
 
+        // ast-grep-ignore: public-struct-field-default -- std.crypto.hash Options bag keeps default delimiter.
         pub const Options = struct { delim: u8 = delim };
         pub const block_length = rate;
 
         state: State,
 
         pub fn init(options: Options) Self {
-            std.debug.assert(options.delim == delim);
+            assert(options.delim == delim);
             return .{ .state = .init() };
         }
 
@@ -250,13 +252,14 @@ fn Xof(comptime security_level: usize) type {
         const rate = 200 - security_level / 4;
         const State = Sponge(rate, 0x1f);
 
+        // ast-grep-ignore: public-struct-field-default -- std.crypto.hash Options bag keeps default delimiter.
         pub const Options = struct { delim: u8 = 0x1f };
         pub const block_length = rate;
 
         state: State,
 
         pub fn init(options: Options) Self {
-            std.debug.assert(options.delim == 0x1f);
+            assert(options.delim == 0x1f);
             return .{ .state = .init() };
         }
 
