@@ -14,6 +14,27 @@ changes. Only the hardware compression kernel and its round constants are
 included; symbols are namespaced and dispatch/PAC wrappers are removed. The
 AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
 
+## OpenSSL SHA-256 x86_64 kernel
+
+`src/sha256_x86_64.S` and `src/sha256_x86_64.zig` are derived from
+**OpenSSL 3.5.9**:
+
+- `crypto/sha/asm/sha512-x86_64.pl` (Apache-2.0), which generates both the
+  SHA-256 and SHA-512 x86_64 kernels
+
+The SHA-NI kernel is generated from the Perl source for GNU as. Only
+`sha256_block_data_order_shaext`, its round constants, and its byte-shuffle mask
+are included. Symbols and local labels are namespaced and dispatch/CET wrappers
+are removed; the CFI annotations and compression arithmetic are unchanged. The
+AVX2 variant is not included because SHA-NI is the preferred path on the target
+hardware.
+
+### OpenSSL NOTICE
+
+Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved.
+
+The OpenSSL Apache License 2.0 is reproduced below.
+
 ## OpenSSL SHA-512 x86_64 kernel
 
 `src/sha512_x86_64.S` is derived from **OpenSSL 3.5.9**:

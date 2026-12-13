@@ -21,6 +21,7 @@ const chacha20_poly1305_x86_64 = @import("../chacha20_poly1305_x86_64.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
 const rsa = @import("../rsa.zig");
+const sha256_x86_64 = @import("../sha256_x86_64.zig");
 const sha512_armv8 = @import("../sha512_armv8.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
 const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
@@ -57,7 +58,7 @@ pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
 
 pub const sha2 = struct {
     pub const Sha224 = crypto.hash.sha2.Sha224;
-    pub const Sha256 = crypto.hash.sha2.Sha256;
+    pub const Sha256 = sha256_x86_64.Sha256;
     pub const Sha384 = sha512_armv8.Sha384;
     pub const Sha512 = sha512_armv8.Sha512;
     pub const Sha256T192 = crypto.hash.sha2.Sha256T192;
