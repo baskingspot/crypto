@@ -1,52 +1,55 @@
 //! NIST ACVP ML-DSA signature verification vectors for FIPS 204.
 //!
 //! The vectors use the external pure interface with a context string. The
-//! package facade is empty-context by design for TLS, so this test drives the
-//! std primitive that the native backend calls, with the vector's context.
+//! facade now carries the context through to every provider, so this test
+//! exercises `crypto.mldsa.verifyWithContext` on every lane, not the std
+//! primitive behind the native backend.
 //!
 //! FIPS 204 §5.3 binds the context into the verified message. A case marked
-//! `expected = false` must return `SignatureVerificationFailed`.
+//! `expected = false` must be rejected.
 
 const std = @import("std");
 const testing = std.testing;
 const acvp = @import("../acvp.zig");
+const backend = @import("../backend.zig");
 const fixtures = @import("fixtures");
-const ml_dsa = std.crypto.sign.mldsa;
+const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 
 const max_message = 8192;
 const max_context = 255;
 
-fn runSet(comptime MLDSA: type, text: []const u8) !usize {
+fn expectRejected(result: backend.mldsa.VerifyError!void) !void {
+    result catch |err| switch (err) {
+        error.SignatureVerificationFailed, error.InvalidEncoding => return,
+        else => return err,
+    };
+    return error.ExpectedRejection;
+}
+
+fn runSet(comptime set: MldsaParameterSet, text: []const u8) !usize {
     var count: usize = 0;
     var blocks = std.mem.splitSequence(u8, text, "\n\n");
     while (blocks.next()) |block| {
         if (std.mem.trim(u8, block, " \r\n").len == 0) continue;
 
-        var public_key_bytes: [MLDSA.PublicKey.encoded_length]u8 = undefined;
-        var signature_bytes: [MLDSA.Signature.encoded_length]u8 = undefined;
+        var public_key: [set.publicKeyLen()]u8 = undefined;
+        var signature: [set.signatureLen()]u8 = undefined;
         var message: [max_message]u8 = undefined;
         var context: [max_context]u8 = undefined;
-        try acvp.decodeField(&public_key_bytes, block, "pk");
-        try acvp.decodeField(&signature_bytes, block, "signature");
+        try acvp.decodeField(&public_key, block, "pk");
+        try acvp.decodeField(&signature, block, "signature");
         const message_len = try acvp.decodeVariable(&message, block, "message");
         const context_len = try acvp.decodeVariable(&context, block, "context");
         const expected = acvp.textField(block, "expected") orelse return error.MissingField;
 
-        const public_key = try MLDSA.PublicKey.fromBytes(public_key_bytes);
         const expected_ok = std.mem.eql(u8, expected, "true");
         if (!expected_ok and !std.mem.eql(u8, expected, "false")) return error.InvalidExpected;
 
-        // An invalid encoding is a rejection for a negative vector, not a
-        // harness failure. FIPS 204 §5.5 requires the verifier to reject it.
-        const signature = MLDSA.Signature.fromBytes(signature_bytes) catch |err| {
-            if (expected_ok) return err;
-            count += 1;
-            continue;
-        };
-
-        const verified = signature.verifyWithContext(
+        const verified = backend.mldsa.verifyWithContext(
+            set,
+            &public_key,
             message[0..message_len],
-            public_key,
+            &signature,
             context[0..context_len],
         );
         if (expected_ok) {
@@ -56,24 +59,26 @@ fn runSet(comptime MLDSA: type, text: []const u8) !usize {
                 wrong_context[0] ^= 1;
                 try testing.expectError(
                     error.SignatureVerificationFailed,
-                    signature.verifyWithContext(
+                    backend.mldsa.verifyWithContext(
+                        set,
+                        &public_key,
                         message[0..message_len],
-                        public_key,
+                        &signature,
                         wrong_context[0..context_len],
                     ),
                 );
             }
         } else {
-            try testing.expectError(error.SignatureVerificationFailed, verified);
+            try expectRejected(verified);
         }
         count += 1;
     }
     return count;
 }
 
-test "native ML-DSA matches ACVP FIPS 204 vectors" {
+test "mldsa: matches ACVP FIPS 204 vectors" {
     const archive = fixtures.mldsa_acvp;
-    try testing.expectEqual(@as(usize, 2), try runSet(ml_dsa.MLDSA44, archive.get("mldsa44.txt")));
-    try testing.expectEqual(@as(usize, 2), try runSet(ml_dsa.MLDSA65, archive.get("mldsa65.txt")));
-    try testing.expectEqual(@as(usize, 2), try runSet(ml_dsa.MLDSA87, archive.get("mldsa87.txt")));
+    try testing.expectEqual(@as(usize, 2), try runSet(.mldsa44, archive.get("mldsa44.txt")));
+    try testing.expectEqual(@as(usize, 2), try runSet(.mldsa65, archive.get("mldsa65.txt")));
+    try testing.expectEqual(@as(usize, 2), try runSet(.mldsa87, archive.get("mldsa87.txt")));
 }

@@ -147,12 +147,13 @@ pub fn mldsaVerify(
     public_key: []const u8,
     message: []const u8,
     signature: []const u8,
+    context: []const u8,
 ) MldsaError!void {
     compat.errqEnter();
     defer compat.errqExit();
     return switch (parameter_set) {
         inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSupports(set))
-            mldsaVerifySet(set, public_key, message, signature)
+            mldsaVerifySet(set, public_key, message, signature, context)
         else
             error.LibcryptoFailed,
     };
@@ -163,6 +164,7 @@ fn mldsaVerifySet(
     public_key: []const u8,
     message: []const u8,
     signature: []const u8,
+    context: []const u8,
 ) MldsaError!void {
     const key = c.EVP_PKEY_pqdsa_new_raw_public_key(
         mldsaNid(set),
@@ -170,7 +172,7 @@ fn mldsaVerifySet(
         public_key.len,
     ) orelse return error.LibcryptoFailed;
     defer c.EVP_PKEY_free(key);
-    return compat.digestVerifyOnce(key, message, signature);
+    return compat.digestVerifyOnce(key, message, signature, context);
 }
 
 pub const MldsaSignError = compat.MldsaSignError;
@@ -188,13 +190,14 @@ pub fn mldsaSign(
     parameter_set: MldsaParameterSet,
     seed: *const [32]u8,
     message: []const u8,
+    context: []const u8,
     out: []u8,
 ) MldsaSignError![]const u8 {
     compat.errqEnter();
     defer compat.errqExit();
     return switch (parameter_set) {
         inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSignSupports(set))
-            mldsaSignSet(set, seed, message, out)
+            mldsaSignSet(set, seed, message, context, out)
         else
             error.LibcryptoFailed,
     };
@@ -204,6 +207,7 @@ fn mldsaSignSet(
     comptime set: MldsaParameterSet,
     seed: *const [32]u8,
     message: []const u8,
+    context: []const u8,
     out: []u8,
 ) MldsaSignError![]const u8 {
     const key = c.EVP_PKEY_pqdsa_new_raw_private_key(
@@ -212,7 +216,7 @@ fn mldsaSignSet(
         seed.len,
     ) orelse return error.LibcryptoFailed;
     defer c.EVP_PKEY_free(key);
-    return compat.digestSignOnce(key, message, out);
+    return compat.digestSignOnce(key, message, context, out);
 }
 
 pub const freeKey = compat.freeKey;

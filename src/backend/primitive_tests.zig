@@ -1127,3 +1127,25 @@ test "backend.mldsa: sign enforces the signatureLen buffer contract" {
         try testing.expectEqual(signature_len, signature.len);
     }
 }
+
+// FIPS 204 §5.2/§5.3 — the context string binds the signature. Signing and
+// verification through the facade must agree on the context and reject a
+// different one.
+test "backend.mldsa: context-bound signing verifies" {
+    const set: @import("../mldsa_parameters.zig").ParameterSet = .mldsa44;
+    if (!backend.mldsa.supportsSign(set)) return error.SkipZigTest;
+
+    const seed: [32]u8 = @splat(0x42);
+    var out: [4627]u8 = undefined;
+    const signature = try backend.mldsa.signWithContext(set, &seed, "message", "ctx", &out);
+
+    const MLDSA = std.crypto.sign.mldsa.MLDSA44;
+    const keypair = try MLDSA.KeyPair.generateDeterministic(seed);
+    const public_key = keypair.public_key.toBytes();
+
+    try backend.mldsa.verifyWithContext(set, &public_key, "message", signature, "ctx");
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.mldsa.verifyWithContext(set, &public_key, "message", signature, "other"),
+    );
+}

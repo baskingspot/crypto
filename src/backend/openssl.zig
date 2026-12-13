@@ -240,12 +240,13 @@ pub fn mldsaVerify(
     public_key: []const u8,
     message: []const u8,
     signature: []const u8,
+    context: []const u8,
 ) MldsaError!void {
     errqEnter();
     defer errqExit();
     return switch (parameter_set) {
         inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSupports(set))
-            mldsaVerifySet(set, public_key, message, signature)
+            mldsaVerifySet(set, public_key, message, signature, context)
         else
             error.LibcryptoFailed,
     };
@@ -256,6 +257,7 @@ fn mldsaVerifySet(
     public_key: []const u8,
     message: []const u8,
     signature: []const u8,
+    context: []const u8,
 ) MldsaError!void {
     const key = c.EVP_PKEY_new_raw_public_key_ex(
         null,
@@ -265,7 +267,7 @@ fn mldsaVerifySet(
         public_key.len,
     ) orelse return error.LibcryptoFailed;
     defer c.EVP_PKEY_free(key);
-    return digestVerifyOnce(key, message, signature);
+    return digestVerifyOnce(key, message, signature, context);
 }
 
 /// Comptime-known. The seed parameter is the one ML-DSA signing knob the
@@ -283,13 +285,14 @@ pub fn mldsaSign(
     parameter_set: MldsaParameterSet,
     seed: *const [32]u8,
     message: []const u8,
+    context: []const u8,
     out: []u8,
 ) MldsaSignError![]const u8 {
     errqEnter();
     defer errqExit();
     return switch (parameter_set) {
         inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSignSupports(set))
-            mldsaSignSet(set, seed, message, out)
+            mldsaSignSet(set, seed, message, context, out)
         else
             error.LibcryptoFailed,
     };
@@ -299,6 +302,7 @@ fn mldsaSignSet(
     comptime set: MldsaParameterSet,
     seed: *const [32]u8,
     message: []const u8,
+    context: []const u8,
     out: []u8,
 ) MldsaSignError![]const u8 {
     const ctx = c.EVP_PKEY_CTX_new_from_name(null, mldsaName(set), null) orelse
@@ -318,7 +322,39 @@ fn mldsaSignSet(
     };
     if (c.EVP_PKEY_fromdata(ctx, &key, c.EVP_PKEY_KEYPAIR, &params) != 1 or key == null)
         return error.LibcryptoFailed;
-    return digestSignOnce(key.?, message, out);
+    return digestSignOnce(key.?, message, context, out);
+}
+
+/// FIPS 204 context strings differ by family: BoringSSL and AWS-LC use
+/// `set1_signature_context_string`, OpenSSL 3.x uses `set1_id`.
+fn setSignatureContext(
+    pctx: ?*c.EVP_PKEY_CTX,
+    context: []const u8,
+) error{LibcryptoFailed}!void {
+    if (context.len == 0) return;
+    const ctx = pctx orelse return error.LibcryptoFailed;
+    if (@hasDecl(c, "EVP_PKEY_CTX_set1_signature_context_string")) {
+        if (c.EVP_PKEY_CTX_set1_signature_context_string(ctx, context.ptr, context.len) != 1)
+            return error.LibcryptoFailed;
+    } else if (@hasDecl(c, "OSSL_SIGNATURE_PARAM_CONTEXT_STRING") and
+        @hasDecl(c, "EVP_PKEY_CTX_set_params"))
+    {
+        var params = [2]c.OSSL_PARAM{
+            c.OSSL_PARAM_construct_octet_string(
+                c.OSSL_SIGNATURE_PARAM_CONTEXT_STRING,
+                @constCast(context.ptr),
+                context.len,
+            ),
+            c.OSSL_PARAM_construct_end(),
+        };
+        if (c.EVP_PKEY_CTX_set_params(ctx, &params) != 1)
+            return error.LibcryptoFailed;
+    } else if (@hasDecl(c, "EVP_PKEY_CTX_set1_id")) {
+        if (c.EVP_PKEY_CTX_set1_id(ctx, context.ptr, @intCast(context.len)) != 1)
+            return error.LibcryptoFailed;
+    } else {
+        return error.LibcryptoFailed;
+    }
 }
 
 /// One-shot `EVP_DigestSign` with a NULL digest: the only signing form the
@@ -329,12 +365,15 @@ fn mldsaSignSet(
 pub fn digestSignOnce(
     key: *pkey,
     message: []const u8,
+    context: []const u8,
     out: []u8,
 ) MldsaSignError![]const u8 {
     const ctx = c.EVP_MD_CTX_new() orelse return error.LibcryptoFailed;
     defer c.EVP_MD_CTX_free(ctx);
-    if (c.EVP_DigestSignInit(ctx, null, null, null, key) != 1)
+    var pctx: ?*c.EVP_PKEY_CTX = null;
+    if (c.EVP_DigestSignInit(ctx, &pctx, null, null, key) != 1)
         return error.LibcryptoFailed;
+    try setSignatureContext(pctx, context);
     var len: usize = out.len;
     if (c.EVP_DigestSign(ctx, out.ptr, &len, message.ptr, message.len) != 1)
         return error.LibcryptoFailed;
@@ -351,11 +390,14 @@ pub fn digestVerifyOnce(
     key: *pkey,
     message: []const u8,
     signature: []const u8,
+    context: []const u8,
 ) MldsaError!void {
     const ctx = c.EVP_MD_CTX_new() orelse return error.LibcryptoFailed;
     defer c.EVP_MD_CTX_free(ctx);
-    if (c.EVP_DigestVerifyInit(ctx, null, null, null, key) != 1)
+    var pctx: ?*c.EVP_PKEY_CTX = null;
+    if (c.EVP_DigestVerifyInit(ctx, &pctx, null, null, key) != 1)
         return error.LibcryptoFailed;
+    try setSignatureContext(pctx, context);
     return switch (c.EVP_DigestVerify(
         ctx,
         signature.ptr,

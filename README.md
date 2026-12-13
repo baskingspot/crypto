@@ -41,6 +41,8 @@ devshell provides all three families.
   from authentication failure. A failed open clears the whole output slice.
 - `x25519`, `p256`, `p384`: key agreement.
 - `sign`: private-key loading, signing, and certificate key pairing.
+- `mldsa`: FIPS 204 pure-mode signing and verification for ML-DSA-44/65/87,
+  with a context string up to 255 bytes.
 - `kem`: ML-KEM parameter sets.
 - `sha2`: SHA-256 and SHA-384 over the selected backend.
 - `ecdsa`: the deterministic-nonce implementation the provider signs through

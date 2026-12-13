@@ -278,14 +278,15 @@ pub fn mldsaSupports(parameter_set: MldsaParameterSet) bool {
     return true;
 }
 
-/// FIPS 204 ML-DSA.Verify, pure mode with the empty context string.
-/// The facade checks both lengths before this call; the checks here keep the
+/// FIPS 204 ML-DSA.Verify, pure mode, with the caller's context string.
+/// The facade checks the lengths before this call; the checks here keep the
 /// backend safe when called directly from a differential test.
 pub fn mldsaVerify(
     parameter_set: MldsaParameterSet,
     public_key: []const u8,
     message: []const u8,
     signature: []const u8,
+    context: []const u8,
 ) MldsaError!void {
     switch (parameter_set) {
         inline .mldsa44, .mldsa65, .mldsa87 => |set| {
@@ -306,7 +307,7 @@ pub fn mldsaVerify(
             const pk = try M.PublicKey.fromBytes(
                 public_key[0..M.PublicKey.encoded_length].*,
             );
-            sig.verify(message, pk) catch return error.SignatureVerificationFailed;
+            sig.verifyWithContext(message, pk, context) catch return error.SignatureVerificationFailed;
         },
     }
 }
@@ -323,8 +324,8 @@ pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
     return true;
 }
 
-/// FIPS 204 ML-DSA.Sign, pure mode with the empty context string. `seed` is
-/// the 32-byte FIPS 204 private seed. Every backend hedges: the libcrypto
+/// FIPS 204 ML-DSA.Sign, pure mode, with the caller's context string. `seed`
+/// is the 32-byte FIPS 204 private seed. Every backend hedges: the libcrypto
 /// provider draws its own randomness, and native draws 32 bytes from the
 /// entropy seam. Signatures are interoperable but not byte-identical across
 /// calls or backends.
@@ -332,6 +333,7 @@ pub fn mldsaSign(
     parameter_set: MldsaParameterSet,
     seed: *const [32]u8,
     message: []const u8,
+    context: []const u8,
     out: []u8,
 ) MldsaSignError![]const u8 {
     switch (parameter_set) {
@@ -348,7 +350,7 @@ pub fn mldsaSign(
             var noise: [M.noise_length]u8 = undefined;
             defer crypto.secureZero(u8, &noise);
             entropy.fill(&noise);
-            var signer = keys.sk.signer(noise) catch unreachable;
+            var signer = keys.sk.signerWithContext(noise, context) catch return error.LibcryptoFailed;
             defer crypto.secureZero(u8, mem.asBytes(&signer));
             signer.update(message);
             const bytes = signer.finalize().toBytes();

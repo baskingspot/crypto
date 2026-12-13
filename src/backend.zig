@@ -319,21 +319,27 @@ pub const sign = struct {
 /// FIPS 204 ML-DSA verification over raw public-key bytes.
 ///
 /// One stateless call: no key handle crosses this seam, and the backend frees
-/// its `EVP_PKEY` and `EVP_MD_CTX` inside the call. Every set is pure ML-DSA
-/// with the empty FIPS 204 context, so there is no context parameter.
+/// its `EVP_PKEY` and `EVP_MD_CTX` inside the call. Every set is pure ML-DSA.
+/// The `*WithContext` calls take the FIPS 204 context string, at most 255
+/// bytes; the plain calls use the empty context.
 pub const mldsa = struct {
     pub const ParameterSet = MldsaParameterSet;
 
     /// FIPS 204 §3.2 — every parameter set takes a 32-byte private seed.
     pub const seed_len = 32;
 
+    /// FIPS 204 §5.2 and §5.3 — the context string is at most 255 bytes.
+    pub const max_context_len = 255;
+
     pub const VerifyError = error{
+        ContextTooLong,
         InvalidEncoding,
         SignatureVerificationFailed,
         LibcryptoFailed,
     };
 
     pub const SignError = error{
+        ContextTooLong,
         BufferTooShort,
         LibcryptoFailed,
     };
@@ -350,35 +356,59 @@ pub const mldsa = struct {
     }
 
     /// FIPS 204 ML-DSA.Sign, pure mode, empty context string.
-    /// `seed` is the 32-byte FIPS 204 private seed. Every backend hedges:
-    /// libcrypto uses the provider RNG and native draws from the entropy
-    /// seam, so signatures are interoperable but not byte-identical across
-    /// calls or backends. The signature length is checked here before any
-    /// backend call; the returned slice is exactly `signatureLen(parameter_set)`.
     pub fn sign(
         parameter_set: MldsaParameterSet,
         seed: *const [seed_len]u8,
         message: []const u8,
         out: []u8,
     ) SignError![]const u8 {
+        return signWithContext(parameter_set, seed, message, "", out);
+    }
+
+    /// FIPS 204 ML-DSA.Sign, pure mode, with a context string.
+    /// `seed` is the 32-byte FIPS 204 private seed. Every backend hedges:
+    /// libcrypto uses the provider RNG and native draws from the entropy
+    /// seam, so signatures are interoperable but not byte-identical across
+    /// calls or backends. The signature length is checked here before any
+    /// backend call; the returned slice is exactly `signatureLen(parameter_set)`.
+    pub fn signWithContext(
+        parameter_set: MldsaParameterSet,
+        seed: *const [seed_len]u8,
+        message: []const u8,
+        context: []const u8,
+        out: []u8,
+    ) SignError![]const u8 {
+        if (context.len > max_context_len) return error.ContextTooLong;
         const signature_len = @as(usize, parameter_set.signatureLen());
         if (out.len < signature_len) return error.BufferTooShort;
-        return Impl.mldsaSign(parameter_set, seed, message, out[0..signature_len]);
+        return Impl.mldsaSign(parameter_set, seed, message, context, out[0..signature_len]);
     }
 
     /// FIPS 204 ML-DSA.Verify, pure mode, empty context string.
-    /// The two encoded lengths are checked here before any backend call, so a
-    /// backend never sees an input that cannot name a FIPS 204 encoding.
     pub fn verify(
         parameter_set: MldsaParameterSet,
         public_key: []const u8,
         message: []const u8,
         signature: []const u8,
     ) VerifyError!void {
+        return verifyWithContext(parameter_set, public_key, message, signature, "");
+    }
+
+    /// FIPS 204 ML-DSA.Verify, pure mode, with a context string.
+    /// The two encoded lengths are checked here before any backend call, so a
+    /// backend never sees an input that cannot name a FIPS 204 encoding.
+    pub fn verifyWithContext(
+        parameter_set: MldsaParameterSet,
+        public_key: []const u8,
+        message: []const u8,
+        signature: []const u8,
+        context: []const u8,
+    ) VerifyError!void {
+        if (context.len > max_context_len) return error.ContextTooLong;
         if (public_key.len != @as(usize, parameter_set.publicKeyLen()) or
             signature.len != @as(usize, parameter_set.signatureLen()))
             return error.InvalidEncoding;
-        return Impl.mldsaVerify(parameter_set, public_key, message, signature);
+        return Impl.mldsaVerify(parameter_set, public_key, message, signature, context);
     }
 };
 

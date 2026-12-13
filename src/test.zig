@@ -7,7 +7,7 @@ test {
     _ = @import("backend/native_mlkem_acvp_tests.zig");
     _ = @import("backend/kem_contract_tests.zig");
     _ = @import("backend/native_fuzz_tests.zig");
-    _ = @import("backend/native_mldsa_acvp_tests.zig");
+    _ = @import("backend/mldsa_acvp_tests.zig");
     _ = @import("backend/primitive_tests.zig");
     _ = @import("aead_conformance_tests.zig");
     _ = @import("sha2_conformance_tests.zig");

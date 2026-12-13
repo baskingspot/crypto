@@ -22,6 +22,9 @@ All notable changes to crypto are recorded here. The format follows
   and `crypto.mldsa.supportsSign` reports header-backed availability. Every
   backend hedges: the libcrypto backends use the provider RNG, and native
   draws its noise from the entropy seam.
+- ML-DSA context strings: `crypto.mldsa.verifyWithContext` and
+  `signWithContext` carry the FIPS 204 context up to `max_context_len` (255)
+  bytes. The plain `verify` and `sign` calls keep the empty-context form.
 
 ### Changed
 
