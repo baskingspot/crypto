@@ -45,15 +45,31 @@ const DerReader = struct {
 
     fn next(self: *DerReader) KeyError!DerElement {
         const start: usize = self.index;
-        const element = DerElement.parse(self.bytes, self.index) catch
-            return error.InvalidEncoding;
+        if (start + 2 > self.bytes.len) return error.InvalidEncoding;
         const length_byte = self.bytes[start + 1];
-        if (length_byte & 0x80 != 0) {
-            if (length_byte & 0x7f == 0) return error.InvalidEncoding;
-            if (self.bytes[start + 2] == 0) return error.InvalidEncoding;
-            if (element.slice.end - element.slice.start < 128)
+        const long_length: usize = if (length_byte & 0x80 != 0) length_byte & 0x7f else 0;
+        if (length_byte & 0x80 != 0 and long_length == 0) return error.InvalidEncoding;
+        if (long_length > 4 or start + 2 + long_length > self.bytes.len)
+            return error.InvalidEncoding;
+
+        var declared: u64 = length_byte;
+        if (long_length != 0) {
+            declared = 0;
+            for (self.bytes[start + 2 .. start + 2 + long_length]) |byte|
+                declared = (declared << 8) | byte;
+            if (declared < 128 or self.bytes[start + 2] == 0)
                 return error.InvalidEncoding;
         }
+
+        const content_start = start + 2 + long_length;
+        if (declared > self.bytes.len - content_start) return error.InvalidEncoding;
+
+        const element = DerElement.parse(self.bytes, self.index) catch
+            return error.InvalidEncoding;
+        if (element.slice.start != content_start or
+            element.slice.end != content_start + declared)
+            return error.InvalidEncoding;
+
         self.index = element.slice.end;
         return element;
     }

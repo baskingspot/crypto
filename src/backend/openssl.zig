@@ -349,10 +349,10 @@ fn setSignatureContext(
         };
         if (c.EVP_PKEY_CTX_set_params(ctx, &params) != 1)
             return error.LibcryptoFailed;
-    } else if (@hasDecl(c, "EVP_PKEY_CTX_set1_id")) {
-        if (c.EVP_PKEY_CTX_set1_id(ctx, context.ptr, @intCast(context.len)) != 1)
-            return error.LibcryptoFailed;
     } else {
+        // `EVP_PKEY_CTX_set1_id` is the SM2 distinguishing-ID control, not the
+        // FIPS 204 context. A family without the signature-context API fails
+        // rather than silently binding the empty context.
         return error.LibcryptoFailed;
     }
 }
@@ -920,8 +920,10 @@ fn configureRsaPss(
 pub fn privateKeyFromDer(der: []const u8) SignatureError!*pkey {
     errqEnter();
     defer errqExit();
+    const der_len: c_long = std.math.cast(c_long, der.len) orelse
+        return error.LibcryptoFailed;
     var ptr: ?[*]const u8 = der.ptr;
-    return c.d2i_AutoPrivateKey(null, &ptr, @intCast(der.len)) orelse error.LibcryptoFailed;
+    return c.d2i_AutoPrivateKey(null, &ptr, der_len) orelse error.LibcryptoFailed;
 }
 
 /// #114 — declining `pem_password_cb` for every PEM private-key load. A NULL
@@ -951,7 +953,9 @@ fn declinePemPassword(
 pub fn privateKeyFromPem(pem: []const u8) SignatureError!*pkey {
     errqEnter();
     defer errqExit();
-    const bio = c.BIO_new_mem_buf(pem.ptr, @intCast(pem.len)) orelse
+    const pem_len: c_int = std.math.cast(c_int, pem.len) orelse
+        return error.LibcryptoFailed;
+    const bio = c.BIO_new_mem_buf(pem.ptr, pem_len) orelse
         return error.LibcryptoFailed;
     defer _ = c.BIO_free(bio);
     return c.PEM_read_bio_PrivateKey(bio, null, declinePemPassword, null) orelse
@@ -972,6 +976,7 @@ fn pemPasswordCallback(
     const out = password orelse return -1;
     const state: *const PasswordState = @ptrCast(@alignCast(userdata orelse return -1));
     if (max_len <= 0) return -1;
+    if (state.password.len > @as(usize, @intCast(max_len))) return -1;
     const len = @min(@as(usize, @intCast(max_len)), state.password.len);
     @memcpy(out[0..len], state.password[0..len]);
     return @intCast(len);
@@ -983,7 +988,9 @@ pub fn privateKeyFromPemWithPassword(
 ) SignatureError!*pkey {
     errqEnter();
     defer errqExit();
-    const bio = c.BIO_new_mem_buf(pem.ptr, @intCast(pem.len)) orelse
+    const pem_len: c_int = std.math.cast(c_int, pem.len) orelse
+        return error.LibcryptoFailed;
+    const bio = c.BIO_new_mem_buf(pem.ptr, pem_len) orelse
         return error.LibcryptoFailed;
     defer _ = c.BIO_free(bio);
     var state: PasswordState = .{ .password = password };

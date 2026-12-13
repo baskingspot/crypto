@@ -53,10 +53,19 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- The native DER reader rejects an element whose declared length overruns the
+  buffer, and a dispatch element after the version is checked for presence.
+  Malformed 5-byte inputs now return `InvalidDer` instead of panicking or
+  reading out of bounds.
 - `crypto.aead.encrypt` and `decrypt` reject a ciphertext/plaintext length
-  mismatch before any backend call. Previously the OpenSSL lane wrote past a
-  short output slice in every build mode, and the other lanes relied on a
-  Debug-only assert.
+  mismatch before any backend call, reject partial overlap on encrypt, and
+  return `MessageTooLong` above the 32-bit counter bound. Previously the
+  OpenSSL lane wrote past a short output slice in every build mode, and the
+  other lanes relied on a Debug-only assert.
+- The libcrypto PEM loaders bound the length to `c_int`, reject over-long
+  passwords, and fail instead of falling back to the SM2 distinguishing-ID
+  control for the ML-DSA context. PBES2 `keyLength` parsing and the legacy
+  `Proc-Type` probe are scoped to the correct elements and blocks.
 - Native aarch64 AES-128 key expansion now uses hardware instructions instead
   of secret-indexed S-box lookups (#15).
 - Native Linux builds without libc use the kernel `getrandom` syscall for entropy.

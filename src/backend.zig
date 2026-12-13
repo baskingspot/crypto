@@ -96,7 +96,17 @@ const Impl = switch (active) {
 };
 
 /// The KEM module itself, exported as `crypto.kem`.
-pub const kem = Impl;
+pub const kem = struct {
+    pub const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
+    pub const KemKey = Impl.KemKey;
+    pub const KemPeerKey = Impl.KemPeerKey;
+    pub const kemKeygen = Impl.kemKeygen;
+    pub const kemPublic = Impl.kemPublic;
+    pub const kemLoadPublic = Impl.kemLoadPublic;
+    pub const kemEncapsulate = Impl.kemEncapsulate;
+    pub const kemDecapsulate = Impl.kemDecapsulate;
+    pub const freeKey = Impl.freeKey;
+};
 
 pub fn supportsAlg(algorithm: AeadAlgorithm) bool {
     return Impl.supportsAlg(algorithm);
@@ -217,7 +227,12 @@ fn slicesOverlap(a: []const u8, b: []const u8) bool {
 }
 
 pub const aead = struct {
-    pub const Error = Impl.AeadError || error{ InputAliasesOutput, InputOutputLengthMismatch };
+    pub const Error = Impl.AeadError || error{
+        InputAliasesOutput,
+        InputOutputLengthMismatch,
+        MessageTooLong,
+    };
+    const max_message_len: usize = @min(16 * ((1 << 32) - 2), std.math.maxInt(c_int));
     pub const Context = Impl.AeadContext;
     pub const tag_len = Impl.aead_tag_len;
     pub const nonce_len = Impl.aead_nonce_len;
@@ -240,6 +255,9 @@ pub const aead = struct {
         npub: *const [nonce_len]u8,
     ) Error!void {
         if (ciphertext.len != plaintext.len) return error.InputOutputLengthMismatch;
+        if (ciphertext.len > max_message_len) return error.MessageTooLong;
+        if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
+            return error.InputAliasesOutput;
         return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
     }
 
@@ -252,6 +270,7 @@ pub const aead = struct {
         npub: *const [nonce_len]u8,
     ) Error!void {
         if (plaintext.len != ciphertext.len) return error.InputOutputLengthMismatch;
+        if (plaintext.len > max_message_len) return error.MessageTooLong;
         if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
             return error.InputAliasesOutput;
         return Impl.aeadDecrypt(ctx, plaintext, ciphertext, tag, ad, npub);

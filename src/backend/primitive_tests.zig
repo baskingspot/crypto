@@ -1203,3 +1203,30 @@ test "backend.aead: mismatched input and output lengths are rejected" {
         backend.aead.decrypt(&ctx, &short, &plaintext, &tag, "", &nonce),
     );
 }
+
+// The security audit's confirmed DER-reader payloads. Each one is 5-6 bytes;
+// none may panic in any build mode.
+test "backend.sign: malformed DER is rejected without a panic" {
+    const cases = [_][]const u8{
+        &.{ 0x30, 0x04, 0x02, 0x04, 0x41, 0x41 },
+        &.{ 0x30, 0x03, 0x02, 0x01, 0x00 },
+        &.{ 0x30, 0x84, 0xff, 0xff, 0xff, 0xff },
+    };
+    for (cases) |der| {
+        const result = backend.sign.privateKeyFromDer(der);
+        if (result) |_| return error.AcceptedMalformedDer else |_| {}
+    }
+}
+
+test "backend.aead: partial overlap on encrypt is rejected" {
+    const key: [16]u8 = @splat(0x42);
+    const nonce: [12]u8 = @splat(0x24);
+    var ctx = try backend.aead.init(.aes_128_gcm, &key);
+    defer backend.aead.deinit(&ctx);
+    var buffer: [32]u8 = @splat(0x11);
+    var tag: [16]u8 = undefined;
+    try testing.expectError(
+        error.InputAliasesOutput,
+        backend.aead.encrypt(&ctx, buffer[1..17], &tag, buffer[0..16], "", &nonce),
+    );
+}

@@ -735,17 +735,29 @@ const DerReader = struct {
 
     fn next(self: *DerReader) KeyLoadError!DerElement {
         const start: usize = self.index;
-        const element = DerElement.parse(self.bytes, self.index) catch
+        if (start + 2 > self.bytes.len) return error.InvalidDer;
+        const length_byte = self.bytes[start + 1];
+        const long_length: usize = if (length_byte & 0x80 != 0) length_byte & 0x7f else 0;
+        if (length_byte & 0x80 != 0 and long_length == 0) return error.InvalidDer;
+        if (long_length > 4 or start + 2 + long_length > self.bytes.len)
             return error.InvalidDer;
 
-        // DER forbids indefinite and non-minimal lengths. The certificate
-        // parser accepts both because X.509 has a different error contract.
-        const length_byte = self.bytes[start + 1];
-        if (length_byte & 0x80 != 0) {
-            if (length_byte & 0x7f == 0) return error.InvalidDer;
-            if (self.bytes[start + 2] == 0) return error.InvalidDer;
-            if (element.slice.end - element.slice.start < 128) return error.InvalidDer;
+        var declared: u64 = length_byte;
+        if (long_length != 0) {
+            declared = 0;
+            for (self.bytes[start + 2 .. start + 2 + long_length]) |byte|
+                declared = (declared << 8) | byte;
+            if (declared < 128 or self.bytes[start + 2] == 0) return error.InvalidDer;
         }
+
+        const content_start = start + 2 + long_length;
+        if (declared > self.bytes.len - content_start) return error.InvalidDer;
+
+        const element = DerElement.parse(self.bytes, self.index) catch
+            return error.InvalidDer;
+        if (element.slice.start != content_start or
+            element.slice.end != content_start + declared)
+            return error.InvalidDer;
 
         self.index = element.slice.end;
         return element;
@@ -1008,6 +1020,7 @@ fn pkcs8PrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
 pub fn privateKeyFromDer(der: []const u8) KeyLoadError!pkey {
     var reader = try derBody(der);
     const version = reader.content(try reader.read(.integer));
+    if (reader.done()) return error.InvalidDer;
     const second = try reader.next();
     if (version.len == 1 and version[0] == 0) {
         if (second.identifier.class == .universal and
@@ -1103,14 +1116,17 @@ const Pbes2 = struct {
     iv: [16]u8,
 };
 
-fn readU32(reader: *DerReader) KeyLoadError!u32 {
-    const element = try reader.read(.integer);
-    const bytes = reader.content(element);
-    if (bytes.len == 0 or bytes.len > 4) return error.InvalidDer;
-    if (bytes[0] == 0 and bytes.len > 1) return error.InvalidDer;
+fn parseU32(bytes: []const u8, element: DerElement) KeyLoadError!u32 {
+    const content = bytes[element.slice.start..element.slice.end];
+    if (content.len == 0 or content.len > 4) return error.InvalidDer;
+    if (content[0] == 0 and content.len > 1) return error.InvalidDer;
     var value: u32 = 0;
-    for (bytes) |byte| value = (value << 8) | byte;
+    for (content) |byte| value = (value << 8) | byte;
     return value;
+}
+
+fn readU32(reader: *DerReader) KeyLoadError!u32 {
+    return parseU32(reader.bytes, try reader.read(.integer));
 }
 
 fn prfFromOid(oid: []const u8) KeyLoadError!Prf {
@@ -1172,7 +1188,7 @@ fn parsePbes2(contents: []const u8) KeyLoadError!Pbes2 {
         switch (element.identifier.tag) {
             .integer => {
                 if (key_len != null) return error.InvalidDer;
-                key_len = try readU32(&kdf_params);
+                key_len = try parseU32(kdf_params.bytes, element);
             },
             .sequence => prf = try parsePrf(kdf_params.content(element)),
             else => return error.InvalidDer,
@@ -1305,9 +1321,6 @@ fn privateKeyFromPemInner(pem: []const u8, password: ?[]const u8) KeyLoadError!p
             };
             return encryptedPkcs8PrivateKeyFromDer(der[0..der_len], passphrase);
         }
-        if (mem.find(u8, block.body, "Proc-Type: 4,ENCRYPTED") != null)
-            return error.EncryptedPrivateKeyUnsupported;
-
         const Format = enum { pkcs8, pkcs1, sec1 };
         const format: Format = if (mem.eql(u8, block.label, "PRIVATE KEY"))
             .pkcs8
@@ -1318,6 +1331,8 @@ fn privateKeyFromPemInner(pem: []const u8, password: ?[]const u8) KeyLoadError!p
         else {
             continue;
         };
+        if (mem.find(u8, block.body, "Proc-Type: 4,ENCRYPTED") != null)
+            return error.EncryptedPrivateKeyUnsupported;
 
         var der: [max_private_key_der_len]u8 = undefined;
         defer crypto.secureZero(u8, &der);
