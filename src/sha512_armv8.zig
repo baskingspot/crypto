@@ -23,8 +23,14 @@ extern fn baskingspot_sha512_block_data_order_avx2(
     input: [*]const u8,
     blocks: usize,
 ) callconv(.c) void;
+extern fn baskingspot_sha512_block_data_order_sha512ext(
+    state: *[8]u64,
+    input: [*]const u8,
+    blocks: usize,
+) callconv(.c) void;
 
 const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
+const Kernel = enum { armv8, avx2, sha512_ni };
 
 fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
     var eax: u32 = undefined;
@@ -65,37 +71,51 @@ fn armv8Available() bool {
     return hwcap & std.os.linux.HWCAP.SHA512 != 0;
 }
 
-fn x86Avx2Available() bool {
+fn x86Kernel() ?Kernel {
     const max_leaf = cpuid(0, 0).eax;
     const basic = if (max_leaf >= 1) cpuid(1, 0) else mem.zeroes(CpuidLeaf);
     const osxsave = basic.ecx & (1 << 27) != 0;
     const avx = basic.ecx & (1 << 28) != 0;
     const ymm_saved = osxsave and avx and xgetbv0() & 0x6 == 0x6;
     const extended = if (max_leaf >= 7) cpuid(7, 0) else mem.zeroes(CpuidLeaf);
-    // The kernel uses ANDN (BMI1), RORX (BMI2), and AVX2. AVX2 alone does not
-    // architecturally guarantee either BMI extension or OS YMM state support.
-    const required = (1 << 3) | (1 << 5) | (1 << 8);
-    return ymm_saved and extended.ebx & required == required;
+    const avx2 = extended.ebx & (1 << 5) != 0;
+    if (!ymm_saved or !avx2) return null;
+
+    // CPUID.(EAX=7,ECX=1):EAX bit 0 is SHA512. Both x86 kernels use YMM
+    // registers, so AVX2 and OS YMM state support are prerequisites.
+    if (extended.eax >= 1 and cpuid(7, 1).eax & 1 != 0) return .sha512_ni;
+
+    // The AVX2 kernel also uses ANDN (BMI1) and RORX (BMI2). AVX2 alone does
+    // not architecturally guarantee either BMI extension.
+    const required = (1 << 3) | (1 << 8);
+    return if (extended.ebx & required == required) .avx2 else null;
 }
 
 /// CPU feature detection runs once; every later init reads an atomic. Linux
-/// reports ARMv8.2 SHA-512 through HWCAP. x86_64 requires AVX2, BMI1/BMI2, and
-/// OSXSAVE/XGETBV confirmation that the OS saves YMM state.
+/// reports ARMv8.2 SHA-512 through HWCAP. x86_64 prefers SHA512-NI, then AVX2
+/// with BMI1/BMI2; both require OSXSAVE/XGETBV to confirm OS YMM state support.
+/// States are 0=unknown, 1=software, 2=ARMv8/AVX2, and 3=SHA512-NI.
 var available_state = std.atomic.Value(u8).init(0);
 
 pub fn available() bool {
     if (comptime !compiled) return false;
     switch (available_state.load(.acquire)) {
         1 => return false,
-        2 => return true,
+        2, 3 => return true,
         else => {},
     }
-    const enabled = if (comptime armv8_compiled)
-        armv8Available()
+    const state: u8 = if (comptime armv8_compiled)
+        if (armv8Available()) 2 else 1
+    else if (x86Kernel()) |kernel|
+        switch (kernel) {
+            .avx2 => 2,
+            .sha512_ni => 3,
+            .armv8 => unreachable,
+        }
     else
-        x86Avx2Available();
-    available_state.store(if (enabled) 2 else 1, .release);
-    return enabled;
+        1;
+    available_state.store(state, .release);
+    return state != 1;
 }
 
 const iv384 = [8]u64{
@@ -136,12 +156,21 @@ fn Sha2(comptime Reference: type, comptime iv: [8]u64) type {
 
         const Hardware = struct {
             s: [8]u64 align(16),
+            kernel: Kernel,
             buf: [block_length]u8 = undefined,
             buf_len: u8 = 0,
             total_len: u128 = 0,
 
             fn init() Hardware {
-                return .{ .s = iv };
+                return .{
+                    .s = iv,
+                    .kernel = if (comptime armv8_compiled)
+                        .armv8
+                    else if (available_state.load(.acquire) == 3)
+                        .sha512_ni
+                    else
+                        .avx2,
+                };
             }
 
             fn compress(d: *Hardware, input: [*]const u8, blocks: usize) void {
@@ -150,7 +179,11 @@ fn Sha2(comptime Reference: type, comptime iv: [8]u64) type {
                     baskingspot_sha512_block_data_order_hw(&d.s, input, blocks);
                 } else {
                     comptime assert(x86_64_compiled);
-                    baskingspot_sha512_block_data_order_avx2(&d.s, input, blocks);
+                    switch (d.kernel) {
+                        .sha512_ni => baskingspot_sha512_block_data_order_sha512ext(&d.s, input, blocks),
+                        .avx2 => baskingspot_sha512_block_data_order_avx2(&d.s, input, blocks),
+                        .armv8 => unreachable,
+                    }
                 }
             }
 
