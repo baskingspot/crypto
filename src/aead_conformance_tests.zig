@@ -285,7 +285,7 @@ test "AEAD rejects an AAD length past the c_int bound" {
     var tag: [crypto.aead.tag_len]u8 = undefined;
     var empty: [0]u8 = undefined;
     const npub: [crypto.aead.nonce_len]u8 = @splat(0);
-    try std.testing.expectError(
+    try testing.expectError(
         error.MessageTooLong,
         crypto.aead.encrypt(&ctx, &empty, &tag, &empty, ad, &npub),
     );
