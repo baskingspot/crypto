@@ -29,8 +29,9 @@ const AesKey = extern struct {
 };
 
 // OpenSSL and AWS-LC share this GCM128_CONTEXT prefix. OpenSSL's AVX-512
-// kernel uses the H field at byte 80 and the sixteen-power H table at byte 96;
-// the SSE kernel uses only the table prefix needed by its 6x loop.
+// kernel never reads the H field at byte 80; it uses the sixteen-power H table
+// at byte 96, with H<<1 at byte 336 (table[15]). The SSE kernel uses only the
+// table prefix needed by its 6x loop.
 const GcmContext = extern struct {
     counter: [block_length]u8,
     partial_block: [block_length]u8,
@@ -76,7 +77,7 @@ extern fn baskingspot_aes_gcm_update_aad_avx512(
     ad: [*]const u8,
     ad_len: usize,
 ) callconv(.c) void;
-extern fn baskingspot_aes_gcm_finalize_avx512(context: *GcmContext, partial_len: c_uint) callconv(.c) void;
+extern fn baskingspot_aes_gcm_finalize_avx512(context: *GcmContext, partial_len: u64) callconv(.c) void;
 extern fn baskingspot_gcm_gmult_avx512(xi: *[block_length]u8, context: *const GcmContext) callconv(.c) void;
 extern fn baskingspot_aes_gcm_encrypt_avx512(
     key: *const AesKey,
@@ -227,8 +228,38 @@ fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_lengt
     return output;
 }
 
-const State = struct {
+/// Key-dependent state shared by every seal/open under one AEAD context.
+/// The table layout matches the selected stitched kernel; callers still retain
+/// the original key for the std fallback on targets without x86 support.
+pub const CachedKey = struct {
     key: AesKey,
+    table: HTable align(64),
+    avx512: bool,
+
+    pub fn init(secret: anytype) CachedKey {
+        var result: CachedKey = undefined;
+        result.key = expandKey(secret);
+        result.avx512 = kernelPath() == kernel_avx512;
+        if (result.avx512) {
+            var context: GcmContext = undefined;
+            baskingspot_aes_gcm_init_avx512(&result.key, &context);
+            result.table = context.table;
+            return result;
+        }
+
+        const h = encryptBlock(&result.key, &@splat(0));
+        // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
+        var h_swapped: [block_length]u8 = undefined;
+        inline for (0..2) |half| {
+            inline for (0..8) |i| h_swapped[half * 8 + i] = h[half * 8 + 7 - i];
+        }
+        baskingspot_gcm_init_x86_64(&result.table, &h_swapped);
+        return result;
+    }
+};
+
+const State = struct {
+    key: *const AesKey,
     context: GcmContext align(64),
     avx512: bool,
 };
@@ -253,16 +284,17 @@ fn absorb(state: *State, bytes: []const u8) void {
     absorbBlock(state, &final_block);
 }
 
-fn init(ad: []const u8, npub: [12]u8, secret: anytype) State {
+fn initState(ad: []const u8, npub: [12]u8, cached: *const CachedKey) State {
     var result: State = undefined;
-    result.key = expandKey(secret);
-    result.context = mem.zeroes(GcmContext);
-    result.avx512 = kernelPath() == kernel_avx512;
+    result.key = &cached.key;
+    result.context = undefined;
+    result.context.table = cached.table;
+    result.context.xi = @splat(0);
+    result.avx512 = cached.avx512;
     if (result.avx512) {
-        baskingspot_aes_gcm_init_avx512(&result.key, &result.context);
         // setiv stores E(K,J0) in tag_mask and byte-reversed, pre-increment J0
         // in counter, exactly as OpenSSL's vaes_gcm_setiv composition requires.
-        baskingspot_aes_gcm_setiv_avx512(&result.key, &result.context, &npub, npub.len);
+        baskingspot_aes_gcm_setiv_avx512(result.key, &result.context, &npub, npub.len);
         result.context.ad_len = ad.len;
 
         // OpenSSL's update_aad entry takes full blocks. Its provider XORs a
@@ -281,16 +313,9 @@ fn init(ad: []const u8, npub: [12]u8, secret: anytype) State {
 
     result.context.counter[0..12].* = npub;
     mem.writeInt(u32, result.context.counter[12..16], 1, .big);
-    result.context.tag_mask = encryptBlock(&result.key, &result.context.counter);
+    result.context.tag_mask = encryptBlock(result.key, &result.context.counter);
     // The SSE kernel keeps Yi big-endian and post-increment.
     mem.writeInt(u32, result.context.counter[12..16], 2, .big);
-    const h = encryptBlock(&result.key, &@splat(0));
-    // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
-    var h_swapped: [block_length]u8 = undefined;
-    inline for (0..2) |half| {
-        inline for (0..8) |i| h_swapped[half * 8 + i] = h[half * 8 + 7 - i];
-    }
-    baskingspot_gcm_init_x86_64(&result.context.table, &h_swapped);
     absorb(&result, ad);
     return result;
 }
@@ -315,11 +340,11 @@ fn crypt(
     input: []const u8,
     ad: []const u8,
     npub: [12]u8,
-    secret: anytype,
+    cached: *const CachedKey,
 ) [block_length]u8 {
     assert(output.len == input.len);
     assert(input.len <= block_length * ((1 << 32) - 2));
-    var state = init(ad, npub, secret);
+    var state = initState(ad, npub, cached);
     defer crypto.secureZero(u8, mem.asBytes(&state));
 
     const full_len = input.len & ~@as(usize, block_length - 1);
@@ -335,7 +360,7 @@ fn crypt(
         if (input.len != 0) {
             if (is_decrypt) {
                 baskingspot_aes_gcm_decrypt_avx512(
-                    &state.key,
+                    state.key,
                     &state.context,
                     &partial_len,
                     input.ptr,
@@ -344,7 +369,7 @@ fn crypt(
                 );
             } else {
                 baskingspot_aes_gcm_encrypt_avx512(
-                    &state.key,
+                    state.key,
                     &state.context,
                     &partial_len,
                     input.ptr,
@@ -356,7 +381,7 @@ fn crypt(
         // finalize first reduces a non-zero pending block, then absorbs the
         // AAD/message bit lengths and XORs E(K,J0), in that order.
         assert(partial_len <= block_length);
-        baskingspot_aes_gcm_finalize_avx512(&state.context, @intCast(partial_len));
+        baskingspot_aes_gcm_finalize_avx512(&state.context, partial_len);
         return state.context.xi;
     }
     if (full_len >= if (is_decrypt) 96 else 288) {
@@ -368,7 +393,7 @@ fn crypt(
                 input.ptr,
                 output.ptr,
                 full_len,
-                &state.key,
+                state.key,
                 &state.context.counter,
                 &state.context.table,
                 &state.context.xi,
@@ -378,7 +403,7 @@ fn crypt(
                 input.ptr,
                 output.ptr,
                 full_len,
-                &state.key,
+                state.key,
                 &state.context.counter,
                 &state.context.table,
                 &state.context.xi,
@@ -391,7 +416,7 @@ fn crypt(
         // Keep the ciphertext block before writing output so in-place decrypt
         // authenticates the original bytes.
         const source_block: [block_length]u8 = input[offset..][0..block_length].*;
-        const stream = encryptBlock(&state.key, &state.context.counter);
+        const stream = encryptBlock(state.key, &state.context.counter);
         var transformed: [block_length]u8 = undefined;
         for (source_block, stream, 0..) |byte, mask, i| transformed[i] = byte ^ mask;
         output[offset..][0..block_length].* = transformed;
@@ -400,7 +425,7 @@ fn crypt(
     }
 
     if (full_len != input.len) {
-        const stream = encryptBlock(&state.key, &state.context.counter);
+        const stream = encryptBlock(state.key, &state.context.counter);
         var final_block: [block_length]u8 = @splat(0);
         for (input[full_len..], 0..) |byte, i| {
             const transformed = byte ^ stream[i];
@@ -412,6 +437,33 @@ fn crypt(
     return finalTag(&state, ad.len, input.len);
 }
 
+pub fn encryptCached(
+    ciphertext: []u8,
+    tag: *[block_length]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+) void {
+    tag.* = crypt(false, ciphertext, plaintext, ad, npub, cached);
+}
+
+pub fn decryptCached(
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: [block_length]u8,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+) crypto.errors.AuthenticationError!void {
+    var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, cached);
+    defer crypto.secureZero(u8, &computed_tag);
+    if (!crypto.timing_safe.eql([block_length]u8, computed_tag, tag)) {
+        crypto.secureZero(u8, plaintext);
+        return error.AuthenticationFailed;
+    }
+}
+
 pub fn encrypt(
     ciphertext: []u8,
     tag: *[block_length]u8,
@@ -420,7 +472,9 @@ pub fn encrypt(
     npub: [12]u8,
     key: anytype,
 ) void {
-    tag.* = crypt(false, ciphertext, plaintext, ad, npub, key);
+    var cached = CachedKey.init(key);
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    encryptCached(ciphertext, tag, plaintext, ad, npub, &cached);
 }
 
 pub fn decrypt(
@@ -431,12 +485,9 @@ pub fn decrypt(
     npub: [12]u8,
     key: anytype,
 ) crypto.errors.AuthenticationError!void {
-    var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, key);
-    defer crypto.secureZero(u8, &computed_tag);
-    if (!crypto.timing_safe.eql([block_length]u8, computed_tag, tag)) {
-        crypto.secureZero(u8, plaintext);
-        return error.AuthenticationFailed;
-    }
+    var cached = CachedKey.init(key);
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    return decryptCached(plaintext, ciphertext, tag, ad, npub, &cached);
 }
 
 test "AES-128 x86_64 key schedule and block encryption" {

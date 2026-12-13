@@ -58,6 +58,8 @@ All notable changes to crypto are recorded here. The format follows
   OpenSSL 3.5.9's AVX-512/VAES kernel when CPUID and OS ZMM-state detection
   allow it, then the AWS-LC SSE 6x kernel; other targets and CPUs retain the
   existing path (#21).
+- Native x86_64 AES-GCM contexts cache the expanded AES key and GHASH H table,
+  removing key-dependent setup from each seal and open without allocation (#21).
 - Native ChaCha20-Poly1305 seal and open use the stitched NEON kernel on
   aarch64 Linux and prefer OpenSSL's AVX512F kernels on x86_64 Linux when
   AVX2 and OS ZMM-state detection allow them, then the SSE4.1 or AVX2+BMI2
