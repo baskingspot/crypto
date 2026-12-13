@@ -82,6 +82,12 @@ bench *ARGS:
 bench-openssl *ARGS:
     PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build bench -Dcrypto=openssl -- {{ ARGS }}
 
+[doc("Run both benchmark lanes in one job, so one host measures native and OpenSSL")]
+[group("bench")]
+bench-compare *ARGS:
+    just bench {{ ARGS }}
+    just bench-openssl {{ ARGS }}
+
 [doc("Run every benchmark once: proves the suite builds and runs, without measuring")]
 [group("bench")]
 bench-smoke:
