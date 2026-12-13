@@ -2,7 +2,7 @@
 
 ## AWS-LC s2n-bignum X25519 kernels and shim
 
-`src/x25519_s2n_bignum_armv8*.S`, `src/x25519_s2n_bignum_x86_64*.S`,
+`src/asm/x25519_s2n_bignum_armv8*.S`, `src/asm/x25519_s2n_bignum_x86_64*.S`,
 and `src/x25519_s2n_bignum.zig` are derived from AWS-LC **v5.14.0**, commit
 **7821a7544c6dce1bb5fc927aa273d4ee7a536988**, and its imported
 **awslabs/s2n-bignum** commit **4d1356a7470663c752660a59375dc3a9ef548428**:
@@ -74,7 +74,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## AWS-LC P-256 nistz kernels and driver
 
-`src/p256_nistz_armv8.S`, `src/p256_nistz_x86_64.S`,
+`src/asm/p256_nistz_armv8.S`, `src/asm/p256_nistz_x86_64.S`,
 `src/p256_nistz.zig`, and `src/p256_nistz_table.zig` are derived from AWS-LC
 **v5.14.0**, commit **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
@@ -99,7 +99,7 @@ Apache License 2.0 is reproduced below.
 
 ## AWS-LC SHA-512 aarch64 kernel
 
-`src/sha512_armv8.S` and the aarch64 SHA-512 path in `src/sha2_native.zig` are derived from AWS-LC
+`src/asm/sha512_armv8.S` and the aarch64 SHA-512 path in `src/sha2_native.zig` are derived from AWS-LC
 **v5.14.0**, commit **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
 - `crypto/fipsmodule/sha/asm/sha512-armv8.pl` (OpenSSL Apache-2.0)
@@ -113,8 +113,8 @@ AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
 
 ## OpenSSL Keccak-f[1600] kernels
 
-`src/keccak1600_armv8.S`, `src/keccak1600_x86_64.S`,
-`src/keccak1600_avx2_x86_64.S`, and the dispatch in `src/mlkem_keccak.zig` are
+`src/asm/keccak1600_armv8.S`, `src/asm/keccak1600_x86_64.S`,
+`src/asm/keccak1600_avx2_x86_64.S`, and the dispatch in `src/mlkem_keccak.zig` are
 derived from **OpenSSL 3.5.9**:
 
 - `crypto/sha/asm/keccak1600-armv8.pl` (Apache-2.0), generated for GNU as with
@@ -164,7 +164,7 @@ SOFTWARE.
 
 ## OpenSSL SHA-256 x86_64 kernel
 
-`src/sha256_x86_64.S` and the x86_64 SHA-256 path in `src/sha2_native.zig` are derived from
+`src/asm/sha256_x86_64.S` and the x86_64 SHA-256 path in `src/sha2_native.zig` are derived from
 **OpenSSL 3.5.9**:
 
 - `crypto/sha/asm/sha512-x86_64.pl` (Apache-2.0), which generates both the
@@ -185,7 +185,7 @@ The OpenSSL Apache License 2.0 is reproduced below.
 
 ## OpenSSL SHA-512 x86_64 kernel
 
-`src/sha512_x86_64.S` is derived from **OpenSSL 3.5.9**:
+`src/asm/sha512_x86_64.S` is derived from **OpenSSL 3.5.9**:
 
 - `crypto/sha/asm/sha512-x86_64.pl` (Apache-2.0)
 
@@ -203,7 +203,7 @@ The OpenSSL Apache License 2.0 is reproduced below.
 
 ## OpenSSL ChaCha20 and Poly1305 AVX-512 x86_64 kernels
 
-`src/chacha20_avx512_x86_64.S` and `src/poly1305_avx512_x86_64.S` are derived
+`src/asm/chacha20_avx512_x86_64.S` and `src/asm/poly1305_avx512_x86_64.S` are derived
 from **OpenSSL 3.5.9**:
 
 - `crypto/chacha/asm/chacha-x86_64.pl` (Apache-2.0), generated for GNU as with
@@ -222,7 +222,7 @@ License 2.0 is reproduced below.
 
 ## AWS-LC ChaCha20-Poly1305 x86_64 kernels
 
-`src/chacha20_poly1305_x86_64.S` and `src/chacha20_poly1305_x86_64.zig` are
+`src/asm/chacha20_poly1305_x86_64.S` and `src/chacha20_poly1305_x86_64.zig` are
 derived from AWS-LC **v5.14.0**, commit
 **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
@@ -242,7 +242,7 @@ the aarch64 kernels below.
 
 ## AWS-LC ChaCha20-Poly1305 aarch64 kernels
 
-`src/chacha20_poly1305_armv8.S` and `src/chacha20_poly1305_armv8.zig` are
+`src/asm/chacha20_poly1305_armv8.S` and `src/chacha20_poly1305_armv8.zig` are
 derived from AWS-LC **v5.14.0**, commit
 **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
@@ -289,7 +289,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## AWS-LC and OpenSSL AES-GCM x86_64 kernels
 
-`src/aes_gcm_x86_64.S` and the SSE composition in `src/aes_gcm_x86_64.zig` are
+`src/asm/aes_gcm_x86_64.S` and the SSE composition in `src/aes_gcm_x86_64.zig` are
 derived from AWS-LC **v5.14.0**, commit
 **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
@@ -302,7 +302,7 @@ derived from AWS-LC **v5.14.0**, commit
   (OpenSSL Apache-2.0)
 - `crypto/fipsmodule/modes/gcm.c` (OpenSSL Apache-2.0; Zig composition)
 
-`src/aes_gcm_x86_64_avx512_openssl.S` and the AVX-512 composition in
+`src/asm/aes_gcm_x86_64_avx512_openssl.S` and the AVX-512 composition in
 `src/aes_gcm_x86_64.zig` are derived from **OpenSSL 3.5.9**:
 
 - `crypto/modes/asm/aes-gcm-avx512.pl` (OpenSSL/Intel Apache-2.0, based on Intel
@@ -354,7 +354,7 @@ The Apache License 2.0 is reproduced below.
 
 ## AWS-LC AES-GCM aarch64 kernels
 
-`src/aes_gcm_armv8.S` is derived from AWS-LC **v5.14.0**, commit
+`src/asm/aes_gcm_armv8.S` is derived from AWS-LC **v5.14.0**, commit
 **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
 - `crypto/fipsmodule/modes/asm/aesv8-gcm-armv8.pl` (ARM ISC)

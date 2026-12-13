@@ -52,7 +52,7 @@ all randomness run outside the linked module.
 
 | Native SHA-256 performance | Proven | At parity on aarch64: 4 KiB 2004/1977 ns. After the SHA-NI kernel, the Zen 3 CI job reads 2614/2649 ns at 4 KiB and 10331/10360 at 16 KiB; the Zen 5 gate job reads 2322/2317 and 9132/9050. #24 |
 | Native X25519 performance | Proven | Same-host native/OpenSSL: development host 22200/31646 ns; x86 Zen 3 gate 27889/36008; aarch64 Neoverse-N2 gate 32156/37778. Native is faster on all three. #19 |
-| Native AES key schedule | Proven | The aarch64 and x86_64 paths use the AWS-LC hardware schedules without secret-indexed table lookups. FIPS 197 Appendix A.1 and A.3 round keys and block vectors pass. `src/aes_gcm_armv8.S`, `src/aes_gcm_armv8.zig`, `src/aes_gcm_x86_64.S`, `src/aes_gcm_x86_64.zig`. #15 |
+| Native AES key schedule | Proven | The aarch64 and x86_64 paths use the AWS-LC hardware schedules without secret-indexed table lookups. FIPS 197 Appendix A.1 and A.3 round keys and block vectors pass. `src/asm/aes_gcm_armv8.S`, `src/aes_gcm_armv8.zig`, `src/asm/aes_gcm_x86_64.S`, `src/aes_gcm_x86_64.zig`. #15 |
 | Security audit | Partial | A Cloudflare-method run found one confirmed native DER reader bounds finding and two validation leads (AEAD output length, PEM length narrowing). All three are fixed; the run was budget-limited and did not complete the final critic. The hardening notes remain reviewable in the runner output. |
 
 ## Measured parity
