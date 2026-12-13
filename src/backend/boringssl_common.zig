@@ -1,0 +1,167 @@
+//! Shared BoringSSL-family primitives for AWS-LC and BoringSSL.
+//!
+//! Both forks expose the flat `curve25519.h` X25519 API and the one-shot
+//! `EVP_AEAD` API, while delegating EC key handling, ECDH, and RSA-PSS signing
+//! to the OpenSSL-compatible legacy API in `openssl.zig`. ML-KEM and ML-DSA
+//! loaders diverge between the two forks and live in `aws_lc.zig` and
+//! `boringssl.zig`.
+const std = @import("std");
+const assert = std.debug.assert;
+const activeTag = std.meta.activeTag;
+const crypto = std.crypto;
+const c = @import("../c_openssl.zig").openssl;
+const compat = @import("openssl.zig");
+const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
+
+pub const Error = compat.Error;
+pub const KemKey = *c.EVP_PKEY;
+pub const KemPeerKey = *c.EVP_PKEY;
+
+pub fn kemPublic(key: *const KemKey, out: []u8) Error![]u8 {
+    compat.errqEnter();
+    defer compat.errqExit();
+    var len: usize = out.len;
+    if (c.EVP_PKEY_get_raw_public_key(key.*, out.ptr, &len) != 1)
+        return error.LibcryptoFailed;
+    return out[0..len];
+}
+
+pub const x25519_pkey = union(enum) {
+    private: [32]u8,
+    public: [32]u8,
+};
+
+pub fn privateKeyFromSecret(secret: *const [32]u8) Error!x25519_pkey {
+    return .{ .private = secret.* };
+}
+
+pub fn publicKeyFromRaw(public_key: *const [32]u8) Error!x25519_pkey {
+    return .{ .public = public_key.* };
+}
+
+pub fn rawPublicKeyFromPrivate(key: *const x25519_pkey) Error![32]u8 {
+    assert(activeTag(key.*) == .private);
+    var public_key: [32]u8 = undefined;
+    c.X25519_public_from_private(&public_key, &key.*.private);
+    return public_key;
+}
+
+pub fn sharedSecretDerive(
+    ours: *const x25519_pkey,
+    peer: *const x25519_pkey,
+    out: *[32]u8,
+) Error!void {
+    assert(activeTag(ours.*) == .private);
+    assert(activeTag(peer.*) == .public);
+    // Outermost public entry point: see the error-queue hygiene notes in
+    // `openssl.zig`.
+    compat.errqEnter();
+    defer compat.errqExit();
+    if (c.X25519(out, &ours.*.private, &peer.*.public) != 1) return error.IdentityElement;
+    // RFC 7748 §6.1 — reject all-zero output from low-order peer public keys.
+    if (crypto.timing_safe.eql([32]u8, out.*, @splat(0))) return error.IdentityElement;
+}
+
+pub fn x25519FreeKey(key: *x25519_pkey) void {
+    switch (key.*) {
+        .private => |*private| crypto.secureZero(u8, private),
+        .public => {},
+    }
+    key.* = undefined;
+}
+
+pub const AeadError = compat.AeadError;
+pub const AeadContext = struct {
+    ctx: c.EVP_AEAD_CTX,
+};
+pub const aead_tag_len = compat.aead_tag_len;
+pub const aead_nonce_len = compat.aead_nonce_len;
+
+fn aeadCipher(suite: AeadAlgorithm) *const c.EVP_AEAD {
+    return switch (suite) {
+        .aes_128_gcm => c.EVP_aead_aes_128_gcm(),
+        .aes_256_gcm => c.EVP_aead_aes_256_gcm(),
+        .chacha20_poly1305 => c.EVP_aead_chacha20_poly1305(),
+    } orelse unreachable;
+}
+
+pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
+    compat.errqEnter();
+    defer compat.errqExit();
+    var ctx: AeadContext = undefined;
+    c.EVP_AEAD_CTX_zero(&ctx.ctx);
+    if (c.EVP_AEAD_CTX_init(
+        &ctx.ctx,
+        aeadCipher(suite),
+        key_bytes.ptr,
+        key_bytes.len,
+        aead_tag_len,
+        null,
+    ) != 1) {
+        c.EVP_AEAD_CTX_cleanup(&ctx.ctx);
+        c.EVP_AEAD_CTX_zero(&ctx.ctx);
+        return error.AeadSetupFailed;
+    }
+    return ctx;
+}
+
+pub fn aeadDeinit(ctx: *AeadContext) void {
+    c.EVP_AEAD_CTX_cleanup(&ctx.ctx);
+    c.EVP_AEAD_CTX_zero(&ctx.ctx);
+}
+
+pub fn aeadEncrypt(
+    ctx: *AeadContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    compat.errqEnter();
+    defer compat.errqExit();
+    assert(ciphertext.len == plaintext.len);
+    var tag_len: usize = 0;
+    if (c.EVP_AEAD_CTX_seal_scatter(
+        &ctx.ctx,
+        ciphertext.ptr,
+        tag,
+        &tag_len,
+        tag.len,
+        npub,
+        npub.len,
+        plaintext.ptr,
+        plaintext.len,
+        null,
+        0,
+        ad.ptr,
+        ad.len,
+    ) != 1) return error.AeadEncryptFailed;
+    if (tag_len != tag.len) return error.AeadEncryptFailed;
+}
+
+pub fn aeadDecrypt(
+    ctx: *AeadContext,
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: *const [aead_tag_len]u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    compat.errqEnter();
+    defer compat.errqExit();
+    assert(plaintext.len == ciphertext.len);
+    errdefer crypto.secureZero(u8, plaintext);
+    if (c.EVP_AEAD_CTX_open_gather(
+        &ctx.ctx,
+        plaintext.ptr,
+        npub,
+        npub.len,
+        ciphertext.ptr,
+        ciphertext.len,
+        tag,
+        tag.len,
+        ad.ptr,
+        ad.len,
+    ) != 1) return error.AuthenticationFailed;
+}
