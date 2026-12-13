@@ -16,8 +16,7 @@ const CurveId = @import("../types.zig").CurveId;
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const aes_gcm = @import("../aes_gcm_native.zig");
 const aes_gcm_x86_64 = @import("../aes_gcm_x86_64.zig");
-const chacha20_poly1305_armv8 = @import("../chacha20_poly1305_armv8.zig");
-const chacha20_poly1305_x86_64 = @import("../chacha20_poly1305_x86_64.zig");
+const chacha20_poly1305 = @import("../chacha20_poly1305_native.zig");
 const der_codec = @import("../der.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
@@ -215,36 +214,14 @@ pub fn aeadEncrypt(
             }
             aes_gcm.Aes256Gcm.encrypt(ciphertext, tag, plaintext, ad, npub.*, ctx.key);
         },
-        .chacha20_poly1305 => {
-            if (comptime chacha20_poly1305_armv8.compiled) {
-                if (chacha20_poly1305_armv8.available()) return chacha20_poly1305_armv8.encrypt(
-                    ciphertext,
-                    tag,
-                    plaintext,
-                    ad,
-                    npub.*,
-                    ctx.key,
-                );
-            }
-            if (comptime chacha20_poly1305_x86_64.compiled) {
-                if (chacha20_poly1305_x86_64.available()) return chacha20_poly1305_x86_64.encrypt(
-                    ciphertext,
-                    tag,
-                    plaintext,
-                    ad,
-                    npub.*,
-                    ctx.key,
-                );
-            }
-            crypto.aead.chacha_poly.ChaCha20Poly1305.encrypt(
-                ciphertext,
-                tag,
-                plaintext,
-                ad,
-                npub.*,
-                ctx.key,
-            );
-        },
+        .chacha20_poly1305 => chacha20_poly1305.encrypt(
+            ciphertext,
+            tag,
+            plaintext,
+            ad,
+            npub.*,
+            ctx.key,
+        ),
     }
 }
 
@@ -285,36 +262,14 @@ pub fn aeadDecrypt(
             }
             return aes_gcm.Aes256Gcm.decrypt(plaintext, ciphertext, tag.*, ad, npub.*, ctx.key);
         },
-        .chacha20_poly1305 => {
-            if (comptime chacha20_poly1305_armv8.compiled) {
-                if (chacha20_poly1305_armv8.available()) return chacha20_poly1305_armv8.decrypt(
-                    plaintext,
-                    ciphertext,
-                    tag.*,
-                    ad,
-                    npub.*,
-                    ctx.key,
-                );
-            }
-            if (comptime chacha20_poly1305_x86_64.compiled) {
-                if (chacha20_poly1305_x86_64.available()) return chacha20_poly1305_x86_64.decrypt(
-                    plaintext,
-                    ciphertext,
-                    tag.*,
-                    ad,
-                    npub.*,
-                    ctx.key,
-                );
-            }
-            return crypto.aead.chacha_poly.ChaCha20Poly1305.decrypt(
-                plaintext,
-                ciphertext,
-                tag.*,
-                ad,
-                npub.*,
-                ctx.key,
-            );
-        },
+        .chacha20_poly1305 => chacha20_poly1305.decrypt(
+            plaintext,
+            ciphertext,
+            tag.*,
+            ad,
+            npub.*,
+            ctx.key,
+        ),
     } catch |err| switch (err) {
         error.AuthenticationFailed => return error.AuthenticationFailed,
     };
