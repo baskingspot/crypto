@@ -39,6 +39,31 @@ all randomness run outside the linked module.
 | Native AES key schedule                     | Proven                          | The aarch64 and x86_64 paths use the AWS-LC hardware schedules without secret-indexed table lookups. FIPS 197 Appendix A.1 and A.3 round keys and block vectors pass. `src/aes_gcm_armv8.S`, `src/aes_gcm_armv8.zig`, `src/aes_gcm_x86_64.S`, `src/aes_gcm_x86_64.zig`. #15                                                                                                                                                                   |
 | Independent security review                 | None                            | No third-party review of the native backend exists.                                                                                                                                                                                                                                                                                                                                                                                           |
 
+## Measured parity
+
+Medians from `just bench` and `just bench-openssl`. The aarch64 column is
+three 250 ms runs on the development host; the x86_64 column is the CI runner.
+
+| Row                                 |             aarch64 native / OpenSSL |                x86_64 native / OpenSSL |
+| ----------------------------------- | -----------------------------------: | -------------------------------------: |
+| AES-128-GCM seal, 4 KiB             |                         773 / 746 ns |                           956 / 492 ns |
+| AES-128-GCM open, 4 KiB             |                         735 / 716 ns |                           916 / 493 ns |
+| AES-128-GCM seal, 16 KiB            |                       2733 / 2689 ns |                         3118 / 1369 ns |
+| AES-256-GCM seal, 4 KiB             |                         883 / 849 ns |                          1118 / 534 ns |
+| ChaCha20-Poly1305 seal, 4 KiB       |                       2609 / 2395 ns |                         2343 / 1399 ns |
+| SHA-256, 4 KiB                      |                       2004 / 1977 ns |                         3238 / 3154 ns |
+| SHA-384, 16 KiB                     |                     31037 / 12812 ns |                       40957 / 25472 ns |
+| X25519                              |                     37947 / 31712 ns |                       48400 / 35229 ns |
+| P-256 ECDH                          |                    106238 / 41434 ns |                      147381 / 58312 ns |
+| ECDSA P-256 sign                    |                   111788 / 112559 ns |                     160309 / 170604 ns |
+| ML-KEM-768 encapsulate/decapsulate  |    14187 / 19976 vs 11159 / 17223 ns |      23979 / 36187 vs 22963 / 35793 ns |
+| ML-KEM-1024 encapsulate/decapsulate |    21046 / 29366 vs 14546 / 22445 ns |      33431 / 49500 vs 30303 / 46712 ns |
+| ML-DSA-65 sign/verify               | 272550 / 64372 vs 763411 / 128226 ns | 551524 / 166706 vs 1243590 / 208327 ns |
+
+The aarch64 AEAD paths are at parity. The x86_64 AEAD paths use the SSE 6x
+kernels and are about 2x behind OpenSSL on the CI runner (#21). P-256,
+SHA-384, X25519, and ML-KEM-1024 are still behind (#20, #22, #19, #23).
+
 ## Running the evidence
 
 `just ci` runs the native suite, both OpenSSL lines, AWS-LC, BoringSSL, and the
@@ -47,4 +72,4 @@ builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 
 ## Open gaps
 
-No feature gaps. The independent security review remains.
+No feature gaps. Performance parity gaps are #19-#23. The independent security review remains.
