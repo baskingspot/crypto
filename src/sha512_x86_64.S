@@ -3,11 +3,12 @@
 //
 // Written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
-// sha512_block_data_order_avx2 was generated from sha512-x86_64.pl with
-// $avx=2. Only that kernel and its round constants are retained, symbols and
-// local labels are namespaced, and dispatch/CET/CFI annotations are removed.
-// The SHA-512 AVX2/BMI compression arithmetic is otherwise unchanged.
+// Changed for Zig from OpenSSL 3.5.9:
+// sha512_block_data_order_avx2 was generated from crypto/sha/asm/sha512-x86_64.pl
+// with $avx=2 for GNU as. Only that kernel and its round constants are retained.
+// Symbols and local labels are namespaced and dispatch/CET wrappers are removed.
+// All CFI annotations and frame-pointer copies are retained. The SHA-512 AVX2/BMI
+// compression arithmetic is otherwise unchanged.
 
 .section	.rodata
 .align	64
@@ -104,14 +105,22 @@
 .type	baskingspot_sha512_block_data_order_avx2,@function
 .align	64
 baskingspot_sha512_block_data_order_avx2:
+.cfi_startproc
 .Lbaskingspot_Lavx2_shortcut:
 	movq	%rsp,%rax
+.cfi_def_cfa_register	%rax
 	pushq	%rbx
+.cfi_offset	%rbx,-16
 	pushq	%rbp
+.cfi_offset	%rbp,-24
 	pushq	%r12
+.cfi_offset	%r12,-32
 	pushq	%r13
+.cfi_offset	%r13,-40
 	pushq	%r14
+.cfi_offset	%r14,-48
 	pushq	%r15
+.cfi_offset	%r15,-56
 	subq	$1312,%rsp
 	shlq	$4,%rdx
 	andq	$-2048,%rsp
@@ -121,6 +130,7 @@ baskingspot_sha512_block_data_order_avx2:
 	movq	%rsi,128+8(%rsp)
 	movq	%rdx,128+16(%rsp)
 	movq	%rax,152(%rsp)
+.cfi_escape	0x0f,0x06,0x77,0x98,0x01,0x06,0x23,0x08
 .Lbaskingspot_Lprologue_avx2:
 
 	vzeroupper
@@ -178,7 +188,15 @@ baskingspot_sha512_block_data_order_avx2:
 	vmovdqa	%ymm10,64(%rsp)
 	vpaddq	64(%rbp),%ymm6,%ymm10
 	vmovdqa	%ymm11,96(%rsp)
+
+	movq	152(%rsp),%rdi
+.cfi_def_cfa	%rdi,8
 	leaq	-128(%rsp),%rsp
+
+
+
+	movq	%rdi,-8(%rsp)
+.cfi_escape	0x0f,0x05,0x77,0x78,0x06,0x23,0x08
 	vpaddq	96(%rbp),%ymm7,%ymm11
 	vmovdqa	%ymm8,0(%rsp)
 	xorq	%r14,%r14
@@ -194,6 +212,12 @@ baskingspot_sha512_block_data_order_avx2:
 .align	16
 .Lbaskingspot_Lavx2_00_47:
 	leaq	-128(%rsp),%rsp
+.cfi_escape	0x0f,0x06,0x77,0xf8,0x00,0x06,0x23,0x08
+
+	pushq	128-8(%rsp)
+.cfi_escape	0x0f,0x05,0x77,0x00,0x06,0x23,0x08
+	leaq	8(%rsp),%rsp
+.cfi_escape	0x0f,0x05,0x77,0x78,0x06,0x23,0x08
 	vpalignr	$8,%ymm0,%ymm1,%ymm8
 	addq	0+256(%rsp),%r11
 	andq	%r8,%r12
@@ -487,6 +511,12 @@ baskingspot_sha512_block_data_order_avx2:
 	movq	%r9,%r12
 	vmovdqa	%ymm10,96(%rsp)
 	leaq	-128(%rsp),%rsp
+.cfi_escape	0x0f,0x06,0x77,0xf8,0x00,0x06,0x23,0x08
+
+	pushq	128-8(%rsp)
+.cfi_escape	0x0f,0x05,0x77,0x00,0x06,0x23,0x08
+	leaq	8(%rsp),%rsp
+.cfi_escape	0x0f,0x05,0x77,0x78,0x06,0x23,0x08
 	vpalignr	$8,%ymm4,%ymm5,%ymm8
 	addq	0+256(%rsp),%r11
 	andq	%r8,%r12
@@ -1400,6 +1430,8 @@ baskingspot_sha512_block_data_order_avx2:
 
 	leaq	1152(%rsp),%rsp
 
+.cfi_escape	0x0f,0x06,0x77,0x98,0x01,0x06,0x23,0x08
+
 	addq	0(%rdi),%rax
 	addq	8(%rdi),%rbx
 	addq	16(%rdi),%rcx
@@ -1425,18 +1457,29 @@ baskingspot_sha512_block_data_order_avx2:
 	jbe	.Lbaskingspot_Loop_avx2
 	leaq	(%rsp),%rbp
 
+
+.cfi_escape	0x0f,0x06,0x76,0x98,0x01,0x06,0x23,0x08
+
 .Lbaskingspot_Ldone_avx2:
-	leaq	(%rbp),%rsp
-	movq	152(%rsp),%rsi
+	movq	152(%rbp),%rsi
+.cfi_def_cfa	%rsi,8
 	vzeroupper
 	movq	-48(%rsi),%r15
+.cfi_restore	%r15
 	movq	-40(%rsi),%r14
+.cfi_restore	%r14
 	movq	-32(%rsi),%r13
+.cfi_restore	%r13
 	movq	-24(%rsi),%r12
+.cfi_restore	%r12
 	movq	-16(%rsi),%rbp
+.cfi_restore	%rbp
 	movq	-8(%rsi),%rbx
+.cfi_restore	%rbx
 	leaq	(%rsi),%rsp
+.cfi_def_cfa_register	%rsp
 .Lbaskingspot_Lepilogue_avx2:
 	.byte	0xf3,0xc3
+.cfi_endproc
 .size	baskingspot_sha512_block_data_order_avx2,.-baskingspot_sha512_block_data_order_avx2
 .section .note.GNU-stack,"",%progbits
