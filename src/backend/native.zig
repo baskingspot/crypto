@@ -23,8 +23,7 @@ const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
 const p256_nistz = @import("../p256_nistz.zig");
 const rsa = @import("../rsa.zig");
-const sha256_x86_64 = @import("../sha256_x86_64.zig");
-const sha512_armv8 = @import("../sha512_armv8.zig");
+const sha2_native = @import("../sha2_native.zig");
 const x25519_s2n = @import("../x25519_s2n_bignum.zig");
 const mlkem_keccak = @import("../mlkem_keccak.zig");
 const mlkem_native = @import("../mlkem_native.zig");
@@ -69,9 +68,9 @@ pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
 
 pub const sha2 = struct {
     pub const Sha224 = crypto.hash.sha2.Sha224;
-    pub const Sha256 = sha256_x86_64.Sha256;
-    pub const Sha384 = sha512_armv8.Sha384;
-    pub const Sha512 = sha512_armv8.Sha512;
+    pub const Sha256 = sha2_native.Sha256;
+    pub const Sha384 = sha2_native.Sha384;
+    pub const Sha512 = sha2_native.Sha512;
     pub const Sha256T192 = crypto.hash.sha2.Sha256T192;
     pub const Sha512T224 = crypto.hash.sha2.Sha512T224;
     pub const Sha512T256 = crypto.hash.sha2.Sha512T256;
@@ -824,7 +823,7 @@ const PrivateKeyAlgorithm = union(enum) {
 };
 
 fn parsePrivateKeyAlgorithm(contents: []const u8) KeyLoadError!PrivateKeyAlgorithm {
-    var reader = try DerReader.init(contents);
+    var reader: DerReader = try .init(contents);
     const algorithm_element = try reader.read(.object_identifier);
     const algorithm = reader.content(algorithm_element);
     if (mem.eql(u8, algorithm, &oid_rsa_encryption)) {
@@ -853,7 +852,7 @@ fn parsePrivateKeyAlgorithm(contents: []const u8) KeyLoadError!PrivateKeyAlgorit
 fn ed25519KeyFromPkcs8(private_key: []const u8) KeyLoadError!pkey {
     // RFC 8410 §7 — the outer OCTET STRING contains a second OCTET STRING,
     // whose 32 bytes are the seed rather than an expanded secret scalar.
-    var reader = try DerReader.init(private_key);
+    var reader: DerReader = try .init(private_key);
     const seed_element = try reader.read(.octetstring);
     const seed = reader.content(seed_element);
     if (!reader.done() or seed.len != ed25519.seed_length) return error.InvalidDer;

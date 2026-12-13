@@ -5,7 +5,7 @@
 //! blinding protect the private operation. No operation allocates.
 const std = @import("std");
 const crypto = std.crypto;
-const sha512 = @import("sha512_armv8.zig");
+const sha2_native = @import("sha2_native.zig");
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
@@ -333,17 +333,17 @@ fn applyPrivate(
 }
 
 fn digestInfoPrefix(comptime Hash: type) []const u8 {
-    if (Hash == crypto.hash.sha2.Sha256) return &[_]u8{
+    if (Hash == crypto.hash.sha2.Sha256 or Hash == sha2_native.Sha256) return &[_]u8{
         0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86,
         0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05,
         0x00, 0x04, 0x20,
     };
-    if (Hash == crypto.hash.sha2.Sha384 or Hash == sha512.Sha384) return &[_]u8{
+    if (Hash == crypto.hash.sha2.Sha384 or Hash == sha2_native.Sha384) return &[_]u8{
         0x30, 0x41, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86,
         0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05,
         0x00, 0x04, 0x30,
     };
-    if (Hash == crypto.hash.sha2.Sha512 or Hash == sha512.Sha512) return &[_]u8{
+    if (Hash == crypto.hash.sha2.Sha512 or Hash == sha2_native.Sha512) return &[_]u8{
         0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86,
         0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03, 0x05,
         0x00, 0x04, 0x40,
@@ -527,4 +527,22 @@ test "RSA-PSS rejects every non-zero padding-string octet" {
         );
         em[i] ^= 0xff;
     }
+}
+
+test "RSA PKCS#1 DigestInfo accepts both std and native SHA-2 types" {
+    try testing.expectEqualSlices(
+        u8,
+        digestInfoPrefix(crypto.hash.sha2.Sha256),
+        digestInfoPrefix(sha2_native.Sha256),
+    );
+    try testing.expectEqualSlices(
+        u8,
+        digestInfoPrefix(crypto.hash.sha2.Sha384),
+        digestInfoPrefix(sha2_native.Sha384),
+    );
+    try testing.expectEqualSlices(
+        u8,
+        digestInfoPrefix(crypto.hash.sha2.Sha512),
+        digestInfoPrefix(sha2_native.Sha512),
+    );
 }

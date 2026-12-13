@@ -99,7 +99,7 @@ Apache License 2.0 is reproduced below.
 
 ## AWS-LC SHA-512 aarch64 kernel
 
-`src/sha512_armv8.S` and `src/sha512_armv8.zig` are derived from AWS-LC
+`src/sha512_armv8.S` and the aarch64 SHA-512 path in `src/sha2_native.zig` are derived from AWS-LC
 **v5.14.0**, commit **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
 - `crypto/fipsmodule/sha/asm/sha512-armv8.pl` (OpenSSL Apache-2.0)
@@ -164,7 +164,7 @@ SOFTWARE.
 
 ## OpenSSL SHA-256 x86_64 kernel
 
-`src/sha256_x86_64.S` and `src/sha256_x86_64.zig` are derived from
+`src/sha256_x86_64.S` and the x86_64 SHA-256 path in `src/sha2_native.zig` are derived from
 **OpenSSL 3.5.9**:
 
 - `crypto/sha/asm/sha512-x86_64.pl` (Apache-2.0), which generates both the
