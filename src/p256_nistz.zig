@@ -375,6 +375,9 @@ fn affineX(result: *const Point, out: *[32]u8) error{IdentityElement}!void {
 /// Multiply a validated, non-identity affine point by a scalar already checked
 /// to be in [1, n - 1], returning the affine x coordinate in big-endian form.
 pub fn sharedSecret(point: P256, scalar: *const [32]u8, out: *[32]u8) error{IdentityElement}!void {
+    // windowedMul reads the point as Jacobian with Z = 1; std's affine
+    // coordinates only ever carry Fe.one here.
+    assert(std.meta.eql(point.z, P256.Fe.one));
     const result = windowedMul(point, scalar);
     return affineX(&result, out);
 }

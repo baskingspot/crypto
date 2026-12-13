@@ -953,6 +953,7 @@ baskingspot_p256_nistz256_point_add:
 .Ladd_double:
 	mov	x1,x22
 	mov	x0,x21
+.cfi_remember_state
 	ldp	x23,x24,[x29,#48]
 .cfi_restore x23
 .cfi_restore x24
@@ -967,6 +968,7 @@ baskingspot_p256_nistz256_point_add:
 
 .align	4
 .Ladd_proceed:
+.cfi_restore_state
 	add	x0,sp,#192
 	bl	__baskingspot_p256_nistz256_sqr_mont	// p256_sqr_mont(Rsqr, R);
 
