@@ -7,3 +7,11 @@ jobs:
     runners: [ubuntu-26.04-arm]
   - recipe: test
     runners: [macos-26]
+  # Benchmarks are evidence, not a gate. They run on x86_64 so the SSE/AVX
+  # kernels and the libcrypto comparison happen on real hardware.
+  - recipe: bench-smoke
+    runners: [ubuntu-26.04]
+    blocking: false
+  - recipe: bench-openssl
+    runners: [ubuntu-26.04]
+    blocking: false
