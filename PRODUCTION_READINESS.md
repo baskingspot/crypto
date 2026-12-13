@@ -36,38 +36,42 @@ all randomness run outside the linked module.
 | Entropy                                     | Partial                         | The OS CSPRNG through `arc4random_buf` or `getrandom`, with a panic on failure. No statistical test. `src/entropy.zig`                                                                                                                                                                                                                                                                                                                        |
 | RSA                                         | Proven for the seam             | Native RSA-PSS signing and verification plus PKCS#1 v1.5 verification with SHA-256/384/512; 2048/3072-bit sign/verify and 2048-4096-bit verification. Twenty-four representative Wycheproof cases, wrong-key/message/tag controls, and native/libcrypto PSS cross-verification. The private operation is fixed-width and blinded; no independent timing review exists. `src/rsa.zig`, `src/rsa_wycheproof.zig`, `src/backend/native.zig`. #10 |
 | Encrypted PEM                               | Proven                          | PBES2/PBKDF2 encrypted PKCS#8 PEM decrypts on native and the libcrypto backends; the native parser supports HMAC-SHA1/224/256/384/512 and AES-128/256-CBC, and the fixture signs after loading. `src/backend/primitive_tests.zig`                                                                                                                                                                                                             |
-| Native AEAD performance                     | Partial                         | AES-128 and AES-256 on aarch64 with AES and PMULL use the stitched 4x kernel; AES-256 reads 884/847 ns at 4 KiB from 3430/3494, and 3140/2983 at 16 KiB from 12888/13100. ChaCha20-Poly1305 reads 2609/2687 ns at 4 KiB from 5543/5326, and 9982/10135 at 16 KiB from 21485/20798. On x86_64 with AES-NI, PCLMULQDQ, MOVBE, SSSE3, and AVX, all three use the stitched kernels; no x86_64 benchmark is committed. #12, #17                    |
-| Native SHA-384 performance                  | Partial                         | At parity on aarch64 with SHA-512 support: 16 KiB reads 12824 ns against OpenSSL 12812. On x86_64 the AVX2 path is at parity on the same Zen 3 host: 21346 against 21810 ns, and 21823 against 21815 ns in the earlier run. No CI machine exposes SHA512-NI, so that path is not shipped and the gap on SHA512-NI hardware is unmeasured. #22                                                                                                 |
-| Native PQC performance                      | Partial                         | ML-KEM-768 keygen/encapsulate/decapsulate: 23/14/20 us native against 145/14/18 OpenSSL; ML-KEM-1024: 37/21/29 against 34/15/23. ML-DSA-65 sign/verify: 276/66 us against 580/128. `just bench`, 8 iterations. No optimization applied. #18                                                                                                                                                                                                   |
+| Native AEAD performance                     | Partial                         | AES-128 and AES-256 on aarch64 with AES and PMULL use the stitched 4x kernel; AES-256 reads 884/847 ns at 4 KiB from 3430/3494, and 3140/2983 at 16 KiB from 12888/13100. ChaCha20-Poly1305 reads 2609/2687 ns at 4 KiB from 5543/5326, and 9982/10135 at 16 KiB from 21485/20798. On x86_64 with AES-NI, PCLMULQDQ, MOVBE, SSSE3, and AVX, all three use the stitched kernels. The same-host Zen 3 CI job reads 1258/1150 ns seal and 1245/1138 ns open at 4 KiB (9% behind), and 4154/4056 and 4117/4016 ns at 16 KiB (parity). The AVX-512 kernel passes every native vector on an AVX-512 CI host; no AVX-512 host has run the benchmark. #12, #17, #21                    |
+| Native SHA-384 performance                  | Partial                         | At parity on aarch64 with SHA-512 support: 16 KiB reads 12824 ns against OpenSSL 12812. On x86_64 the AVX2 path is at parity on the same Zen 3 host: 21326 against 21787 ns. No CI machine exposes SHA512-NI, so that path is not shipped and the gap on SHA512-NI hardware is unmeasured. #22                                                                                                 |
+| Native PQC performance                      | Partial                         | Same-host Zen 3 medians: ML-KEM-768 keygen/encapsulate/decapsulate 37.8/25.7/35.7 us native against 38.2/23.1/34.3; ML-KEM-1024 59.7/35.2/62.4 against 57.3/29.7/44.5; ML-DSA-65 sign/verify 465/111 us against 1286/210. `just bench` and `just bench-openssl` in one CI job. #18, #23                                                                                                                                                                                                   |
+| Native SHA-256 performance                  | Partial                         | At parity on aarch64: 4 KiB 2004/1977 ns. On the same-host Zen 3 CI job, 4 KiB reads 2995/2648 ns and 16 KiB 11966/10355 ns, 13-16% behind OpenSSL, which uses SHA-NI. #24 |
 | Native AES key schedule                     | Proven                          | The aarch64 and x86_64 paths use the AWS-LC hardware schedules without secret-indexed table lookups. FIPS 197 Appendix A.1 and A.3 round keys and block vectors pass. `src/aes_gcm_armv8.S`, `src/aes_gcm_armv8.zig`, `src/aes_gcm_x86_64.S`, `src/aes_gcm_x86_64.zig`. #15                                                                                                                                                                   |
 | Security audit                              | Partial                         | A Cloudflare-method run found one confirmed native DER reader bounds finding and two validation leads (AEAD output length, PEM length narrowing). All three are fixed; the run was budget-limited and did not complete the final critic. The hardening notes remain reviewable in the runner output.                                                                                                                                          |
 
 ## Measured parity
 
 Medians from `just bench` and `just bench-openssl`. The aarch64 column is
-three 250 ms runs on the development host; the x86_64 column is the CI runner.
+three 250 ms runs on the development host; the x86_64 column is one CI job on
+one host (Zen 3), so the native and OpenSSL numbers are directly comparable.
 
 | Row                                 |             aarch64 native / OpenSSL |                x86_64 native / OpenSSL |
 | ----------------------------------- | -----------------------------------: | -------------------------------------: |
-| AES-128-GCM seal, 4 KiB             |                         773 / 746 ns |                           956 / 492 ns |
-| AES-128-GCM open, 4 KiB             |                         735 / 716 ns |                           916 / 493 ns |
-| AES-128-GCM seal, 16 KiB            |                       2733 / 2689 ns |                         3118 / 1369 ns |
-| AES-256-GCM seal, 4 KiB             |                         883 / 849 ns |                          1118 / 534 ns |
-| ChaCha20-Poly1305 seal, 4 KiB       |                       2609 / 2395 ns |                         2343 / 1399 ns |
-| SHA-256, 4 KiB                      |                       2004 / 1977 ns |                         3238 / 3154 ns |
-| SHA-384, 16 KiB                     |                     12824 / 12812 ns |               21346 / 21810 ns (Zen 3) |
-| X25519                              |                     37947 / 31712 ns |                       48400 / 35229 ns |
-| P-256 ECDH                          |                    106238 / 41434 ns |                      147381 / 58312 ns |
-| ECDSA P-256 sign                    |                   111788 / 112559 ns |                     160309 / 170604 ns |
-| ML-KEM-768 encapsulate/decapsulate  |    14187 / 19976 vs 11159 / 17223 ns |      23979 / 36187 vs 22963 / 35793 ns |
-| ML-KEM-1024 encapsulate/decapsulate |    21046 / 29366 vs 14546 / 22445 ns |      33431 / 49500 vs 30303 / 46712 ns |
-| ML-DSA-65 sign/verify               | 272550 / 64372 vs 763411 / 128226 ns | 551524 / 166706 vs 1243590 / 208327 ns |
+| AES-128-GCM seal, 4 KiB             |                         773 / 746 ns |                       1258 / 1150 ns |
+| AES-128-GCM open, 4 KiB             |                         735 / 716 ns |                       1245 / 1138 ns |
+| AES-128-GCM seal, 16 KiB            |                       2733 / 2689 ns |                       4154 / 4056 ns |
+| AES-256-GCM seal, 4 KiB             |                         883 / 849 ns |                       1376 / 1242 ns |
+| ChaCha20-Poly1305 seal, 4 KiB       |                       2609 / 2395 ns |                       1894 / 2208 ns |
+| SHA-256, 4 KiB                      |                       2004 / 1977 ns |                       2995 / 2648 ns |
+| SHA-384, 16 KiB                     |                     12824 / 12812 ns |                     21326 / 21787 ns |
+| X25519                              |                     37947 / 31712 ns |                     51691 / 36537 ns |
+| P-256 ECDH                          |                    106238 / 41434 ns |                    164509 / 59311 ns |
+| ECDSA P-256 sign                    |                   111788 / 112559 ns |                    180657 / 181932 ns |
+| ML-KEM-768 encapsulate/decapsulate  |    14187 / 19976 vs 11159 / 17223 ns |    25687 / 35740 vs 23074 / 34333 ns |
+| ML-KEM-1024 encapsulate/decapsulate |    21046 / 29366 vs 14546 / 22445 ns |    35150 / 62427 vs 29715 / 44497 ns |
+| ML-DSA-65 sign/verify               | 272550 / 64372 vs 763411 / 128226 ns | 465449 / 110553 vs 1286130 / 209675 ns |
 
 The aarch64 AEAD and SHA-384 paths are at parity. On x86_64 the SHA-384 AVX2
 path is at parity on the same Zen 3 host; no CI machine exposes SHA512-NI, so
 that path is not shipped (#22). The x86_64 AEAD paths use the SSE 6x kernels
-and are about 2x behind OpenSSL on the CI runner (#21). P-256, X25519, and
-ML-KEM-1024 are still behind (#20, #19, #23).
+and are 9-11% behind at 4 KiB, at parity at 16 KiB; the AVX-512 kernel is
+correct on the AVX-512 CI host but has no benchmark host (#21). SHA-256 is
+13-16% behind on x86_64 (#24). P-256, X25519, and ML-KEM-1024 are still behind
+(#20, #19, #23).
 
 ## Running the evidence
 
@@ -77,4 +81,4 @@ builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 
 ## Open gaps
 
-No feature gaps. Performance parity gaps are #19, #20, #21, #22, and #23. The independent security review remains.
+No feature gaps. Performance parity gaps are #19, #20, #21, #22, #23, and #24. The independent security review remains.
