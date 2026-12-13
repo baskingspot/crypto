@@ -192,7 +192,7 @@ pub fn kernelName() []const u8 {
     return switch (kernelPath()) {
         kernel_avx512 => "avx512",
         kernel_sse => "sse",
-        kernel_unavailable => "std",
+        else => "std",
     };
 }
 
