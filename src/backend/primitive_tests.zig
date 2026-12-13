@@ -560,6 +560,97 @@ test "backend.native differential: X25519 shared secret matches libcrypto" {
     try testing.expectEqualSlices(u8, &linked_secret, &native_secret);
 }
 
+// Wycheproof v1 (google-wycheproof 0.9rc5), ecdh_secp256r1_test.json.
+// Exercise the native nistz path directly, including shared secrets with
+// leading zero words and the field-special values in tcId 3-6.
+test "backend.native: P-256 Wycheproof ECDH vectors" {
+    const Vector = struct {
+        private: [32]u8,
+        public: [65]u8,
+        shared: [32]u8,
+    };
+    const vectors = [_]Vector{
+        .{ // tcId 1, normal case.
+            .private = hex("0612465c89a023ab17855b0a6bcebfd3febb53aef84138647b5352e02c10c346"),
+            .public = hex(
+                "0462d5bd3372af75fe85a040715d0f502428e07046868b0bfdfa61d731afe44f26" ++
+                    "ac333a93a9e70a81cd5a95b5bf8d13990eb741c8c38872b4a07d275a014e30cf",
+            ),
+            .shared = hex("53020d908b0219328b658b525f26780e3ae12bcd952bb25a93bc0895e1714285"),
+        },
+        .{ // tcId 3, all-zero shared secret.
+            .private = hex("0a0d622a47e48f6bc1038ace438c6f528aa00ad2bd1da5f13ee46bf5f633d71a"),
+            .public = hex(
+                "0458fd4168a87795603e2b04390285bdca6e57de6027fe211dd9d25e2212d29e62" ++
+                    "080d36bd224d7405509295eed02a17150e03b314f96da37445b0d1d29377d12c",
+            ),
+            .shared = @splat(0),
+        },
+        .{ // tcId 4, low half is all ones.
+            .private = hex("0a0d622a47e48f6bc1038ace438c6f528aa00ad2bd1da5f13ee46bf5f633d71a"),
+            .public = hex(
+                "040f6d20c04261ecc3e92846acad48dc8ec5ee35ae0883f0d2ea71216906ee1c47" ++
+                    "c042689a996dd12830ae459382e94aac56b717af2e2080215f9e41949b1f52be",
+            ),
+            .shared = hex("00000000000000000000000000000000ffffffffffffffffffffffffffffffff"),
+        },
+        .{ // tcId 5, field-special shared secret.
+            .private = hex("0a0d622a47e48f6bc1038ace438c6f528aa00ad2bd1da5f13ee46bf5f633d71a"),
+            .public = hex(
+                "0400c7defeb1a16236738e9a1123ba621bc8e9a3f2485b3f8ffde7f9ce98f5a8a1" ++
+                    "cb338c3912b1792f60c2b06ec5231e2d84b0e596e9b76d419ce105ece3791dbc",
+            ),
+            .shared = hex("0000000000000000ffffffffffffffff00000000000000010000000000000001"),
+        },
+        .{ // tcId 6, alternating field words.
+            .private = hex("0a0d622a47e48f6bc1038ace438c6f528aa00ad2bd1da5f13ee46bf5f633d71a"),
+            .public = hex(
+                "04e9b98fb2c0ac045f8c76125ffd99eb8a5157be1d7db3e85d655ec1d8210288cf" ++
+                    "218df24fd2c2746be59df41262ef3a97d986744b2836748a7486230a319ffec0",
+            ),
+            .shared = hex("00000000ffffffff00000000ffffffff00000000ffffffff0000000100000000"),
+        },
+    };
+
+    for (&vectors) |*vector| {
+        var ours = try backend_native.p256EcdhKeyFromSecret(&vector.private);
+        defer backend_native.freeEcKey(&ours);
+        var peer = try backend_native.p256PublicKeyFromRaw(&vector.public);
+        defer backend_native.freeEcKey(&peer);
+        var shared: [32]u8 = undefined;
+        try backend_native.p256SharedSecretDerive(ours, peer, &shared);
+        try testing.expectEqualSlices(u8, &vector.shared, &shared);
+    }
+}
+
+// SEC 1 §2.3.3 and §2.3.4 — std retains parsing and validation in front of
+// nistz. Neither an off-curve point nor the SEC1 identity encoding reaches the
+// multiplication driver.
+test "backend.native: P-256 ECDH rejects off-curve and identity points" {
+    const scalar: [32]u8 = hex(
+        "0612465c89a023ab17855b0a6bcebfd3febb53aef84138647b5352e02c10c346",
+    );
+    var ours = try backend_native.p256EcdhKeyFromSecret(&scalar);
+    defer backend_native.freeEcKey(&ours);
+
+    var off_curve: [65]u8 = @splat(0);
+    off_curve[0] = 0x04;
+    off_curve[32] = 1;
+    const identity: [65]u8 = @splat(0);
+    for ([_]*const [65]u8{ &off_curve, &identity }) |invalid| {
+        try testing.expectError(
+            error.IdentityElement,
+            backend_native.p256PublicKeyFromRaw(invalid),
+        );
+        const peer: backend_native.pkey = .{ .p256_public = invalid.* };
+        var shared: [32]u8 = undefined;
+        try testing.expectError(
+            error.IdentityElement,
+            backend_native.p256SharedSecretDerive(ours, peer, &shared),
+        );
+    }
+}
+
 fn nativeEcPrivate(
     comptime Curve: type,
     secret: *const [Curve.scalar.encoded_length]u8,

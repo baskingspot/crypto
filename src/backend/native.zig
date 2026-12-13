@@ -20,6 +20,7 @@ const chacha20_poly1305_armv8 = @import("../chacha20_poly1305_armv8.zig");
 const chacha20_poly1305_x86_64 = @import("../chacha20_poly1305_x86_64.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
+const p256_nistz = @import("../p256_nistz.zig");
 const rsa = @import("../rsa.zig");
 const sha256_x86_64 = @import("../sha256_x86_64.zig");
 const sha512_armv8 = @import("../sha512_armv8.zig");
@@ -476,6 +477,11 @@ fn deriveShared(
 ) Error!void {
     try validateSecret(Curve, secret);
     const point = try decodePublic(Curve, public_key);
+    if (comptime Curve == P256 and p256_nistz.compiled) {
+        if (!@inComptime() and p256_nistz.available()) {
+            return p256_nistz.sharedSecret(point, secret, out);
+        }
+    }
     const shared = point.mul(secret.*, .big) catch return error.IdentityElement;
     out.* = shared.affineCoordinates().x.toBytes(.big);
 }
