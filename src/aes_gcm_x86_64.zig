@@ -242,6 +242,7 @@ pub const CachedKey = struct {
         result.avx512 = kernelPath() == kernel_avx512;
         if (result.avx512) {
             var context: GcmContext = undefined;
+            defer crypto.secureZero(u8, mem.asBytes(&context));
             baskingspot_aes_gcm_init_avx512(&result.key, &context);
             result.table = context.table;
             return result;
