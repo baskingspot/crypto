@@ -1,4 +1,4 @@
-//! SHA-256 and SHA-384 over the linked libcrypto (#138).
+//! SHA-256 and SHA-384 over the linked libcrypto.
 //!
 //! `std.crypto.hash.sha2` picks its compression code at compile time from the
 //! target CPU features, so a `-Dcpu=baseline` build runs the software path on
@@ -29,8 +29,7 @@
 //! nothing else writes the context, so neither failure can occur. The std
 //! interface has no error channel, so a 0 panics: a silent wrong digest would
 //! corrupt the key schedule. None of these functions pushes onto the
-//! libcrypto error queue, so they take no `errqEnter` / `errqExit` guard
-//! (#88).
+//! libcrypto error queue, so they take no `errqEnter` / `errqExit` guard.
 //!
 //! These types do not run at comptime. Comptime-constant digests (for
 //! example `Hash("")` in hkdf.zig) stay on std.

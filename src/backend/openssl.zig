@@ -44,28 +44,27 @@ pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
 pub const Error = error{ LibcryptoFailed, IdentityElement };
 
 // ---------------------------------------------------------------------------
-// Error-queue hygiene (#88 finding 2)
+// Error-queue hygiene
 // ---------------------------------------------------------------------------
 //
-// Failed libcrypto calls may push per-thread error-queue entries, and
-// nothing in tls ever reads the queue: without a guard, every
-// attacker-reachable failure (malformed key_share, bad CertificateVerify,
-// failed record decrypt) leaves residue for the life of the thread. Every
-// outermost public fallible wrapper — AEAD seal/open included — brackets
-// its libcrypto calls with ERR_set_mark / ERR_pop_to_mark so it removes
-// exactly the entries it pushed and preserves the caller's.
+// Failed libcrypto calls may push per-thread error-queue entries, and callers
+// do not drain the queue after a handled failure: without a guard, every
+// attacker-reachable failure (malformed key share, bad signature, failed
+// record decrypt) leaves residue for the life of the thread. Every outermost
+// public fallible wrapper — AEAD seal/open included — brackets its libcrypto
+// calls with ERR_set_mark / ERR_pop_to_mark so it removes exactly the entries
+// it pushed and preserves the caller's.
 //
 // Bounds, verified against the pinned err sources (OpenSSL err_mark.c:
-// counted marks; aws-lc 5.5.0 / boringssl 0.20260803.0 err.c: per-entry
-// boolean mark flag):
+// counted marks; aws-lc / boringssl err.c: per-entry boolean mark flag):
 // - Caller entries survive only within the per-thread ring (16 slots, 15
 //   usable); a queue the caller has already filled is evicted by libcrypto
 //   itself, taking the caller's oldest entries.
 // - DER/PEM key loads (privateKeyFromDer/Pem) cannot preserve pre-existing
 //   caller entries on the BoringSSL-family backends: their d2i key parsers
 //   call ERR_clear_error between parse fallbacks, destroying the caller's
-//   entries and tls's mark before errqExit runs. The wrapper still leaves
-//   no residue of its own there; pinned by a lane-dependent test.
+//   entries and our mark before errqExit runs. The wrapper still leaves no
+//   residue of its own there; pinned by a lane-dependent test.
 // - A caller's pending ERR_set_mark is consumed on the BoringSSL-family
 //   backends even when the wrapper pushes nothing: errqEnter re-marks the
 //   caller's top entry (idempotent flag) and errqExit clears it, so the
@@ -76,7 +75,7 @@ pub const Error = error{ LibcryptoFailed, IdentityElement };
 //   pop drain the caller's entries on the flag-marking forks. Internal
 //   helpers stay unguarded, and any future public front that calls another
 //   fallible wrapper must call the unguarded impl instead (the
-//   privateKeyFromP256Scalar → p256PrivateKeyFromSecretImpl split is the
+//   privateKeyFromP256Scalar -> ecPrivateKeyFromSecretImpl split is the
 //   pattern) and add the same nesting pin.
 // - The guard is defer, not errdefer, as a forward-looking contract: no
 //   current wrapper pushes on success, but a future one that
@@ -96,8 +95,8 @@ pub inline fn errqExit() void {
     _ = c.ERR_pop_to_mark();
 }
 
-/// Provider-backed pure ML-KEM types. TLS hybrid composition remains in tls
-/// so the three RFC 10024 groups have identical wire behavior across backends.
+/// Provider-backed pure ML-KEM types. Hybrid key-exchange composition belongs
+/// above this primitive layer so wire construction stays backend-neutral.
 pub const KemKey = *pkey;
 pub const KemPeerKey = *pkey;
 
@@ -126,7 +125,7 @@ pub fn kemPublic(key: *const KemKey, out: []u8) Error![]u8 {
     return out[0..len];
 }
 
-/// Load a peer's raw ML-KEM encapsulation key after tls validation.
+/// Load a peer's raw ML-KEM encapsulation key.
 pub fn kemLoadPublic(
     parameter_set: ParameterSet,
     public_key: []const u8,
@@ -904,11 +903,11 @@ pub fn privateKeyFromDer(der: []const u8) SignatureError!*pkey {
     return c.d2i_AutoPrivateKey(null, &ptr, der_len) orelse error.LibcryptoFailed;
 }
 
-/// #114 — declining `pem_password_cb` for every PEM private-key load. A NULL
-/// callback makes libcrypto fall back to `PEM_def_callback`, which prompts on
-/// the controlling terminal (OpenSSL, AWS-LC) or consumes process stdin
-/// instead of failing — unacceptable for unattended startup. Encrypted keys
-/// are not part of this loader's contract, so the callback always declines:
+/// Declining `pem_password_cb` for every unencrypted PEM private-key load. A
+/// NULL callback makes libcrypto fall back to `PEM_def_callback`, which
+/// prompts on the controlling terminal (OpenSSL, AWS-LC) or consumes process
+/// stdin instead of failing — unacceptable for unattended startup. Encrypted
+/// keys use `privateKeyFromPemWithPassword`, so this callback always declines:
 /// -1 is the provider-family convention for "no password available"
 /// (BoringSSL's `openssl/pem.h`: "on error ... it should return -1"), and
 /// all three lanes abort the decrypt without reading input on a non-positive
@@ -978,16 +977,16 @@ pub fn privateKeyFromPemWithPassword(
 
 pub const KeySchemeError = error{UnsupportedKeyScheme};
 
-/// Infer the CertificateVerify signature algorithm from a loaded private key
-/// (#112). Uses the exact key type (`EVP_PKEY_id`), not the base type. RFC
-/// 8446 §4.2.3 assigns rsassaPss-OID keys to rsa_pss_pss_*, which tls does
-/// not implement or advertise; preserving EVP_PKEY_RSA_PSS therefore rejects
-/// those keys instead of mislabeling them rsa_pss_rsae_*. Ed25519 and P-521
-/// map to their schemes here; whether the active backend can sign them is a
-/// separate capability question (`fromPemAuto` gates on it).
-/// Outermost guarded wrapper (#88 finding 2): EVP_PKEY_get0_EC_KEY can push
-/// error-queue entries on OpenSSL when a provider-held EC key has no legacy
-/// export, and every mapping failure must leave no residue.
+/// Infer the signature algorithm from a loaded private key. Uses the exact
+/// key type (`EVP_PKEY_id`), not the base type. RFC 8446 §4.2.3 assigns
+/// rsassaPss-OID keys to `rsa_pss_pss_*`, which this package does not
+/// advertise; preserving `EVP_PKEY_RSA_PSS` therefore rejects those keys
+/// instead of mislabeling them `rsa_pss_rsae_*`. Ed25519 and P-521 map to
+/// their schemes here; whether the active backend can sign them is a separate
+/// capability question (`supportsScheme`).
+/// Outermost guarded wrapper: `EVP_PKEY_get0_EC_KEY` can push error-queue
+/// entries on OpenSSL when a provider-held EC key has no legacy export, and
+/// every mapping failure must leave no residue.
 pub fn keyScheme(key: *const pkey) KeySchemeError!SignatureAlgorithm {
     errqEnter();
     defer errqExit();
@@ -1036,7 +1035,7 @@ pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) SignatureError!*pkey {
     };
 }
 
-/// ECDSA uses the in-tree signer on every backend (#183). Libcrypto still
+/// ECDSA uses the in-tree signer on every backend. Libcrypto still owns key
 /// owns key parsing and storage; this call borrows its scalar and checks the
 /// curve before handing fixed-width bytes to the signer. The Zig copy is
 /// wiped when signing returns, while the loaded EVP_PKEY retains its existing

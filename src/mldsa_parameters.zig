@@ -10,7 +10,7 @@ pub const ParameterSet = enum {
     mldsa87,
 
     /// The largest encoded public key, for caller buffers that hold one set
-    /// at a time (tls's leaf-key buffer uses this value).
+    /// at a time.
     pub const max_public_key_len = 2592;
 
     /// The largest encoded signature, for caller buffers that hold one set at

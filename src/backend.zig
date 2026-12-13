@@ -26,7 +26,7 @@ const backend_boringssl = if (native_selected) struct {} else @import("backend/b
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
 const backend_openssl = if (native_selected) struct {} else @import("backend/openssl.zig");
 
-/// Libcrypto uses runtime dispatch (#138). The default native backend uses
+/// Libcrypto uses runtime dispatch. The default native backend uses
 /// runtime-dispatched SHA-256 and SHA-384/SHA-512 hardware compression.
 // ziglint-ignore: Z028 — the non-native arm owns the libcrypto SHA import.
 pub const sha2 = if (native_selected) backend_native.sha2 else @import("sha2.zig");
@@ -82,10 +82,11 @@ fn activeLibcrypto() Backend {
 
 /// True when the build restricts negotiation to approved algorithms.
 ///
-/// This is an algorithm-policy switch, not a validation claim. tls is not a
-/// FIPS 140-3 validated module: signature verification, the TLS key schedule,
-/// all randomness, and on OpenSSL the transcript hash and EC key construction
-/// run outside the linked module. `PRODUCTION_READINESS.md` lists the split.
+/// This is an algorithm-policy switch, not a validation claim. This package is
+/// not a FIPS 140-3 validated module: signature verification, key-path code
+/// above the primitive, all randomness, and on OpenSSL the transcript hash and
+/// EC key construction run outside the linked module. `PRODUCTION_READINESS.md`
+/// lists the split.
 pub const approved_only: bool = build_options.crypto_approved_only;
 
 /// The one module the facades below read through. Selection is a build-time
@@ -318,14 +319,13 @@ pub const sign = struct {
     pub const EcdsaP384SignatureBuffer = [max_ecdsa_p384_signature_len]u8;
     pub const SignatureBuffer = [max_signature_len]u8;
     /// A private key loaded from a file or from raw scalar bytes, minus what
-    /// only one backend can name (#218). `signature.PrivateKey.fromPemAuto`
-    /// adds its own `UnsupportedKeyScheme` on top.
+    /// only one backend can name.
     pub const LoadError = if (native_selected)
         backend_native.KeyLoadError
     else
         Impl.SignatureError;
     /// `privateKeyFromP256Scalar` only: native can name an out-of-range scalar,
-    /// and libcrypto reports the same input as a provider failure (#88).
+    /// and libcrypto reports the same input as a provider failure.
     pub const ScalarKeyError = if (native_selected)
         backend_native.ScalarKeyError
     else
@@ -485,9 +485,9 @@ pub const mldsa = struct {
     }
 };
 
-// docs/research/PROVIDER_INTERFACE.md §1 — the selected headers identify the
-// libcrypto family. The explicit FIPS option narrows OpenSSL or AWS-LC to its
-// FIPS capability identity without changing the linked library.
+// The selected headers identify the libcrypto family. The explicit
+// approved-only option narrows OpenSSL or AWS-LC to its approved capability
+// identity without changing the linked library.
 test "active backend matches the crypto option and selected libcrypto headers" {
     if (comptime native_selected) {
         try testing.expectEqual(Backend.native, active);

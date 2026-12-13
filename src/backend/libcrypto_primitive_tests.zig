@@ -1,8 +1,8 @@
-//! Libcrypto-only backend primitive tests (#199).
+//! Libcrypto-only backend primitive tests.
 //!
 //! The shared primitive vectors and native EC differential live in
-//! backend_primitive_tests.zig. This companion owns the libcrypto facade
-//! contracts, the independent ECDSA cross-check, and error-queue coverage.
+//! `primitive_tests.zig`. This companion owns the libcrypto facade contracts,
+//! the independent ECDSA cross-check, and error-queue coverage.
 const std = @import("std");
 const testing = std.testing;
 const assert = std.debug.assert;
@@ -799,15 +799,15 @@ test "backend.sign: key/scheme mismatch is a libcrypto failure" {
 // libcrypto error-queue entries it pushes and preserves the caller's
 // ---------------------------------------------------------------------------
 //
-// Failed libcrypto calls may push per-thread error-queue entries. Nothing in
-// tls reads the queue, so without a guard every attacker-reachable failure
-// (malformed key_share, bad CertificateVerify, failed record decrypt) leaves
-// residue that persists for the life of the thread. Every outermost public
-// fallible wrapper — AEAD seal/open included — brackets its libcrypto calls
-// with ERR_set_mark/ERR_pop_to_mark (see backend_openssl.zig for the bounds,
-// including the DER/PEM key-load caveat on BoringSSL-family lanes). These
-// tests pin the contract through the facade so they run under every backend
-// lane.
+// Failed libcrypto calls may push per-thread error-queue entries. Nothing
+// reads the queue after a handled failure, so without a guard every
+// attacker-reachable failure (malformed key share, bad signature, failed
+// record decrypt) leaves residue that persists for the life of the thread.
+// Every outermost public fallible wrapper — AEAD seal/open included — brackets
+// its libcrypto calls with ERR_set_mark/ERR_pop_to_mark (see `openssl.zig` for
+// the bounds, including the DER/PEM key-load caveat on BoringSSL-family
+// lanes). These tests pin the contract through the facade so they run under
+// every backend lane.
 
 const c = @import("../c_openssl.zig").openssl;
 const c_openssl = @import("../c_openssl.zig");
@@ -876,7 +876,7 @@ test "backend error-queue hygiene: malformed EC public key leaves no residue (#8
 }
 
 // #88 finding 2 — pre-existing caller entries (an embedder's own unread
-// errors) must survive a failing tls wrapper call, and the wrapper's own
+// errors) must survive a failing wrapper call, and the wrapper's own
 // entries must not linger above them.
 test "backend error-queue hygiene: caller queue entries survive a failing wrapper (#88)" {
     c.ERR_clear_error();
@@ -923,7 +923,7 @@ test "backend error-queue hygiene: repeated failures leave the queue empty each 
 // call must leave the caller's entries intact (red if errqExit ever clears
 // the whole queue). No current wrapper pushes on success, so this test does
 // not distinguish defer from errdefer — the defer choice is a documented
-// forward-looking contract in backend_openssl.zig, not a pinned behavior.
+// forward-looking contract in `openssl.zig`, not a pinned behavior.
 test "backend error-queue hygiene: successful key load preserves caller entries (#88)" {
     c.ERR_clear_error();
     pushCallerQueueEntries();

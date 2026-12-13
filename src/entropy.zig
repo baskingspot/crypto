@@ -1,6 +1,6 @@
 //! Platform entropy for keypair convenience constructors.
 //!
-//! This stays intentionally narrower than `std.Io`: tls core remains Sans-I/O,
+//! This stays intentionally narrower than `std.Io`: callers stay Sans-I/O,
 //! while key generation needs only the local OS CSPRNG syscall.
 const std = @import("std");
 const testing = std.testing;

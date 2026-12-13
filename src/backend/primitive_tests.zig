@@ -2,7 +2,7 @@
 //!
 //! The same facade-direct known vectors run on every backend. Unsupported
 //! P-curve, RSA, and libcrypto error-queue coverage lives in the companion
-//! backend_libcrypto_primitive_tests.zig file. Selected Wycheproof vectors are
+//! `libcrypto_primitive_tests.zig` file. Selected Wycheproof vectors are
 //! included here, but this is not a full Wycheproof harness.
 const std = @import("std");
 const testing = std.testing;

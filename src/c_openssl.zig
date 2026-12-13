@@ -4,8 +4,8 @@ pub const Family = enum {
     boringssl,
 };
 
-// #145 — the translated decls come from the openssl_c module (wrapper
-// header src/openssl_c.h, b.addTranslateC in src/build/translate_c.zig).
+// The translated decls come from the openssl_c module (wrapper header
+// `src/openssl_c.h`, `b.addTranslateC` in `src/build/translate_c.zig`).
 // The wrapper's family dispatch happens in the C preprocessor over the same
 // identity macros checked here: opensslv.h is common to all three supported
 // families, and AWS-LC and BoringSSL reach their base.h identity macros
@@ -27,7 +27,7 @@ else
 // exposes the OpenSSL 3.x provider API (core.h, core_names.h). BoringSSL
 // does ship openssl/params.h but the provider symbols (OSSL_PARAM,
 // EVP_PKEY_fromdata, EVP_PKEY_CTX_new_from_name) are absent, so we exclude
-// it the same as AWS-LC. ECDSA signing itself is in-tree (#183); the legacy
+// it the same as AWS-LC. ECDSA signing itself is in-tree; the legacy
 // EC_KEY/EVP_DigestSign path remains for EC key handling and RSA-PSS signing.
 pub const is_boringssl_family = family != .openssl;
 

@@ -1,4 +1,4 @@
-//! Independent native/OpenSSL ML-KEM differential (#199).
+//! Independent native/OpenSSL ML-KEM differential.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;

@@ -1,8 +1,8 @@
-//! Pure-Zig crypto primitives for the default native backend (#199).
+//! Pure-Zig crypto primitives for the default native backend.
 //!
-//! This backend is for development and iteration, not production. No performance
-//! comparison against libcrypto or independent security review exists.
-//! Legacy encrypted PEM remains unsupported; PBES2 PKCS#8 is supported.
+//! This backend is for development and iteration, not production: no
+//! independent security review exists. Legacy encrypted PEM remains
+//! unsupported; PBES2 PKCS#8 is supported.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;

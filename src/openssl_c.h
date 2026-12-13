@@ -1,6 +1,5 @@
-// #145 — translate-c wrapper for the libcrypto-family C API (b.addTranslateC
-// replaces @cImport in Zig 0.16). One wrapper serves the provider module
-// and its tests.
+// Translate-c wrapper for the libcrypto-family C API (`b.addTranslateC`).
+// One wrapper serves the provider module and its tests.
 //
 // opensslv.h is common to all three supported families. AWS-LC and BoringSSL
 // reach their base.h identity macros through crypto.h, so the selected headers
