@@ -8,6 +8,7 @@ const builtin = @import("builtin");
 const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 pub const compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
 
@@ -55,7 +56,7 @@ extern fn baskingspot_aes_gcm_dec_kernel(
 /// Linux reports both instructions used by the kernel. Other aarch64 targets
 /// and targets without AES+PMULL retain the generic native implementation.
 /// The auxv walk runs once; every later call reads an atomic.
-var available_state = std.atomic.Value(u8).init(0);
+var available_state: std.atomic.Value(u8) = .init(0);
 
 pub fn available() bool {
     if (comptime !compiled) return false;
@@ -275,9 +276,9 @@ test "AES-128 key schedule and block encryption" {
         .{ 0x13, 0x11, 0x1d, 0x7f, 0xe3, 0x94, 0x4a, 0x17, 0xf3, 0x07, 0xa7, 0x8b, 0x4d, 0x2b, 0x30, 0xc5 },
     };
     for (expected_round_keys, key.round_keys[0..11]) |expected_round, actual_round| {
-        try std.testing.expectEqualSlices(u8, &expected_round, &actual_round);
+        try testing.expectEqualSlices(u8, &expected_round, &actual_round);
     }
-    try std.testing.expectEqual(@as(u32, 10), key.rounds);
+    try testing.expectEqual(@as(u32, 10), key.rounds);
 
     const plaintext = [16]u8{
         0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
@@ -287,7 +288,7 @@ test "AES-128 key schedule and block encryption" {
         0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30,
         0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a,
     };
-    try std.testing.expectEqualSlices(u8, &expected, &encryptBlock(&key, &plaintext));
+    try testing.expectEqualSlices(u8, &expected, &encryptBlock(&key, &plaintext));
 }
 
 test "AES-256 key schedule and block encryption" {
@@ -318,9 +319,9 @@ test "AES-256 key schedule and block encryption" {
         .{ 0x24, 0xfc, 0x79, 0xcc, 0xbf, 0x09, 0x79, 0xe9, 0x37, 0x1a, 0xc2, 0x3c, 0x6d, 0x68, 0xde, 0x36 },
     };
     for (expected_round_keys, key.round_keys) |expected_round, actual_round| {
-        try std.testing.expectEqualSlices(u8, &expected_round, &actual_round);
+        try testing.expectEqualSlices(u8, &expected_round, &actual_round);
     }
-    try std.testing.expectEqual(@as(u32, 14), key.rounds);
+    try testing.expectEqual(@as(u32, 14), key.rounds);
 
     const plaintext = [16]u8{
         0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
@@ -330,5 +331,5 @@ test "AES-256 key schedule and block encryption" {
         0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf,
         0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89,
     };
-    try std.testing.expectEqualSlices(u8, &expected, &encryptBlock(&key, &plaintext));
+    try testing.expectEqualSlices(u8, &expected, &encryptBlock(&key, &plaintext));
 }

@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const mem = std.mem;
 const acvp = @import("acvp.zig");
 const fixtures = @import("fixtures");
 const backend = @import("backend.zig");
@@ -13,9 +14,9 @@ const max_message = 16 * 1024;
 
 fn run(comptime Hash: type, text: []const u8, expected_count: usize) !void {
     var count: usize = 0;
-    var blocks = std.mem.splitSequence(u8, text, "\n\n");
+    var blocks = mem.splitSequence(u8, text, "\n\n");
     while (blocks.next()) |block| {
-        if (std.mem.trim(u8, block, " \r\n").len == 0) continue;
+        if (mem.trim(u8, block, " \r\n").len == 0) continue;
 
         const len_text = acvp.textField(block, "Len") orelse return error.MissingField;
         const bit_len = try std.fmt.parseInt(usize, len_text, 10);

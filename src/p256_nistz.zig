@@ -14,6 +14,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const crypto = std.crypto;
 const mem = std.mem;
+const testing = std.testing;
 
 const P256 = crypto.ecc.P256;
 const precomputed = @import("p256_nistz_table.zig");
@@ -100,7 +101,7 @@ extern var baskingspot_p256_ia32cap_P: [4]u32;
 
 // 0 is uninitialized, 1 is being initialized, and 2 is ready. The assembly
 // reads the capability vector only after an acquire load observes ready.
-var x86_state = std.atomic.Value(u8).init(0);
+var x86_state: std.atomic.Value(u8) = .init(0);
 
 fn initializeX86Capabilities() void {
     while (true) {
@@ -407,7 +408,7 @@ test "p256-nistz arbitrary-point multiplication matches std over random scalars 
 
         var actual: [32]u8 = undefined;
         try sharedSecret(affine_point, &scalar, &actual);
-        try std.testing.expectEqualSlices(u8, &expected, &actual);
+        try testing.expectEqualSlices(u8, &expected, &actual);
     }
 }
 
@@ -424,7 +425,7 @@ test "p256-nistz fixed-base table and window match std over random scalars" {
         const result = pointMulBase(&scalar);
         var actual: [32]u8 = undefined;
         try affineX(&result, &actual);
-        try std.testing.expectEqualSlices(u8, &expected, &actual);
+        try testing.expectEqualSlices(u8, &expected, &actual);
     }
 }
 
@@ -449,6 +450,6 @@ test "p256-nistz handles the smallest and largest valid scalars" {
         const expected = expected_point.affineCoordinates().x.toBytes(.big);
         var actual: [32]u8 = undefined;
         try sharedSecret(P256.basePoint, scalar, &actual);
-        try std.testing.expectEqualSlices(u8, &expected, &actual);
+        try testing.expectEqualSlices(u8, &expected, &actual);
     }
 }

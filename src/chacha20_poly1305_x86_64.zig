@@ -11,7 +11,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const crypto = std.crypto;
+const mem = std.mem;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 pub const compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
 
@@ -121,9 +123,9 @@ extern fn baskingspot_poly1305_emit_avx512(
 fn nonceCounter(npub: [nonce_length]u8, initial: u32) [4]u32 {
     return .{
         initial,
-        std.mem.readInt(u32, npub[0..4], .little),
-        std.mem.readInt(u32, npub[4..8], .little),
-        std.mem.readInt(u32, npub[8..12], .little),
+        mem.readInt(u32, npub[0..4], .little),
+        mem.readInt(u32, npub[4..8], .little),
+        mem.readInt(u32, npub[8..12], .little),
     };
 }
 
@@ -139,7 +141,7 @@ fn chacha20Avx512(
     // generic entry point handles the empty case before dispatching here.
     if (in.len == 0) return;
     var counter = nonceCounter(npub, initial_counter);
-    defer crypto.secureZero(u8, std.mem.asBytes(&counter));
+    defer crypto.secureZero(u8, mem.asBytes(&counter));
     baskingspot_chacha20_avx512(out.ptr, in.ptr, in.len, &key, &counter);
 }
 
@@ -178,8 +180,8 @@ const Poly1305Avx512 = struct {
     fn final(self: *Poly1305Avx512, ad_len: usize, text_len: usize) [tag_length]u8 {
         var lengths: [tag_length]u8 = undefined;
         defer crypto.secureZero(u8, &lengths);
-        std.mem.writeInt(u64, lengths[0..8], ad_len, .little);
-        std.mem.writeInt(u64, lengths[8..16], text_len, .little);
+        mem.writeInt(u64, lengths[0..8], ad_len, .little);
+        mem.writeInt(u64, lengths[8..16], text_len, .little);
         baskingspot_poly1305_blocks_avx512(&self.state, &lengths, lengths.len, 1);
         var tag: [tag_length]u8 = undefined;
         baskingspot_poly1305_emit_avx512(&self.state, &tag, self.key[tag_length..].ptr);
@@ -231,7 +233,7 @@ fn xgetbv0() u32 {
 // stitched kernel. OpenSSL's full-width AVX-512 paths require AVX512F and
 // XCR0 XMM+YMM+ZMM state (0xe6); Poly1305's setup also uses AVX2. They do not
 // use AVX512VL/BW/DQ. Other x86_64 targets retain the std implementation.
-var kernel_state = std.atomic.Value(u8).init(0);
+var kernel_state: std.atomic.Value(u8) = .init(0);
 
 fn detectKernel() Kernel {
     if (comptime !compiled) return .unavailable;
@@ -243,14 +245,14 @@ fn detectKernel() Kernel {
         else => {},
     }
     const max_leaf = cpuid(0, 0).eax;
-    const basic = if (max_leaf >= 1) cpuid(1, 0) else std.mem.zeroes(CpuidLeaf);
+    const basic = if (max_leaf >= 1) cpuid(1, 0) else mem.zeroes(CpuidLeaf);
     const sse4_1 = basic.ecx & (1 << 19) != 0;
     const osxsave = basic.ecx & (1 << 27) != 0;
     const avx = basic.ecx & (1 << 28) != 0;
     const xcr0 = if (osxsave and avx) xgetbv0() else 0;
     const ymm_saved = xcr0 & 0x6 == 0x6;
     const zmm_saved = ymm_saved and xcr0 & 0xe0 == 0xe0;
-    const extended = if (max_leaf >= 7) cpuid(7, 0) else std.mem.zeroes(CpuidLeaf);
+    const extended = if (max_leaf >= 7) cpuid(7, 0) else mem.zeroes(CpuidLeaf);
     const avx2 = extended.ebx & (1 << 5) != 0;
     const bmi2 = extended.ebx & (1 << 8) != 0;
     const avx512f = extended.ebx & (1 << 16) != 0;
@@ -298,7 +300,7 @@ fn encryptKernel(
     assertLength(plaintext.len);
     if (comptime kernel == .avx512) {
         var poly = Poly1305Avx512.init(npub, key);
-        defer crypto.secureZero(u8, std.mem.asBytes(&poly));
+        defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         chacha20Avx512(ciphertext, plaintext, npub, key, 1);
         poly.update(ciphertext);
@@ -312,7 +314,7 @@ fn encryptKernel(
         .extra_ciphertext = tag,
         .extra_ciphertext_len = 0,
     } };
-    defer crypto.secureZero(u8, std.mem.asBytes(&data));
+    defer crypto.secureZero(u8, mem.asBytes(&data));
     if (comptime kernel == .avx2) {
         baskingspot_chacha20_poly1305_seal_avx2(
             ciphertext.ptr,
@@ -367,7 +369,7 @@ fn decryptKernel(
     assertLength(ciphertext.len);
     if (comptime kernel == .avx512) {
         var poly = Poly1305Avx512.init(npub, key);
-        defer crypto.secureZero(u8, std.mem.asBytes(&poly));
+        defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         // Authenticate before decrypting so exact in-place operation cannot
         // destroy the ciphertext and failed opens never expose plaintext.
@@ -385,7 +387,7 @@ fn decryptKernel(
         .counter = 0,
         .nonce = npub,
     } };
-    defer crypto.secureZero(u8, std.mem.asBytes(&data));
+    defer crypto.secureZero(u8, mem.asBytes(&data));
     if (comptime kernel == .avx2) {
         baskingspot_chacha20_poly1305_open_avx2(
             plaintext.ptr,
@@ -651,8 +653,8 @@ test "ChaCha20-Poly1305 x86_64 kernels match AWS-LC vectors" {
                     vector.nonce,
                     vector.key,
                 );
-                try std.testing.expectEqualSlices(u8, vector.ciphertext, ciphertext[0..vector.plaintext.len]);
-                try std.testing.expectEqualSlices(u8, &vector.tag, &tag);
+                try testing.expectEqualSlices(u8, vector.ciphertext, ciphertext[0..vector.plaintext.len]);
+                try testing.expectEqualSlices(u8, &vector.tag, &tag);
 
                 var plaintext: [295]u8 = undefined;
                 try decryptKernel(
@@ -664,7 +666,7 @@ test "ChaCha20-Poly1305 x86_64 kernels match AWS-LC vectors" {
                     vector.nonce,
                     vector.key,
                 );
-                try std.testing.expectEqualSlices(u8, vector.plaintext, plaintext[0..vector.ciphertext.len]);
+                try testing.expectEqualSlices(u8, vector.plaintext, plaintext[0..vector.ciphertext.len]);
             }
         }
     }
@@ -680,11 +682,11 @@ fn expectFailedOpenZero(
     key: [key_length]u8,
 ) !void {
     @memset(plaintext, 0xaa);
-    try std.testing.expectError(
+    try testing.expectError(
         error.AuthenticationFailed,
         decryptKernel(kernel, plaintext, ciphertext, tag, ad, nonce, key),
     );
-    for (plaintext) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+    for (plaintext) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }
 
 test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
@@ -728,11 +730,11 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
 
                 var tag: [tag_length]u8 = undefined;
                 encryptKernel(kernel, ciphertext[0..len], &tag, source[0..len], ad, nonce, key);
-                try std.testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
-                try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
+                try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
+                try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
                 try decryptKernel(kernel, opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
-                try std.testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
+                try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
 
                 var bad_tag = tag;
                 bad_tag[len % tag_length] ^= 0x80;
@@ -744,10 +746,10 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
             Reference.encrypt(&expected_ciphertext, &expected_tag, &source, ad, nonce, key);
             var tag: [tag_length]u8 = undefined;
             encryptKernel(kernel, &ciphertext, &tag, &source, ad, nonce, key);
-            try std.testing.expectEqualSlices(u8, &expected_ciphertext, &ciphertext);
-            try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
+            try testing.expectEqualSlices(u8, &expected_ciphertext, &ciphertext);
+            try testing.expectEqualSlices(u8, &expected_tag, &tag);
             try decryptKernel(kernel, &opened, &ciphertext, tag, ad, nonce, key);
-            try std.testing.expectEqualSlices(u8, &source, &opened);
+            try testing.expectEqualSlices(u8, &source, &opened);
             tag[0] ^= 1;
             try expectFailedOpenZero(kernel, &opened, &ciphertext, tag, ad, nonce, key);
         }
@@ -774,22 +776,22 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
                 encryptKernel(kernel, message[0..len], &tag, message[0..len], ad, nonce, key);
                 var expected_tag: [tag_length]u8 = undefined;
                 Reference.encrypt(expected[0..len], &expected_tag, original[0..len], ad, nonce, key);
-                try std.testing.expectEqualSlices(u8, expected[0..len], message[0..len]);
-                try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
+                try testing.expectEqualSlices(u8, expected[0..len], message[0..len]);
+                try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
                 try decryptKernel(kernel, message[0..len], message[0..len], tag, ad, nonce, key);
-                try std.testing.expectEqualSlices(u8, original[0..len], message[0..len]);
+                try testing.expectEqualSlices(u8, original[0..len], message[0..len]);
 
                 // Failed in-place opens must zero the entire output, including
                 // paths that authenticate before writing any plaintext.
                 @memcpy(message[0..len], original[0..len]);
                 encryptKernel(kernel, message[0..len], &tag, message[0..len], ad, nonce, key);
                 tag[0] ^= 1;
-                try std.testing.expectError(
+                try testing.expectError(
                     error.AuthenticationFailed,
                     decryptKernel(kernel, message[0..len], message[0..len], tag, ad, nonce, key),
                 );
-                for (message[0..len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+                for (message[0..len]) |byte| try testing.expectEqual(@as(u8, 0), byte);
             }
         }
     }
@@ -797,5 +799,5 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
 
 test "x86_64 ChaCha20-Poly1305 kernel is available on a capable host" {
     if (comptime builtin.cpu.arch != .x86_64 or builtin.os.tag != .linux) return error.SkipZigTest;
-    try std.testing.expect(available());
+    try testing.expect(available());
 }

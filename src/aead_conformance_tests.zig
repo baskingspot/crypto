@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const mem = std.mem;
 const assert = std.debug.assert;
 const crypto = @import("root.zig");
 const acvp = @import("acvp.zig");
@@ -46,31 +47,31 @@ const Block = struct {
 };
 
 fn parseHeader(line: []const u8, header: *Header, seen: *u5) !void {
-    const inner = std.mem.trim(u8, line, "[] \r");
-    const equals = std.mem.findScalar(u8, inner, '=') orelse return error.InvalidHeader;
-    const name = std.mem.trim(u8, inner[0..equals], " ");
-    const value = std.mem.trim(u8, inner[equals + 1 ..], " ");
+    const inner = mem.trim(u8, line, "[] \r");
+    const equals = mem.findScalar(u8, inner, '=') orelse return error.InvalidHeader;
+    const name = mem.trim(u8, inner[0..equals], " ");
+    const value = mem.trim(u8, inner[equals + 1 ..], " ");
     const number = try std.fmt.parseInt(usize, value, 10);
 
     // Every length in the CAVP headers is bits. Store bytes so the checks
     // read against the facade types.
-    if (std.mem.eql(u8, name, "Keylen")) {
+    if (mem.eql(u8, name, "Keylen")) {
         if (number % 8 != 0) return error.InvalidHeader;
         header.key_len = number / 8;
         seen.* |= 1 << 0;
-    } else if (std.mem.eql(u8, name, "IVlen")) {
+    } else if (mem.eql(u8, name, "IVlen")) {
         if (number % 8 != 0) return error.InvalidHeader;
         header.iv_len = number / 8;
         seen.* |= 1 << 1;
-    } else if (std.mem.eql(u8, name, "PTlen")) {
+    } else if (mem.eql(u8, name, "PTlen")) {
         if (number % 8 != 0) return error.InvalidHeader;
         header.pt_len = number / 8;
         seen.* |= 1 << 2;
-    } else if (std.mem.eql(u8, name, "AADlen")) {
+    } else if (mem.eql(u8, name, "AADlen")) {
         if (number % 8 != 0) return error.InvalidHeader;
         header.aad_len = number / 8;
         seen.* |= 1 << 3;
-    } else if (std.mem.eql(u8, name, "Taglen")) {
+    } else if (mem.eql(u8, name, "Taglen")) {
         if (number % 8 != 0) return error.InvalidHeader;
         header.tag_len = number / 8;
         seen.* |= 1 << 4;
@@ -141,9 +142,9 @@ fn runFile(text: []const u8, suite: crypto.AeadAlgorithm, expected: usize) !void
     var in_block = false;
     var count: usize = 0;
 
-    var lines = std.mem.splitScalar(u8, text, '\n');
+    var lines = mem.splitScalar(u8, text, '\n');
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \r");
+        const line = mem.trim(u8, raw, " \r");
         if (line.len == 0 or line[0] == '#') continue;
 
         if (line[0] == '[') {
@@ -155,14 +156,14 @@ fn runFile(text: []const u8, suite: crypto.AeadAlgorithm, expected: usize) !void
                 block = .{};
                 in_block = false;
             }
-            if (std.mem.startsWith(u8, line, "[Keylen")) {
+            if (mem.startsWith(u8, line, "[Keylen")) {
                 header = .{};
                 seen = 0;
             }
             try parseHeader(line, &header, &seen);
             continue;
         }
-        if (std.mem.startsWith(u8, line, "Count = ")) {
+        if (mem.startsWith(u8, line, "Count = ")) {
             if (in_block) {
                 try testing.expectEqual(@as(u5, 0b11111), seen);
                 try runBlock(header, block, suite);

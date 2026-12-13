@@ -7,6 +7,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const mem = std.mem;
 const testing = std.testing;
+const atomic = std.atomic;
 
 const armv8_compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
 const x86_64_compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
@@ -68,11 +69,11 @@ fn x86Avx2Available() bool {
     return ymm_saved and extended.ebx & (1 << 5) != 0;
 }
 
-var sha3_available_state = std.atomic.Value(u8).init(0);
-var avx2_available_state = std.atomic.Value(u8).init(0);
-var avx2_preferred_state = std.atomic.Value(u8).init(0);
+var sha3_available_state: atomic.Value(u8) = .init(0);
+var avx2_available_state: atomic.Value(u8) = .init(0);
+var avx2_preferred_state: atomic.Value(u8) = .init(0);
 
-fn cachedAvailable(state: *std.atomic.Value(u8), comptime detect: fn () bool) bool {
+fn cachedAvailable(state: *atomic.Value(u8), comptime detect: fn () bool) bool {
     switch (state.load(.acquire)) {
         1 => return false,
         2 => return true,

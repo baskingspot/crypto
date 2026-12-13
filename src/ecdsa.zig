@@ -7,6 +7,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const assert = std.debug.assert;
 const testing = std.testing;
+const mem = std.mem;
 const entropy = @import("entropy.zig");
 
 pub const NonceMode = enum {
@@ -27,7 +28,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
         const der_length_max = Scheme.Signature.der_encoded_length_max;
 
         fn wipe(value: anytype) void {
-            crypto.secureZero(u8, std.mem.asBytes(value));
+            crypto.secureZero(u8, mem.asBytes(value));
         }
 
         fn mac(out: *[Hash.digest_length]u8, key: []const u8, parts: anytype) void {

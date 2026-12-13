@@ -9,6 +9,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
+const testing = std.testing;
 const armv8 = @import("aes_gcm_armv8.zig");
 const x86_64 = @import("aes_gcm_x86_64.zig");
 
@@ -323,8 +324,8 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
         var ciphertext: [max_message]u8 = undefined;
         var tag: [16]u8 = undefined;
         stitchedEncrypt(Gcm, &cached, ciphertext[0..len], &tag, plaintext[0..len], ad, nonce, key);
-        try std.testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
-        try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
+        try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
+        try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
         var expected_open: [max_message]u8 = undefined;
         try Reference.decrypt(
@@ -337,8 +338,8 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
         );
         var opened: [max_message]u8 = undefined;
         try stitchedDecrypt(Gcm, &cached, opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
-        try std.testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
-        try std.testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
+        try testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
+        try testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
 
         var in_place = plaintext;
         var in_place_tag: [16]u8 = undefined;
@@ -352,8 +353,8 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
             nonce,
             key,
         );
-        try std.testing.expectEqualSlices(u8, ciphertext[0..len], in_place[0..len]);
-        try std.testing.expectEqualSlices(u8, &tag, &in_place_tag);
+        try testing.expectEqualSlices(u8, ciphertext[0..len], in_place[0..len]);
+        try testing.expectEqualSlices(u8, &tag, &in_place_tag);
         try stitchedDecrypt(
             Gcm,
             &cached,
@@ -364,16 +365,16 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
             nonce,
             key,
         );
-        try std.testing.expectEqualSlices(u8, plaintext[0..len], in_place[0..len]);
+        try testing.expectEqualSlices(u8, plaintext[0..len], in_place[0..len]);
 
         var bad_tag = tag;
         bad_tag[len % 16] ^= 0x80;
         @memset(opened[0..len], 0xaa);
-        try std.testing.expectError(
+        try testing.expectError(
             error.AuthenticationFailed,
             stitchedDecrypt(Gcm, &cached, opened[0..len], ciphertext[0..len], bad_tag, ad, nonce, key),
         );
-        for (opened[0..len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+        for (opened[0..len]) |byte| try testing.expectEqual(@as(u8, 0), byte);
     }
 }
 

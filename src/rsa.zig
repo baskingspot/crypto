@@ -8,6 +8,7 @@ const crypto = std.crypto;
 const sha512 = @import("sha512_armv8.zig");
 const mem = std.mem;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 const entropy = @import("entropy.zig");
 
@@ -545,14 +546,14 @@ test "RSA public key DER requires positive minimal integers and exact length" {
     var reader: DerReader = .{ .bytes = valid };
     const sequence = try reader.read(.sequence);
     var components: DerReader = .{ .bytes = reader.content(sequence) };
-    try std.testing.expectEqualSlices(u8, "\x80", try positiveInteger(&components));
-    try std.testing.expectEqualSlices(u8, "\x03", try positiveInteger(&components));
-    try std.testing.expect(components.done());
+    try testing.expectEqualSlices(u8, "\x80", try positiveInteger(&components));
+    try testing.expectEqualSlices(u8, "\x03", try positiveInteger(&components));
+    try testing.expect(components.done());
 
-    try std.testing.expectError(error.InvalidEncoding, PublicKey.fromDer(
+    try testing.expectError(error.InvalidEncoding, PublicKey.fromDer(
         "\x30\x06\x02\x01\x80\x02\x01\x03",
     ));
-    try std.testing.expectError(error.InvalidEncoding, PublicKey.fromDer(
+    try testing.expectError(error.InvalidEncoding, PublicKey.fromDer(
         "\x30\x07\x02\x02\x00\x01\x02\x01\x03",
     ));
 }
@@ -561,17 +562,17 @@ test "RSA rejects short and unsupported modulus lengths" {
     var below_floor: [256]u8 = @splat(0);
     below_floor[0] = 1;
     below_floor[below_floor.len - 1] = 1;
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidPublicKey,
         PublicKey.fromBytes(&below_floor, "\x01\x00\x01"),
     );
     const short: [128]u8 = @splat(0);
-    try std.testing.expectError(
+    try testing.expectError(
         error.UnsupportedModulusLength,
         PublicKey.fromBytes(&short, "\x01\x00\x01"),
     );
     const long: [513]u8 = @splat(0);
-    try std.testing.expectError(
+    try testing.expectError(
         error.UnsupportedModulusLength,
         PublicKey.fromBytes(&long, "\x01\x00\x01"),
     );
@@ -590,7 +591,7 @@ test "RSA-PSS rejects every non-zero padding-string octet" {
     const ps_len = db_len - Sha256.digest_length - 1;
     for (0..ps_len) |i| {
         em[i] ^= 0xff;
-        try std.testing.expectError(
+        try testing.expectError(
             error.SignatureVerificationFailed,
             verifyPssEncoded(Sha256, "pss padding octet test", &em, em_bits),
         );

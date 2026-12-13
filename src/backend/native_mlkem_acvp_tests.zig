@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const mem = std.mem;
 const acvp = @import("../acvp.zig");
 const fixtures = @import("fixtures");
 const backend_native = @import("native.zig");
@@ -16,9 +17,9 @@ const ml_kem = @import("../mlkem_native.zig").nist;
 
 fn runKeyGen(comptime Kem: type, text: []const u8) !usize {
     var count: usize = 0;
-    var blocks = std.mem.splitSequence(u8, text, "\n\n");
+    var blocks = mem.splitSequence(u8, text, "\n\n");
     while (blocks.next()) |block| {
-        if (std.mem.trim(u8, block, " \r\n").len == 0) continue;
+        if (mem.trim(u8, block, " \r\n").len == 0) continue;
 
         var d: [32]u8 = undefined;
         var z: [32]u8 = undefined;
@@ -44,9 +45,9 @@ fn runKeyGen(comptime Kem: type, text: []const u8) !usize {
 
 fn runEncapsulate(comptime Kem: type, text: []const u8) !usize {
     var count: usize = 0;
-    var blocks = std.mem.splitSequence(u8, text, "\n\n");
+    var blocks = mem.splitSequence(u8, text, "\n\n");
     while (blocks.next()) |block| {
-        if (std.mem.trim(u8, block, " \r\n").len == 0) continue;
+        if (mem.trim(u8, block, " \r\n").len == 0) continue;
 
         var ek: [Kem.PublicKey.encoded_length]u8 = undefined;
         var m: [Kem.encaps_seed_length]u8 = undefined;
@@ -68,9 +69,9 @@ fn runEncapsulate(comptime Kem: type, text: []const u8) !usize {
 
 fn runDecapsulate(comptime Kem: type, text: []const u8) !usize {
     var count: usize = 0;
-    var blocks = std.mem.splitSequence(u8, text, "\n\n");
+    var blocks = mem.splitSequence(u8, text, "\n\n");
     while (blocks.next()) |block| {
-        if (std.mem.trim(u8, block, " \r\n").len == 0) continue;
+        if (mem.trim(u8, block, " \r\n").len == 0) continue;
 
         var dk: [Kem.SecretKey.encoded_length]u8 = undefined;
         var c: [Kem.ciphertext_length]u8 = undefined;
@@ -108,7 +109,7 @@ fn runFacadeRoundTrip(comptime Kem: type, comptime set: ParameterSet) !void {
     defer std.crypto.secureZero(u8, &seed);
 
     var key = try backend_native.kemKeygenFromSeed(set, &seed);
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    defer std.crypto.secureZero(u8, mem.asBytes(&key));
 
     var public_buf: [Kem.PublicKey.encoded_length]u8 = undefined;
     const public = try backend_native.kemPublic(&key, &public_buf);

@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const mem = std.mem;
 const acvp = @import("../acvp.zig");
 const backend = @import("../backend.zig");
 const fixtures = @import("fixtures");
@@ -28,9 +29,9 @@ fn expectRejected(result: backend.mldsa.VerifyError!void) !void {
 
 fn runSet(comptime set: MldsaParameterSet, text: []const u8) !usize {
     var count: usize = 0;
-    var blocks = std.mem.splitSequence(u8, text, "\n\n");
+    var blocks = mem.splitSequence(u8, text, "\n\n");
     while (blocks.next()) |block| {
-        if (std.mem.trim(u8, block, " \r\n").len == 0) continue;
+        if (mem.trim(u8, block, " \r\n").len == 0) continue;
 
         var public_key: [set.publicKeyLen()]u8 = undefined;
         var signature: [set.signatureLen()]u8 = undefined;
@@ -42,8 +43,8 @@ fn runSet(comptime set: MldsaParameterSet, text: []const u8) !usize {
         const context_len = try acvp.decodeVariable(&context, block, "context");
         const expected = acvp.textField(block, "expected") orelse return error.MissingField;
 
-        const expected_ok = std.mem.eql(u8, expected, "true");
-        if (!expected_ok and !std.mem.eql(u8, expected, "false")) return error.InvalidExpected;
+        const expected_ok = mem.eql(u8, expected, "true");
+        if (!expected_ok and !mem.eql(u8, expected, "false")) return error.InvalidExpected;
 
         const verified = backend.mldsa.verifyWithContext(
             set,

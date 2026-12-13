@@ -5,6 +5,7 @@
 const std = @import("std");
 const testing = std.testing;
 const assert = std.debug.assert;
+const mem = std.mem;
 const build_options = @import("build_options");
 
 pub const native_selected = build_options.crypto == .native;
@@ -516,7 +517,7 @@ test "aws-lc aead deinit clears inline context" {
     var ctx = try backend_aws_lc.aeadInit(.aes_128_gcm, &key);
     backend_aws_lc.aeadDeinit(&ctx);
 
-    for (std.mem.asBytes(&ctx)) |byte| try testing.expectEqual(@as(u8, 0), byte);
+    for (mem.asBytes(&ctx)) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }
 
 test "primitive availability follows the active provider" {

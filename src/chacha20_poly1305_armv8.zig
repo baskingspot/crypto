@@ -11,6 +11,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const crypto = std.crypto;
 const assert = std.debug.assert;
+const mem = std.mem;
+const testing = std.testing;
 
 pub const compiled = builtin.cpu.arch == .aarch64 and
     builtin.os.tag == .linux and
@@ -78,7 +80,7 @@ extern fn baskingspot_chacha20_poly1305_seal(
 /// Linux reports the NEON/ASIMD instructions used by both kernels. Other
 /// aarch64 targets and targets without ASIMD retain the std implementation.
 /// The auxv walk runs once; every later call reads an atomic.
-var available_state = std.atomic.Value(u8).init(0);
+var available_state: std.atomic.Value(u8) = .init(0);
 
 pub fn available() bool {
     if (comptime !compiled) return false;
@@ -125,7 +127,7 @@ pub fn encrypt(
         .extra_ciphertext = tag,
         .extra_ciphertext_len = 0,
     } };
-    defer crypto.secureZero(u8, std.mem.asBytes(&data));
+    defer crypto.secureZero(u8, mem.asBytes(&data));
     baskingspot_chacha20_poly1305_seal(
         ciphertext.ptr,
         plaintext.ptr,
@@ -152,7 +154,7 @@ pub fn decrypt(
         .counter = 0,
         .nonce = npub,
     } };
-    defer crypto.secureZero(u8, std.mem.asBytes(&data));
+    defer crypto.secureZero(u8, mem.asBytes(&data));
     baskingspot_chacha20_poly1305_open(
         plaintext.ptr,
         ciphertext.ptr,
@@ -385,8 +387,8 @@ test "ChaCha20-Poly1305 stitched kernels match AWS-LC vectors" {
             vector.nonce,
             vector.key,
         );
-        try std.testing.expectEqualSlices(u8, vector.ciphertext, ciphertext[0..vector.plaintext.len]);
-        try std.testing.expectEqualSlices(u8, &vector.tag, &tag);
+        try testing.expectEqualSlices(u8, vector.ciphertext, ciphertext[0..vector.plaintext.len]);
+        try testing.expectEqualSlices(u8, &vector.tag, &tag);
 
         var plaintext: [295]u8 = undefined;
         try decrypt(
@@ -397,7 +399,7 @@ test "ChaCha20-Poly1305 stitched kernels match AWS-LC vectors" {
             vector.nonce,
             vector.key,
         );
-        try std.testing.expectEqualSlices(u8, vector.plaintext, plaintext[0..vector.ciphertext.len]);
+        try testing.expectEqualSlices(u8, vector.plaintext, plaintext[0..vector.ciphertext.len]);
     }
 }
 
@@ -410,11 +412,11 @@ fn expectFailedOpenZero(
     key: [key_length]u8,
 ) !void {
     @memset(plaintext, 0xaa);
-    try std.testing.expectError(
+    try testing.expectError(
         error.AuthenticationFailed,
         decrypt(plaintext, ciphertext, tag, ad, nonce, key),
     );
-    for (plaintext) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+    for (plaintext) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }
 
 test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
@@ -457,8 +459,8 @@ test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
             var ciphertext: [1024]u8 = undefined;
             var tag: [tag_length]u8 = undefined;
             encrypt(ciphertext[0..len], &tag, source[0..len], ad, nonce, key);
-            try std.testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
-            try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
+            try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
+            try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
             var expected_open: [1024]u8 = undefined;
             try Reference.decrypt(
@@ -471,8 +473,8 @@ test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
             );
             var opened: [1024]u8 = undefined;
             try decrypt(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
-            try std.testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
-            try std.testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
+            try testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
+            try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
 
             var bad_tag = tag;
             bad_tag[len % tag_length] ^= 0x80;
@@ -514,11 +516,11 @@ test "ChaCha20-Poly1305 stitched kernels support in-place operation" {
     var expected: [295]u8 = undefined;
     var expected_tag: [tag_length]u8 = undefined;
     Reference.encrypt(&expected, &expected_tag, &original, ad, nonce, key);
-    try std.testing.expectEqualSlices(u8, &expected, &message);
-    try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
+    try testing.expectEqualSlices(u8, &expected, &message);
+    try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
     try decrypt(&message, &message, tag, ad, nonce, key);
-    try std.testing.expectEqualSlices(u8, &original, &message);
+    try testing.expectEqualSlices(u8, &original, &message);
 
     // In-place failure at a main-loop length: the wrapper must zero the whole
     // buffer after the assembly has written unauthenticated plaintext.
@@ -527,9 +529,9 @@ test "ChaCha20-Poly1305 stitched kernels support in-place operation" {
     var failed_tag: [tag_length]u8 = undefined;
     encrypt(&failed, &failed_tag, &failed, ad, nonce, key);
     failed_tag[0] ^= 1;
-    try std.testing.expectError(
+    try testing.expectError(
         error.AuthenticationFailed,
         decrypt(&failed, &failed, failed_tag, ad, nonce, key),
     );
-    for (failed) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+    for (failed) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }

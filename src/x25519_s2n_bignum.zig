@@ -12,6 +12,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const crypto = std.crypto;
+const testing = std.testing;
 
 const aarch64_linux = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
 const x86_64_linux = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
@@ -88,7 +89,7 @@ fn armUseAlt() bool {
 
 // 0 is uninitialized, 1 selects generic, and 2 selects alt. Detection is
 // idempotent, so racing first calls need no compare-and-swap or spin loop.
-var variant_state = std.atomic.Value(u8).init(0);
+var variant_state: std.atomic.Value(u8) = .init(0);
 
 fn variantAvailable(comptime variant: Variant) bool {
     if (comptime x86_64_linux and variant == .generic) return !x86UseAlt();
@@ -195,7 +196,7 @@ test "s2n-bignum X25519 variants match RFC 7748 and std over random scalars" {
         if (variantAvailable(variant)) {
             var actual: [32]u8 = undefined;
             try sharedSecretVariant(variant, &actual, &scalar, &peer);
-            try std.testing.expectEqualSlices(u8, &expected, &actual);
+            try testing.expectEqualSlices(u8, &expected, &actual);
         }
     }
 
@@ -215,13 +216,13 @@ test "s2n-bignum X25519 variants match RFC 7748 and std over random scalars" {
             if (variantAvailable(variant)) {
                 var actual_shared: [32]u8 = undefined;
                 try sharedSecretVariant(variant, &actual_shared, &private, &point);
-                try std.testing.expectEqualSlices(u8, &expected_shared, &actual_shared);
+                try testing.expectEqualSlices(u8, &expected_shared, &actual_shared);
                 const actual_public = publicFromPrivateVariant(variant, &private);
-                try std.testing.expectEqualSlices(u8, &expected_public, &actual_public);
+                try testing.expectEqualSlices(u8, &expected_public, &actual_public);
             }
         }
-        try std.testing.expectEqualSlices(u8, &private_before, &private);
-        try std.testing.expectEqualSlices(u8, &point_before, &point);
+        try testing.expectEqualSlices(u8, &private_before, &private);
+        try testing.expectEqualSlices(u8, &point_before, &point);
     }
 }
 
@@ -255,11 +256,11 @@ test "s2n-bignum X25519 variants reject every low-order public encoding" {
                 const point = testHex(point_hex);
                 const zero: [32]u8 = @splat(0);
                 var out: [32]u8 = undefined;
-                try std.testing.expectError(
+                try testing.expectError(
                     error.IdentityElement,
                     sharedSecretVariant(variant, &out, &private, &point),
                 );
-                try std.testing.expectEqualSlices(u8, &zero, &out);
+                try testing.expectEqualSlices(u8, &zero, &out);
             }
         }
     }
@@ -281,17 +282,17 @@ test "s2n-bignum X25519 variants support exact in-place operation" {
         if (variantAvailable(variant)) {
             var scalar_alias = private;
             try sharedSecretVariant(variant, &scalar_alias, &scalar_alias, &peer);
-            try std.testing.expectEqualSlices(u8, &expected_shared, &scalar_alias);
+            try testing.expectEqualSlices(u8, &expected_shared, &scalar_alias);
 
             var peer_alias = peer;
             try sharedSecretVariant(variant, &peer_alias, &private, &peer_alias);
-            try std.testing.expectEqualSlices(u8, &expected_shared, &peer_alias);
+            try testing.expectEqualSlices(u8, &expected_shared, &peer_alias);
 
             var public_alias = private;
             const actual_public = publicFromPrivateVariant(variant, &public_alias);
-            try std.testing.expectEqualSlices(u8, &expected_public, &actual_public);
+            try testing.expectEqualSlices(u8, &expected_public, &actual_public);
             publicFromPrivateVariantInto(variant, &public_alias, &public_alias);
-            try std.testing.expectEqualSlices(u8, &expected_public, &public_alias);
+            try testing.expectEqualSlices(u8, &expected_public, &public_alias);
         }
     }
 }
@@ -310,7 +311,7 @@ test "s2n-bignum X25519 selected path matches std" {
     const expected_public = crypto.dh.X25519.recoverPublicKey(private);
     var actual_shared: [32]u8 = undefined;
     try sharedSecret(&actual_shared, &private, &peer);
-    try std.testing.expectEqualSlices(u8, &expected_shared, &actual_shared);
+    try testing.expectEqualSlices(u8, &expected_shared, &actual_shared);
     const actual_public = publicFromPrivate(&private);
-    try std.testing.expectEqualSlices(u8, &expected_public, &actual_public);
+    try testing.expectEqualSlices(u8, &expected_public, &actual_public);
 }

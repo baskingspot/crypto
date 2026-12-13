@@ -81,7 +81,7 @@ fn x86Avx2Available() bool {
 /// CPU feature detection runs once; every later init reads an atomic. Linux
 /// reports ARMv8.2 SHA-512 through HWCAP. x86_64 requires AVX2, BMI1/BMI2, and
 /// OSXSAVE/XGETBV confirmation that the OS saves YMM state.
-var available_state = std.atomic.Value(u8).init(0);
+var available_state: std.atomic.Value(u8) = .init(0);
 
 pub fn available() bool {
     if (comptime !compiled) return false;

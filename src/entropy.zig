@@ -29,7 +29,7 @@ pub fn fill(buf: []u8) void {
             .SUCCESS => remaining = remaining[@intCast(rc)..],
             .INTR => continue,
             else => |e| panic(
-                "tls: OS CSPRNG getrandom failed with {t}; " ++
+                "crypto: OS CSPRNG getrandom failed with {t}; " ++
                     "cannot generate key material without entropy",
                 .{e},
             ),

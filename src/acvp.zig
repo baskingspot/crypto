@@ -3,14 +3,15 @@
 //! Test support only. The public module does not import this file.
 
 const std = @import("std");
+const mem = std.mem;
 
 /// The value after `name =`. An empty field is a valid empty value.
 pub fn field(line: []const u8, comptime name: []const u8) ?[]const u8 {
-    if (!std.mem.startsWith(u8, line, name)) return null;
-    const rest = std.mem.trimStart(u8, line[name.len..], " ");
+    if (!mem.startsWith(u8, line, name)) return null;
+    const rest = mem.trimStart(u8, line[name.len..], " ");
     if (rest.len == 0) return null;
     if (rest[0] != '=') return null;
-    return std.mem.trim(u8, rest[1..], " ");
+    return mem.trim(u8, rest[1..], " ");
 }
 
 /// Decode hex into `dest`, which may be larger than the encoded value.
@@ -32,9 +33,9 @@ pub fn decodeExact(dest: []u8, text: []const u8) !void {
 
 /// Find `name` in one block and decode it into exactly `dest.len` bytes.
 pub fn decodeField(dest: []u8, block: []const u8, comptime name: []const u8) !void {
-    var lines = std.mem.splitScalar(u8, block, '\n');
+    var lines = mem.splitScalar(u8, block, '\n');
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \r");
+        const line = mem.trim(u8, raw, " \r");
         if (field(line, name)) |value| return decodeExact(dest, value);
     }
     return error.MissingField;
@@ -43,9 +44,9 @@ pub fn decodeField(dest: []u8, block: []const u8, comptime name: []const u8) !vo
 /// Find `name` in one block and decode it into a buffer of any size no smaller
 /// than the value. Returns the decoded length.
 pub fn decodeVariable(dest: []u8, block: []const u8, comptime name: []const u8) !usize {
-    var lines = std.mem.splitScalar(u8, block, '\n');
+    var lines = mem.splitScalar(u8, block, '\n');
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \r");
+        const line = mem.trim(u8, raw, " \r");
         if (field(line, name)) |value| return decodeInto(dest, value);
     }
     return error.MissingField;
@@ -53,9 +54,9 @@ pub fn decodeVariable(dest: []u8, block: []const u8, comptime name: []const u8) 
 
 /// Find `name` in one block and return its text.
 pub fn textField(block: []const u8, comptime name: []const u8) ?[]const u8 {
-    var lines = std.mem.splitScalar(u8, block, '\n');
+    var lines = mem.splitScalar(u8, block, '\n');
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \r");
+        const line = mem.trim(u8, raw, " \r");
         if (field(line, name)) |value| return value;
     }
     return null;

@@ -1785,7 +1785,7 @@ fn testNistKat(mode: type, hash: []const u8) !void {
     fw.hasher.final(&out);
     var outHex: [64]u8 = undefined;
     // ziglint-ignore: Z035 — retain the derived std implementation.
-    _ = try std.mem.print(&outHex, "{x}", .{&out});
+    _ = try mem.print(&outHex, "{x}", .{&out});
     try testing.expectEqualStrings(&outHex, hash);
 }
 
@@ -1796,9 +1796,9 @@ const NistDRBG = struct {
 
     fn incV(g: *NistDRBG) void {
         // ziglint-ignore: Z035 — retain the derived std implementation.
-        const val = std.mem.readInt(u128, &g.v, .big);
+        const val = mem.readInt(u128, &g.v, .big);
         // ziglint-ignore: Z035 — retain the derived std implementation.
-        std.mem.writeInt(u128, &g.v, val +% 1, .big);
+        mem.writeInt(u128, &g.v, val +% 1, .big);
     }
 
     // AES256_CTR_DRBG_Update(pd, &g.key, &g.v).

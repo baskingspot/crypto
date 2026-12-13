@@ -8,6 +8,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const mem = std.mem;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 pub const compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
 
@@ -42,7 +43,7 @@ fn shaNiAvailable() bool {
 }
 
 /// CPU feature detection runs once; every later init reads an atomic.
-var available_state = std.atomic.Value(u8).init(0);
+var available_state: std.atomic.Value(u8) = .init(0);
 
 pub fn available() bool {
     if (comptime !compiled) return false;
@@ -187,12 +188,12 @@ test "x86_64 SHA-256 selects SHA-NI when CPUID advertises it" {
     if (comptime !compiled) return error.SkipZigTest;
     if (!available()) return error.SkipZigTest;
     const d: Sha256 = .init(.{});
-    try std.testing.expect(std.meta.activeTag(d.state) == .hardware);
+    try testing.expect(std.meta.activeTag(d.state) == .hardware);
 }
 
 test "x86_64 SHA-256 retains std when SHA-NI is unavailable" {
     if (comptime !compiled) return error.SkipZigTest;
     if (available()) return error.SkipZigTest;
     const d: Sha256 = .init(.{});
-    try std.testing.expect(std.meta.activeTag(d.state) == .software);
+    try testing.expect(std.meta.activeTag(d.state) == .software);
 }
