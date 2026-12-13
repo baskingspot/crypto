@@ -10,8 +10,9 @@ BoringSSL from the selected headers, and `openssl`, `aws-lc`, and `boringssl`
 name a family explicitly. The default is `native`.
 
 **The `native` backend is for development and iteration, not production.** It
-has no independent security review. AEAD on aarch64 Linux uses stitched kernels;
-other targets keep a slower composition. Production builds should select
+has no independent security review. On aarch64 and x86_64 Linux, native AEAD,
+SHA-2, X25519, P-256 ECDH, and ML-KEM dispatch to hardware assembly kernels;
+other targets retain pure-Zig fallbacks. Production builds must select
 `-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
 
 ## Install
@@ -47,17 +48,22 @@ devshell provides all three families.
 - `sha2`: SHA-256 and SHA-384 over the selected backend.
 - `ecdsa`: the deterministic-nonce implementation the provider signs through
   and in-tree verifiers use.
+- `rsa`: allocation-free RSA-PSS signing and verification plus PKCS#1 v1.5
+  verification for 2048-4096-bit moduli.
 - `entropy`: the OS CSPRNG used by the key generators.
 - `Backend`, `active`, `approved_only`, and the `supports*` predicates.
 
 ## Work on it
 
-`nix develop` provides the toolchain. `just ci` runs what CI runs, and
-`just test-aws-lc` and `just test-openssl` run the unit suite against a family.
-`just bench` measures the primitives, `just bench-openssl` measures the same
-rows against OpenSSL, and `just fuzz LIMIT` fuzzes the native key loaders with
-the built-in runner.
+`nix develop` provides the toolchain. `just check` runs every test lane
+(including baseline CPU, safe mode, and approved-only builds) and all linters;
+`just ci` adds CPU diagnostics and same-host benchmark comparison.
+`just test-aws-lc` and `just test-openssl` run the unit suite against one
+family. `just bench` measures the primitives, `just bench-openssl` measures the
+same rows against OpenSSL, and `just fuzz LIMIT` fuzzes the native key loaders
+with the built-in runner.
 
 ## License
 
-MIT. See `LICENSE`. The aarch64 AES-GCM assembly carries the AWS-LC notices in `THIRD_PARTY_NOTICES.md`.
+MIT. See `LICENSE`. Third-party assembly kernels and derived implementations
+carry their upstream notices in `THIRD_PARTY_NOTICES.md`.
