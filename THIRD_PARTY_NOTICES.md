@@ -236,30 +236,38 @@ PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
-## AWS-LC AES-GCM x86_64 kernels
+## AWS-LC and OpenSSL AES-GCM x86_64 kernels
 
-`src/aes_gcm_x86_64.S`, `src/aes_gcm_x86_64_avx512.S`, and
-`src/aes_gcm_x86_64.zig` are derived from AWS-LC **v5.14.0**, commit
+`src/aes_gcm_x86_64.S` and the SSE composition in `src/aes_gcm_x86_64.zig` are
+derived from AWS-LC **v5.14.0**, commit
 **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
 - `crypto/fipsmodule/modes/asm/aesni-gcm-x86_64.pl` and its generated
   `generated-src/linux-x86_64/crypto/fipsmodule/aesni-gcm-x86_64.S`
   (OpenSSL Apache-2.0)
-- `crypto/fipsmodule/modes/asm/aesni-gcm-avx512.pl` and its generated
-  `generated-src/linux-x86_64/crypto/fipsmodule/aesni-gcm-avx512.S`
-  (Intel Apache-2.0, based on Intel Multi-Buffer Crypto for IPsec Library v1.1)
 - `crypto/fipsmodule/modes/asm/ghash-x86_64.pl` and its generated assembly
   (OpenSSL Apache-2.0)
 - `crypto/fipsmodule/aes/asm/aesni-x86_64.pl` and its generated assembly
   (OpenSSL Apache-2.0)
 - `crypto/fipsmodule/modes/gcm.c` (OpenSSL Apache-2.0; Zig composition)
 
+`src/aes_gcm_x86_64_avx512_openssl.S` and the AVX-512 composition in
+`src/aes_gcm_x86_64.zig` are derived from **OpenSSL 3.5.9**:
+
+- `crypto/modes/asm/aes-gcm-avx512.pl` (OpenSSL/Intel Apache-2.0, based on Intel
+  Multi-Buffer Crypto for IPsec Library v1.1), generated for GNU as with
+  `perl crypto/modes/asm/aes-gcm-avx512.pl elf aes-gcm-avx512.s`
+- `providers/implementations/ciphers/cipher_aes_gcm_hw_vaes_avx512.inc`
+  (OpenSSL/Intel Apache-2.0; Zig context and partial-block composition)
+
 The files retain the source copyright and SPDX headers and record the Zig
 changes. Symbols are namespaced, dispatch/CET wrappers and AES-192 are removed
 from the SSE file, and its H table stops after the entries needed by the 6x
 kernel. The AVX-512 file retains its generated CFI and sixteen-entry H-table
-initialization. The stitched encrypt/decrypt arithmetic and hardware key
-expansion are unchanged.
+initialization, set-IV, AAD, encrypt/decrypt, finalization, and multiply entry
+points. OpenSSL capability-vector dispatch is replaced by Zig CPUID/XCR0
+detection, and a non-executable-stack note is added. The stitched arithmetic
+and hardware key expansion are unchanged.
 
 ### AWS-LC NOTICE
 
@@ -273,7 +281,7 @@ Commit: 7821a7544c6dce1bb5fc927aa273d4ee7a536988
 
 ### Intel Apache License 2.0
 
-Copyright (C) 2022 Intel Corporation
+Copyright (c) 2021, Intel Corporation. All Rights Reserved.
 
 Original author: Tomasz Kantecki <tomasz.kantecki@intel.com>.
 
@@ -288,6 +296,8 @@ Copyright 2009-2016 The OpenSSL Project Authors. All Rights Reserved.
 Copyright 2010-2016 The OpenSSL Project Authors. All Rights Reserved.
 
 Copyright 2013-2016 The OpenSSL Project Authors. All Rights Reserved.
+
+Copyright 2021-2026 The OpenSSL Project Authors. All Rights Reserved.
 
 The Apache License 2.0 is reproduced below.
 

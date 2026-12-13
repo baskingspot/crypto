@@ -1,14 +1,15 @@
 // Copyright (c) 2008 The OpenSSL Project. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988).
+// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988)
+// and OpenSSL 3.5.9.
 
 //! AES-GCM composition for the x86_64 stitched kernels.
 //!
-//! AAD, the length block, and authentication stay here, outside the assembly
-//! kernels, as in AWS-LC. The AVX-512/VAES kernel handles every block, partial
-//! tail included, and leaves the final multiply to the caller; the SSE 6x path
-//! and std remain its runtime fallbacks.
+//! The AVX-512/VAES path follows OpenSSL's provider composition: its assembly
+//! initializes the H table and counter, handles full AAD blocks and the whole
+//! payload, and finalizes the partial multiply, length block, and tag. The
+//! AWS-LC SSE 6x path and std remain its runtime fallbacks.
 const std = @import("std");
 const builtin = @import("builtin");
 const crypto = std.crypto;
@@ -27,9 +28,9 @@ const AesKey = extern struct {
     rounds: u32,
 };
 
-// The AVX-512 kernel uses this prefix of AWS-LC's GCM128_CONTEXT. Its H table
-// starts at byte 80 and contains sixteen powers of H, unlike the six used by
-// the SSE kernel.
+// OpenSSL and AWS-LC share this GCM128_CONTEXT prefix. OpenSSL's AVX-512
+// kernel uses the H field at byte 80 and the sixteen-power H table at byte 96;
+// the SSE kernel uses only the table prefix needed by its 6x loop.
 const GcmContext = extern struct {
     counter: [block_length]u8,
     partial_block: [block_length]u8,
@@ -37,6 +38,7 @@ const GcmContext = extern struct {
     ad_len: u64,
     message_len: u64,
     xi: [block_length]u8,
+    h: [block_length]u8,
     table: HTable align(16),
 };
 
@@ -45,8 +47,9 @@ comptime {
     assert(@offsetOf(AesKey, "rounds") == 240);
     assert(@sizeOf(HTable) == 256);
     assert(@offsetOf(GcmContext, "xi") == 64);
-    assert(@offsetOf(GcmContext, "table") == 80);
-    assert(@sizeOf(GcmContext) == 336);
+    assert(@offsetOf(GcmContext, "h") == 80);
+    assert(@offsetOf(GcmContext, "table") == 96);
+    assert(@sizeOf(GcmContext) == 352);
 }
 
 extern fn baskingspot_aes_set_encrypt_key_x86_64(
@@ -61,12 +64,24 @@ extern fn baskingspot_aes_encrypt_x86_64(
 ) callconv(.c) void;
 extern fn baskingspot_gcm_init_x86_64(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
 extern fn baskingspot_gcm_gmult_x86_64(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
-extern fn baskingspot_gcm_init_avx512(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
-extern fn baskingspot_gcm_gmult_avx512(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
+extern fn baskingspot_aes_gcm_init_avx512(key: *const AesKey, context: *GcmContext) callconv(.c) void;
+extern fn baskingspot_aes_gcm_setiv_avx512(
+    key: *const AesKey,
+    context: *GcmContext,
+    iv: [*]const u8,
+    iv_len: usize,
+) callconv(.c) void;
+extern fn baskingspot_aes_gcm_update_aad_avx512(
+    context: *GcmContext,
+    ad: [*]const u8,
+    ad_len: usize,
+) callconv(.c) void;
+extern fn baskingspot_aes_gcm_finalize_avx512(context: *GcmContext, partial_len: c_uint) callconv(.c) void;
+extern fn baskingspot_gcm_gmult_avx512(xi: *[block_length]u8, context: *const GcmContext) callconv(.c) void;
 extern fn baskingspot_aes_gcm_encrypt_avx512(
     key: *const AesKey,
     context: *GcmContext,
-    partial_len: *c_uint,
+    partial_len: *u64,
     input: [*]const u8,
     len: usize,
     output: [*]u8,
@@ -74,7 +89,7 @@ extern fn baskingspot_aes_gcm_encrypt_avx512(
 extern fn baskingspot_aes_gcm_decrypt_avx512(
     key: *const AesKey,
     context: *GcmContext,
-    partial_len: *c_uint,
+    partial_len: *u64,
     input: [*]const u8,
     len: usize,
     output: [*]u8,
@@ -221,7 +236,7 @@ const State = struct {
 fn absorbBlock(state: *State, block: *const [block_length]u8) void {
     for (&state.context.xi, block) |*left, right| left.* ^= right;
     if (state.avx512) {
-        baskingspot_gcm_gmult_avx512(&state.context.xi, &state.context.table);
+        baskingspot_gcm_gmult_avx512(&state.context.xi, &state.context);
     } else {
         baskingspot_gcm_gmult_x86_64(&state.context.xi, &state.context.table);
     }
@@ -243,28 +258,39 @@ fn init(ad: []const u8, npub: [12]u8, secret: anytype) State {
     result.key = expandKey(secret);
     result.context = mem.zeroes(GcmContext);
     result.avx512 = kernelPath() == kernel_avx512;
+    if (result.avx512) {
+        baskingspot_aes_gcm_init_avx512(&result.key, &result.context);
+        // setiv stores E(K,J0) in tag_mask and byte-reversed, pre-increment J0
+        // in counter, exactly as OpenSSL's vaes_gcm_setiv composition requires.
+        baskingspot_aes_gcm_setiv_avx512(&result.key, &result.context, &npub, npub.len);
+        result.context.ad_len = ad.len;
+
+        // OpenSSL's update_aad entry takes full blocks. Its provider XORs a
+        // trailing partial AAD block into reflected Xi and reduces it before
+        // payload processing (or as the first step of finalization).
+        const full_len = ad.len & ~@as(usize, block_length - 1);
+        if (full_len != 0) {
+            baskingspot_aes_gcm_update_aad_avx512(&result.context, ad.ptr, full_len);
+        }
+        for (ad[full_len..], 0..) |byte, i| result.context.xi[block_length - 1 - i] ^= byte;
+        if (full_len != ad.len) {
+            baskingspot_gcm_gmult_avx512(&result.context.xi, &result.context);
+        }
+        return result;
+    }
+
     result.context.counter[0..12].* = npub;
     mem.writeInt(u32, result.context.counter[12..16], 1, .big);
     result.context.tag_mask = encryptBlock(&result.key, &result.context.counter);
-    if (result.avx512) {
-        // The AVX-512 kernel keeps Yi byte-reversed and pre-increment, the
-        // layout gcm_setiv_avx512 builds; the SSE kernel keeps it big-endian
-        // and post-increment.
-        mem.reverse(u8, &result.context.counter);
-    } else {
-        mem.writeInt(u32, result.context.counter[12..16], 2, .big);
-    }
+    // The SSE kernel keeps Yi big-endian and post-increment.
+    mem.writeInt(u32, result.context.counter[12..16], 2, .big);
     const h = encryptBlock(&result.key, &@splat(0));
     // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
     var h_swapped: [block_length]u8 = undefined;
     inline for (0..2) |half| {
         inline for (0..8) |i| h_swapped[half * 8 + i] = h[half * 8 + 7 - i];
     }
-    if (result.avx512) {
-        baskingspot_gcm_init_avx512(&result.context.table, &h_swapped);
-    } else {
-        baskingspot_gcm_init_x86_64(&result.context.table, &h_swapped);
-    }
+    baskingspot_gcm_init_x86_64(&result.context.table, &h_swapped);
     absorb(&result, ad);
     return result;
 }
@@ -299,12 +325,14 @@ fn crypt(
     const full_len = input.len & ~@as(usize, block_length - 1);
     var offset: usize = 0;
     if (state.avx512) {
-        // The AVX-512 entries use AWS-LC's six-argument ABI and accept any
-        // length, partial block included. They return the partial length and
-        // leave the partial ciphertext in xi without a reduction, which is
-        // the caller's to apply.
+        // OpenSSL's six-argument ABI accepts the whole input, including a
+        // partial tail. The caller owns message_len; the kernel returns the
+        // partial length and leaves that tail unreduced in Xi. Although the C
+        // declaration is unsigned int *, the assembly accesses mres/ares as
+        // one 64-bit slot, so reserve and zero both 32-bit halves.
+        state.context.message_len = input.len;
+        var partial_len: u64 = 0;
         if (input.len != 0) {
-            var partial_len: c_uint = 0;
             if (is_decrypt) {
                 baskingspot_aes_gcm_decrypt_avx512(
                     &state.key,
@@ -324,11 +352,12 @@ fn crypt(
                     output.ptr,
                 );
             }
-            if (partial_len != 0) {
-                baskingspot_gcm_gmult_avx512(&state.context.xi, &state.context.table);
-            }
         }
-        return finalTag(&state, ad.len, input.len);
+        // finalize first reduces a non-zero partial tail, then absorbs the
+        // AAD/message bit lengths and XORs E(K,J0), in that order.
+        assert(partial_len < block_length);
+        baskingspot_aes_gcm_finalize_avx512(&state.context, @intCast(partial_len));
+        return state.context.xi;
     }
     if (full_len >= if (is_decrypt) 96 else 288) {
         // The SSE entries retain AWS-LC's byte-length ABI. Decrypt accepts at

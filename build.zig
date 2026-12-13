@@ -65,7 +65,7 @@ pub fn build(b: *Build) void {
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512.S"));
+    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512_openssl.S"));
     if (native_crypto and chacha_armv8) mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/chacha20_poly1305_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/chacha20_avx512_x86_64.S"));
@@ -118,7 +118,7 @@ pub fn build(b: *Build) void {
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512.S"));
+    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512_openssl.S"));
     if (chacha_armv8) test_mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/chacha20_poly1305_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/chacha20_avx512_x86_64.S"));
@@ -182,7 +182,7 @@ pub fn build(b: *Build) void {
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512.S"));
+        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512_openssl.S"));
         if (native_crypto and chacha_armv8) bench_mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/chacha20_poly1305_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/chacha20_avx512_x86_64.S"));
