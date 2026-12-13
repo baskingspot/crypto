@@ -64,6 +64,7 @@ pub fn build(b: *Build) void {
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
+    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/keccak1600_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/keccak1600_avx2_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
@@ -119,6 +120,7 @@ pub fn build(b: *Build) void {
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
+    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/keccak1600_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/keccak1600_avx2_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
@@ -185,6 +187,7 @@ pub fn build(b: *Build) void {
             b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"),
         );
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
+        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/keccak1600_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/keccak1600_avx2_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));

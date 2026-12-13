@@ -14,6 +14,7 @@ pub const compiled = armv8_compiled or x86_64_compiled;
 
 extern fn baskingspot_keccak1600_permute_armv8(state: *[25]u64) callconv(.c) void;
 extern fn baskingspot_keccak1600_permute_armv8_ce(state: *[25]u64) callconv(.c) void;
+extern fn baskingspot_keccak1600_permute_x86_64(state: *[25]u64) callconv(.c) void;
 extern fn baskingspot_keccak1600_permute_avx2(state: *[25]u64) callconv(.c) void;
 
 const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
@@ -69,6 +70,7 @@ fn x86Avx2Available() bool {
 
 var sha3_available_state = std.atomic.Value(u8).init(0);
 var avx2_available_state = std.atomic.Value(u8).init(0);
+var avx2_preferred_state = std.atomic.Value(u8).init(0);
 
 fn cachedAvailable(state: *std.atomic.Value(u8), comptime detect: fn () bool) bool {
     switch (state.load(.acquire)) {
@@ -81,13 +83,35 @@ fn cachedAvailable(state: *std.atomic.Value(u8), comptime detect: fn () bool) bo
     return enabled;
 }
 
+fn x86Avx2Preferred() bool {
+    if (!cachedAvailable(&avx2_available_state, x86Avx2Available)) return false;
+    // OpenSSL's kernel explicitly avoids Ryzen: two AVX2 instructions per
+    // cycle make the scalar core faster there (keccak1600-avx2.pl).
+    const vendor = cpuid(0, 0);
+    const authentic_amd = vendor.ebx == 0x68747541 and
+        vendor.edx == 0x69746e65 and vendor.ecx == 0x444d4163;
+    return !authentic_amd;
+}
+
 pub fn available() bool {
-    if (comptime armv8_compiled) return true;
-    if (comptime x86_64_compiled) return cachedAvailable(&avx2_available_state, x86Avx2Available);
+    if (comptime armv8_compiled or x86_64_compiled) return true;
     return false;
 }
 
 const Portable = std.crypto.core.keccak.KeccakF(1600);
+
+fn permuteAvx2(state: *Portable) void {
+    // OpenSSL's AVX2 kernel keeps lanes 5..23 in its jagged internal order.
+    // Convert at the permutation boundary; the sponge uses FIPS 202 order.
+    const layout = [25]u5{
+        0,  1,  2, 3,  4,  10, 20, 5, 15, 16, 7,  23, 14,
+        11, 22, 8, 19, 21, 17, 13, 9, 6,  12, 18, 24,
+    };
+    var internal: [25]u64 = undefined;
+    inline for (layout, 0..) |source, i| internal[i] = state.st[source];
+    baskingspot_keccak1600_permute_avx2(&internal);
+    inline for (layout, 0..) |source, i| state.st[source] = internal[i];
+}
 
 fn permute(state: *Portable) void {
     if (!@inComptime()) {
@@ -98,20 +122,10 @@ fn permute(state: *Portable) void {
             return baskingspot_keccak1600_permute_armv8(&state.st);
         }
         if (comptime x86_64_compiled) {
-            if (cachedAvailable(&avx2_available_state, x86Avx2Available)) {
-                // OpenSSL's AVX2 kernel keeps lanes 5..23 in its jagged
-                // internal order. Convert at the permutation boundary; the
-                // sponge itself always uses FIPS 202's linear lane order.
-                const layout = [25]u5{
-                    0,  1,  2, 3,  4,  10, 20, 5, 15, 16, 7,  23, 14,
-                    11, 22, 8, 19, 21, 17, 13, 9, 6,  12, 18, 24,
-                };
-                var internal: [25]u64 = undefined;
-                inline for (layout, 0..) |source, i| internal[i] = state.st[source];
-                baskingspot_keccak1600_permute_avx2(&internal);
-                inline for (layout, 0..) |source, i| state.st[source] = internal[i];
-                return;
+            if (cachedAvailable(&avx2_preferred_state, x86Avx2Preferred)) {
+                return permuteAvx2(state);
             }
+            return baskingspot_keccak1600_permute_x86_64(&state.st);
         }
     }
     state.permute();
@@ -324,6 +338,27 @@ test "ML-KEM assembly Keccak permutation matches portable" {
     var expected = actual;
     expected.permute();
     permute(&actual);
+    try testing.expectEqualSlices(u64, &expected.st, &actual.st);
+}
+
+test "ML-KEM scalar x86_64 Keccak permutation matches portable" {
+    if (comptime !x86_64_compiled) return error.SkipZigTest;
+    var actual: Portable = .{};
+    for (&actual.st, 0..) |*word, i| word.* = @as(u64, i) *% 0x9e3779b97f4a7c15;
+    var expected = actual;
+    expected.permute();
+    baskingspot_keccak1600_permute_x86_64(&actual.st);
+    try testing.expectEqualSlices(u64, &expected.st, &actual.st);
+}
+
+test "ML-KEM AVX2 Keccak permutation matches portable" {
+    if (comptime !x86_64_compiled) return error.SkipZigTest;
+    if (!cachedAvailable(&avx2_available_state, x86Avx2Available)) return error.SkipZigTest;
+    var actual: Portable = .{};
+    for (&actual.st, 0..) |*word, i| word.* = @as(u64, i) *% 0x9e3779b97f4a7c15;
+    var expected = actual;
+    expected.permute();
+    permuteAvx2(&actual);
     try testing.expectEqualSlices(u64, &expected.st, &actual.st);
 }
 

@@ -113,11 +113,14 @@ AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
 
 ## OpenSSL Keccak-f[1600] kernels
 
-`src/keccak1600_armv8.S`, `src/keccak1600_avx2_x86_64.S`, and the dispatch in
-`src/mlkem_keccak.zig` are derived from **OpenSSL 3.5.9**:
+`src/keccak1600_armv8.S`, `src/keccak1600_x86_64.S`,
+`src/keccak1600_avx2_x86_64.S`, and the dispatch in `src/mlkem_keccak.zig` are
+derived from **OpenSSL 3.5.9**:
 
 - `crypto/sha/asm/keccak1600-armv8.pl` (Apache-2.0), generated for GNU as with
   `perl crypto/sha/asm/keccak1600-armv8.pl linux64`
+- `crypto/sha/asm/keccak1600-x86_64.pl` (Apache-2.0), generated for GNU as with
+  `perl crypto/sha/asm/keccak1600-x86_64.pl elf`
 - `crypto/sha/asm/keccak1600-avx2.pl` (Apache-2.0), generated for GNU as with
   `perl crypto/sha/asm/keccak1600-avx2.pl elf`
 
@@ -125,8 +128,9 @@ Only the permutation kernels and constants are included. Symbols are
 namespaced, PAC/dispatch wrappers are removed, and the x86_64 entry point is a
 load/store wrapper around the original AVX2 core. The Zig shim converts the
 AVX2 kernel's jagged lane layout at the permutation boundary and performs
-HWCAP or CPUID/OSXSAVE/XGETBV runtime detection. The OpenSSL Apache License 2.0
-is reproduced below.
+HWCAP or CPUID/OSXSAVE/XGETBV runtime detection. AMD x86_64 CPUs use the scalar
+kernel, as recommended by the AVX2 source; other capable x86_64 CPUs use AVX2.
+The OpenSSL Apache License 2.0 is reproduced below.
 
 ## Zig ML-KEM implementation
 
