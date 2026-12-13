@@ -691,6 +691,50 @@ test "backend.sign: RSA-PSS SHA-512 signature verifies natively" {
     );
 }
 
+// RFC 8017 §8.1 — native and libcrypto are independent PSS producers and
+// verifiers. Cross-check both directions for every TLS RSA-PSS hash.
+test "backend.native differential: RSA-PSS cross-verifies with libcrypto" {
+    var linked_private = try backend.sign.privateKeyFromPem(rsa_pss_key_pem);
+    defer backend.sign.freeKey(&linked_private);
+    var native_private = try backend_native.privateKeyFromPem(rsa_pss_key_pem);
+    defer backend_native.freeEcKey(&native_private);
+    var native_public: backend_native.pkey = .{
+        .rsa_public = native_private.rsa_private.publicKey(),
+    };
+    defer backend_native.freeEcKey(&native_public);
+
+    inline for (.{
+        SignatureAlgorithm.rsa_pss_sha256,
+        SignatureAlgorithm.rsa_pss_sha384,
+        SignatureAlgorithm.rsa_pss_sha512,
+    }) |scheme| {
+        const msg = "native/libcrypto RSA-PSS differential";
+        var native_buf: [512]u8 = undefined;
+        const native_sig = try backend_native.signatureSign(
+            native_private,
+            scheme,
+            msg,
+            &native_buf,
+            .random,
+        );
+        try verifyRsaPssWithLibcrypto(linked_private, scheme, msg, native_sig);
+
+        var linked_buf: [512]u8 = undefined;
+        const linked_sig = try backend.sign.sign(
+            linked_private,
+            scheme,
+            msg,
+            &linked_buf,
+            .random,
+        );
+        try backend_native.signatureVerify(native_public, scheme, msg, linked_sig);
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            backend_native.signatureVerify(native_public, scheme, "wrong message", linked_sig),
+        );
+    }
+}
+
 // RFC 8446 §4.4.3 — the signing output buffer must be large enough or the
 // backend returns BufferTooShort without truncation.
 test "backend.sign: BufferTooShort on undersized output" {

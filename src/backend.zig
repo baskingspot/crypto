@@ -514,7 +514,7 @@ test "primitive availability follows the active provider" {
     for (std.enums.values(SignatureAlgorithm)) |scheme| {
         const expected = switch (scheme) {
             .ecdsa_p256_sha256, .ecdsa_p384_sha384 => true,
-            .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => active != .native,
+            .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => true,
             else => false,
         };
         try testing.expectEqual(expected, supportsScheme(scheme));

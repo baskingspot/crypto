@@ -2,8 +2,7 @@
 //!
 //! This backend is for development and iteration, not production. No performance
 //! comparison against libcrypto or independent security review exists.
-//! RSA signing and encrypted PEM remain unsupported. RSA
-//! verification runs in `certificate_parser.zig`, outside this seam.
+//! Legacy encrypted PEM remains unsupported; PBES2 PKCS#8 is supported.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
@@ -21,6 +20,7 @@ const chacha20_poly1305_armv8 = @import("../chacha20_poly1305_armv8.zig");
 const chacha20_poly1305_x86_64 = @import("../chacha20_poly1305_x86_64.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
+const rsa = @import("../rsa.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
 const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
 const P256 = crypto.ecc.P256;
@@ -38,7 +38,12 @@ pub fn supportsCurve(curve: CurveId) bool {
 
 pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
     return switch (scheme) {
-        .ecdsa_p256_sha256, .ecdsa_p384_sha384 => true,
+        .ecdsa_p256_sha256,
+        .ecdsa_p384_sha384,
+        .rsa_pss_sha256,
+        .rsa_pss_sha384,
+        .rsa_pss_sha512,
+        => true,
         else => false,
     };
 }
@@ -52,6 +57,7 @@ pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
 pub const sha2 = crypto.hash.sha2;
 const Sha256 = sha2.Sha256;
 const Sha384 = sha2.Sha384;
+const Sha512 = sha2.Sha512;
 
 pub const Error = error{ IdentityElement, LibcryptoFailed };
 pub const KemError = Error || error{UnsupportedPrimitive};
@@ -389,6 +395,8 @@ pub const pkey = union(enum) {
     p384_private: [48]u8,
     p384_public: [97]u8,
     ed25519_private: ed25519.KeyPair,
+    rsa_private: rsa.PrivateKey,
+    rsa_public: rsa.PublicKey,
 };
 pub const EcKey = pkey;
 
@@ -683,6 +691,7 @@ pub const SignatureError = error{
     InvalidEncoding,
     LibcryptoFailed,
     SignatureVerificationFailed,
+    SigningFailed,
     UnsupportedPrimitive,
     UnsupportedSignatureAlgorithm,
 };
@@ -706,7 +715,9 @@ pub const KeyLoadError = SignatureError || error{
     PemLabelMismatch,
     PrivateKeyTooLarge,
     PublicKeyMismatch,
-    RsaUnsupported,
+    RsaMultiPrimeUnsupported,
+    RsaPssParametersUnsupported,
+    UnsupportedModulusLength,
     UnsupportedCurve,
     UnsupportedKeyAlgorithm,
     UnsupportedPemLabel,
@@ -786,6 +797,16 @@ fn readVersion(reader: *DerReader, expected: u8) KeyLoadError!void {
     if (version.len != 1 or version[0] != expected) return error.InvalidDer;
 }
 
+fn readPositiveInteger(reader: *DerReader) KeyLoadError![]const u8 {
+    const raw = reader.content(try reader.read(.integer));
+    if (raw.len == 0 or raw[0] & 0x80 != 0) return error.InvalidDer;
+    if (raw.len > 1 and raw[0] == 0) {
+        if (raw[1] & 0x80 == 0) return error.InvalidDer;
+        return raw[1..];
+    }
+    return raw;
+}
+
 const EcCurve = enum { p256, p384 };
 
 const oid_rsa_encryption = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01 };
@@ -804,14 +825,21 @@ fn curveFromOid(oid: []const u8) KeyLoadError!EcCurve {
 const PrivateKeyAlgorithm = union(enum) {
     ec: EcCurve,
     ed25519,
+    rsa,
 };
 
 fn parsePrivateKeyAlgorithm(contents: []const u8) KeyLoadError!PrivateKeyAlgorithm {
     var reader: DerReader = .{ .bytes = contents };
     const algorithm_element = try reader.read(.object_identifier);
     const algorithm = reader.content(algorithm_element);
-    if (mem.eql(u8, algorithm, &oid_rsa_encryption) or
-        mem.eql(u8, algorithm, &oid_rsassa_pss)) return error.RsaUnsupported;
+    if (mem.eql(u8, algorithm, &oid_rsa_encryption)) {
+        // RFC 8017 §A.1 — rsaEncryption parameters are NULL.
+        const parameters = reader.content(try reader.read(.null));
+        if (parameters.len != 0 or !reader.done()) return error.InvalidDer;
+        return .rsa;
+    }
+    if (mem.eql(u8, algorithm, &oid_rsassa_pss))
+        return error.RsaPssParametersUnsupported;
     if (mem.eql(u8, algorithm, &oid_ed25519)) {
         // RFC 8410 §3 — Ed25519 AlgorithmIdentifier parameters are absent.
         if (!reader.done()) return error.InvalidDer;
@@ -926,6 +954,38 @@ fn sec1PrivateKeyFromDer(der: []const u8, outer_curve: ?EcCurve) KeyLoadError!pk
     return key;
 }
 
+fn rsaPrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
+    // RFC 8017 §A.1.2 — two-prime RSAPrivateKey. CRT values are validated
+    // as positive DER integers but the constant-time signer uses n, e, d.
+    var reader = try derBody(der);
+    const version = reader.content(try reader.read(.integer));
+    if (version.len != 1) return error.InvalidDer;
+    if (version[0] == 1) return error.RsaMultiPrimeUnsupported;
+    if (version[0] != 0) return error.InvalidDer;
+    const modulus = try readPositiveInteger(&reader);
+    const exponent = try readPositiveInteger(&reader);
+    const private_exponent = try readPositiveInteger(&reader);
+    const prime1 = try readPositiveInteger(&reader);
+    const prime2 = try readPositiveInteger(&reader);
+    _ = try readPositiveInteger(&reader); // exponent1
+    _ = try readPositiveInteger(&reader); // exponent2
+    _ = try readPositiveInteger(&reader); // coefficient
+    if (!reader.done()) return error.InvalidDer;
+
+    const key = rsa.PrivateKey.fromBytes(
+        modulus,
+        exponent,
+        private_exponent,
+        prime1,
+        prime2,
+    ) catch |err| return switch (err) {
+        error.InvalidEncoding => error.InvalidDer,
+        error.InvalidPublicKey, error.InvalidPrivateKey => error.InvalidPrivateKey,
+        error.UnsupportedModulusLength => error.UnsupportedModulusLength,
+    };
+    return .{ .rsa_private = key };
+}
+
 fn pkcs8PrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
     // RFC 5208 §5 — PrivateKeyInfo version 0, AlgorithmIdentifier, and an
     // OCTET STRING containing the algorithm-specific private-key structure.
@@ -941,6 +1001,7 @@ fn pkcs8PrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
     return switch (algorithm) {
         .ec => |curve| sec1PrivateKeyFromDer(private_key, curve),
         .ed25519 => ed25519KeyFromPkcs8(private_key),
+        .rsa => rsaPrivateKeyFromDer(private_key),
     };
 }
 
@@ -953,15 +1014,19 @@ pub fn privateKeyFromDer(der: []const u8) KeyLoadError!pkey {
             second.identifier.pc == .constructed and
             second.identifier.tag == .sequence) return pkcs8PrivateKeyFromDer(der);
         // PKCS#1 RSAPrivateKey has the modulus where PKCS#8 has an
-        // AlgorithmIdentifier. Identify the capability before parsing RSA.
+        // AlgorithmIdentifier.
         if (second.identifier.class == .universal and
             second.identifier.pc == .primitive and
-            second.identifier.tag == .integer) return error.RsaUnsupported;
+            second.identifier.tag == .integer) return rsaPrivateKeyFromDer(der);
     }
     if (version.len == 1 and version[0] == 1 and
         second.identifier.class == .universal and
-        second.identifier.pc == .primitive and
-        second.identifier.tag == .octetstring) return sec1PrivateKeyFromDer(der, null);
+        second.identifier.pc == .primitive)
+    {
+        if (second.identifier.tag == .octetstring)
+            return sec1PrivateKeyFromDer(der, null);
+        if (second.identifier.tag == .integer) return rsaPrivateKeyFromDer(der);
+    }
     return error.InvalidDer;
 }
 
@@ -1242,11 +1307,12 @@ fn privateKeyFromPemInner(pem: []const u8, password: ?[]const u8) KeyLoadError!p
         }
         if (mem.find(u8, block.body, "Proc-Type: 4,ENCRYPTED") != null)
             return error.EncryptedPrivateKeyUnsupported;
-        if (mem.eql(u8, block.label, "RSA PRIVATE KEY")) return error.RsaUnsupported;
 
-        const Format = enum { pkcs8, sec1 };
+        const Format = enum { pkcs8, pkcs1, sec1 };
         const format: Format = if (mem.eql(u8, block.label, "PRIVATE KEY"))
             .pkcs8
+        else if (mem.eql(u8, block.label, "RSA PRIVATE KEY"))
+            .pkcs1
         else if (mem.eql(u8, block.label, "EC PRIVATE KEY"))
             .sec1
         else {
@@ -1261,6 +1327,7 @@ fn privateKeyFromPemInner(pem: []const u8, password: ?[]const u8) KeyLoadError!p
         };
         return switch (format) {
             .pkcs8 => pkcs8PrivateKeyFromDer(der[0..der_len]),
+            .pkcs1 => rsaPrivateKeyFromDer(der[0..der_len]),
             .sec1 => sec1PrivateKeyFromDer(der[0..der_len], null),
         };
     }
@@ -1272,6 +1339,7 @@ pub fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
         .p256_private, .p256_public => .ecdsa_p256_sha256,
         .p384_private, .p384_public => .ecdsa_p384_sha384,
         .ed25519_private => .ed25519,
+        .rsa_private, .rsa_public => .rsa_pss_sha256,
     };
 }
 
@@ -1315,6 +1383,15 @@ pub fn privateKeyPairsWithCertificate(
             const public_key = keypair.public_key.toBytes();
             return mem.eql(u8, &public_key, leaf.pubKey());
         },
+        .rsa_private => |*private| {
+            switch (leaf.pub_key_algo) {
+                .rsaEncryption => {},
+                else => return false,
+            }
+            const public = rsa.PublicKey.fromDer(leaf.pubKey()) catch return false;
+            return private.modulus_len == public.modulus_len and
+                private.n.toUint().eql(public.n.toUint()) and private.e.eql(public.e);
+        },
         else => return false,
     }
 }
@@ -1342,6 +1419,20 @@ fn signatureSignEcdsa(
     };
 }
 
+fn signatureSignRsaPss(
+    key: *const rsa.PrivateKey,
+    scheme: SignatureAlgorithm,
+    msg: []const u8,
+    out: []u8,
+) SignError![]const u8 {
+    return switch (scheme) {
+        .rsa_pss_sha256 => key.signPss(Sha256, msg, out),
+        .rsa_pss_sha384 => key.signPss(Sha384, msg, out),
+        .rsa_pss_sha512 => key.signPss(Sha512, msg, out),
+        else => error.LibcryptoFailed,
+    };
+}
+
 pub fn signatureSign(
     key: pkey,
     scheme: SignatureAlgorithm,
@@ -1349,13 +1440,6 @@ pub fn signatureSign(
     out: []u8,
     nonce_mode: NonceMode,
 ) SignError![]const u8 {
-    switch (scheme) {
-        .rsa_pss_sha256,
-        .rsa_pss_sha384,
-        .rsa_pss_sha512,
-        => return error.UnsupportedPrimitive,
-        else => {},
-    }
     return switch (key) {
         .p256_private => |*secret| switch (scheme) {
             .ecdsa_p256_sha256 => signatureSignEcdsa(
@@ -1379,6 +1463,21 @@ pub fn signatureSign(
             ),
             else => error.LibcryptoFailed,
         },
+        .rsa_private => |*private| signatureSignRsaPss(private, scheme, msg, out),
+        else => error.LibcryptoFailed,
+    };
+}
+
+fn signatureVerifyRsaPss(
+    key: *const rsa.PublicKey,
+    scheme: SignatureAlgorithm,
+    msg: []const u8,
+    signature: []const u8,
+) SignatureError!void {
+    return switch (scheme) {
+        .rsa_pss_sha256 => key.verifyPss(Sha256, msg, signature),
+        .rsa_pss_sha384 => key.verifyPss(Sha384, msg, signature),
+        .rsa_pss_sha512 => key.verifyPss(Sha512, msg, signature),
         else => error.LibcryptoFailed,
     };
 }
@@ -1389,13 +1488,6 @@ pub fn signatureVerify(
     msg: []const u8,
     signature: []const u8,
 ) SignatureError!void {
-    switch (scheme) {
-        .rsa_pss_sha256,
-        .rsa_pss_sha384,
-        .rsa_pss_sha512,
-        => return error.UnsupportedPrimitive,
-        else => {},
-    }
     return switch (key) {
         .p256_public => |*public_key| switch (scheme) {
             .ecdsa_p256_sha256 => ecdsa.Ecdsa(P256, Sha256).verify(
@@ -1413,6 +1505,11 @@ pub fn signatureVerify(
             ),
             else => error.LibcryptoFailed,
         },
+        .rsa_private => |*private| {
+            const public = private.publicKey();
+            return signatureVerifyRsaPss(&public, scheme, msg, signature);
+        },
+        .rsa_public => |*public| signatureVerifyRsaPss(public, scheme, msg, signature),
         else => error.LibcryptoFailed,
     };
 }
@@ -1656,27 +1753,100 @@ test "native PKCS#8 loads the same Ed25519 seed from PEM and DER" {
     try testing.expectEqualSlices(u8, &pem_public, &der_public);
 }
 
-// RFC 5208 §5 and RFC 8017 §A.1.1 — RSA containers are recognized as RSA.
-// Unsupported curves are capability failures too, not malformed DER (#215/#216).
+// RFC 5208 §5 and RFC 8017 §A.1.2 — both RSA containers load the same key.
+// PSS signatures are raw modulus-width octets and every TLS hash round-trips.
+test "native RSA loads PEM and DER and signs PSS" {
+    // ziglint-ignore: Z007 -- Fixture imports stay test-local for published packages (#66).
+    const fixtures = @import("fixtures");
+    var pem_key = try privateKeyFromPem(fixtures.rsa_pss_key_pem);
+    defer freeEcKey(&pem_key);
+    var der_key = try privateKeyFromDer(&fixtures.native_rsa_pkcs1_der);
+    defer freeEcKey(&der_key);
+    var pkcs1_key = try privateKeyFromPem(fixtures.rsa_pkcs1_key_pem);
+    defer freeEcKey(&pkcs1_key);
+    try testing.expectEqual(SignatureAlgorithm.rsa_pss_sha256, try keyScheme(pem_key));
+    try testing.expect(pem_key.rsa_private.n.toUint().eql(der_key.rsa_private.n.toUint()));
+    try testing.expect(pem_key.rsa_private.d.eql(der_key.rsa_private.d));
+    try testing.expect(pem_key.rsa_private.d.eql(pkcs1_key.rsa_private.d));
+    try testing.expect(try privateKeyPairsWithCertificate(pem_key, &fixtures.rsa_pss_cert_der));
+
+    const public = pem_key.rsa_private.publicKey();
+    var public_key: pkey = .{ .rsa_public = public };
+    defer freeEcKey(&public_key);
+    inline for (.{
+        SignatureAlgorithm.rsa_pss_sha256,
+        SignatureAlgorithm.rsa_pss_sha384,
+        SignatureAlgorithm.rsa_pss_sha512,
+    }) |scheme| {
+        const msg = "native RSA-PSS round trip";
+        var signature_buf: [rsa.max_modulus_len]u8 = undefined;
+        const signature = try signatureSign(pem_key, scheme, msg, &signature_buf, .random);
+        try testing.expectEqual(@as(usize, 256), signature.len);
+        try signatureVerify(public_key, scheme, msg, signature);
+        try signatureVerify(pem_key, scheme, msg, signature);
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            signatureVerify(public_key, scheme, "wrong message", signature),
+        );
+        signature_buf[signature.len - 1] ^= 1;
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            signatureVerify(public_key, scheme, msg, signature),
+        );
+    }
+    var short: [255]u8 = undefined;
+    try testing.expectError(
+        error.BufferTooShort,
+        signatureSign(pem_key, .rsa_pss_sha256, "short", &short, .random),
+    );
+}
+
+test "native RSA-PSS signs and verifies with a 3072-bit key" {
+    // ziglint-ignore: Z007 -- Fixture imports stay test-local for published packages (#66).
+    const fixtures = @import("fixtures");
+    var private = try privateKeyFromPem(fixtures.rsa_pss_3072_key_pem);
+    defer freeEcKey(&private);
+    var public: pkey = .{ .rsa_public = private.rsa_private.publicKey() };
+    defer freeEcKey(&public);
+    var signature_buf: [rsa.max_modulus_len]u8 = undefined;
+    const signature = try signatureSign(
+        private,
+        .rsa_pss_sha384,
+        "3072-bit RSA-PSS",
+        &signature_buf,
+        .random,
+    );
+    try testing.expectEqual(@as(usize, 384), signature.len);
+    try signatureVerify(public, .rsa_pss_sha384, "3072-bit RSA-PSS", signature);
+
+    // A different modulus size is a wrong key, not a truncated signature.
+    var other = try privateKeyFromPem(fixtures.rsa_pss_key_pem);
+    defer freeEcKey(&other);
+    try testing.expectError(
+        error.InvalidEncoding,
+        signatureVerify(other, .rsa_pss_sha384, "3072-bit RSA-PSS", signature),
+    );
+}
+
+// Unsupported curves are capability failures, not malformed DER (#215/#216).
 test "native private-key loading names unsupported algorithms" {
     // ziglint-ignore: Z007 -- Fixture imports stay test-local for published packages (#66).
     const fixtures = @import("fixtures");
-    for ([_][]const u8{
-        fixtures.rsa_pss_key_pem,
-        fixtures.rsa_pkcs1_key_pem,
-    }) |pem| {
-        try testing.expectError(error.RsaUnsupported, privateKeyFromPem(pem));
-    }
-    try testing.expectError(
-        error.RsaUnsupported,
-        privateKeyFromDer(&fixtures.native_rsa_pkcs1_der),
-    );
     for ([_][]const u8{
         fixtures.ec_p521_key_pem,
         fixtures.ec_secp224r1_key_pem,
     }) |pem| {
         try testing.expectError(error.UnsupportedCurve, privateKeyFromPem(pem));
     }
+
+    const multi_prime = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x03 };
+    try testing.expectError(error.RsaMultiPrimeUnsupported, privateKeyFromDer(&multi_prime));
+    const rsassa_pss = [_]u8{
+        0x30, 0x10, 0x02, 0x01, 0x00, 0x30, 0x0b, 0x06,
+        0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01,
+        0x01, 0x0a,
+    };
+    try testing.expectError(error.RsaPssParametersUnsupported, privateKeyFromDer(&rsassa_pss));
 }
 
 // RFC 7468 §2 — label mismatch, truncated base64, and encrypted containers

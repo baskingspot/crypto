@@ -7,6 +7,10 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- Native RSA supports RSA-PSS signing and verification and PKCS#1 v1.5
+  verification with SHA-256/384/512, plus PKCS#1 and PKCS#8 private-key loading
+  for 2048-4096-bit moduli. `crypto.rsa` exposes the allocation-free primitive,
+  and `crypto.sign` now signs the three TLS RSA-PSS schemes on native (#10).
 - `crypto.kem` supports ML-KEM-1024 on the native backend, the second FIPS 203
   parameter set. Key generation, encapsulation, and decapsulation match the
   NIST ACVP vectors.

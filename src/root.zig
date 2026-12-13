@@ -19,6 +19,7 @@ pub const kem = backend.kem;
 pub const mldsa = backend.mldsa;
 pub const sha2 = backend.sha2;
 pub const ecdsa = @import("ecdsa.zig");
+pub const rsa = @import("rsa.zig");
 pub const entropy = @import("entropy.zig");
 
 pub const supportsAlg = backend.supportsAlg;
