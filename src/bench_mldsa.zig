@@ -5,14 +5,13 @@ const std = @import("std");
 const testingx = @import("testingx");
 const crypto = @import("crypto");
 
-const seed: [crypto.mldsa.seed_len]u8 = @splat(0x42);
+const seed: crypto.mldsa.Seed = @splat(0x42);
 const message = "crypto bench ML-DSA";
-const max_signature = 4627;
 
 pub fn benchmarkMlDsa65Sign(b: *testingx.B) !void {
     if (!crypto.mldsa.supportsSign(.mldsa65)) return;
 
-    var out: [max_signature]u8 = undefined;
+    var out: crypto.mldsa.SignatureBuffer = undefined;
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
@@ -28,7 +27,7 @@ pub fn benchmarkMlDsa65Verify(b: *testingx.B) !void {
     const keypair = try Mldsa.KeyPair.generateDeterministic(seed);
     const public_key = keypair.public_key.toBytes();
 
-    var out: [max_signature]u8 = undefined;
+    var out: crypto.mldsa.SignatureBuffer = undefined;
     const signature = try crypto.mldsa.sign(.mldsa65, &seed, message, &out);
 
     var sink: usize = 0;

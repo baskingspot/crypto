@@ -6,9 +6,9 @@ const crypto = @import("crypto");
 
 const max_len = 16 * 1024;
 const aad = "crypto bench aad";
-const nonce: [crypto.aead.nonce_len]u8 = @splat(0x5a);
-const key: [32]u8 = blk: {
-    var bytes: [32]u8 = undefined;
+const nonce: crypto.aead.Nonce = @splat(0x5a);
+const key: crypto.aead.KeyBuffer = blk: {
+    var bytes: crypto.aead.KeyBuffer = undefined;
     for (&bytes, 0..) |*byte, i| byte.* = @truncate(i *% 41 +% 3);
     break :blk bytes;
 };
@@ -16,7 +16,7 @@ const key: [32]u8 = blk: {
 var plaintext: [max_len]u8 = undefined;
 var ciphertext: [max_len]u8 = undefined;
 var opened: [max_len]u8 = undefined;
-var tag: [crypto.aead.tag_len]u8 = undefined;
+var tag: crypto.aead.Tag = undefined;
 
 fn fill() void {
     for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);

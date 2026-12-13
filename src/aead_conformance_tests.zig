@@ -12,13 +12,20 @@ const mem = std.mem;
 const assert = std.debug.assert;
 const crypto = @import("root.zig");
 const acvp = @import("acvp.zig");
+const buffer = @import("buffer.zig");
 const fixtures = @import("fixtures");
 
 const max_plaintext = 408;
 const max_aad = 720;
-const max_key = 32;
-const max_iv = 12;
-const max_tag = 16;
+const max_key = crypto.aead.max_key_len;
+const max_iv = crypto.aead.nonce_len;
+const max_tag = crypto.aead.tag_len;
+
+const KeyBuf = buffer.Fixed(max_key);
+const IvBuf = buffer.Fixed(max_iv);
+const PayloadBuf = buffer.Fixed(max_plaintext);
+const AadBuf = buffer.Fixed(max_aad);
+const TagBuf = buffer.Fixed(max_tag);
 
 const Header = struct {
     key_len: usize = 0,
@@ -29,18 +36,12 @@ const Header = struct {
 };
 
 const Block = struct {
-    key: [max_key]u8 = undefined,
-    key_len: usize = 0,
-    iv: [max_iv]u8 = undefined,
-    iv_len: usize = 0,
-    pt: [max_plaintext]u8 = undefined,
-    pt_len: usize = 0,
-    aad: [max_aad]u8 = undefined,
-    aad_len: usize = 0,
-    ct: [max_plaintext]u8 = undefined,
-    ct_len: usize = 0,
-    tag: [max_tag]u8 = undefined,
-    tag_len: usize = 0,
+    key: KeyBuf = .empty,
+    iv: IvBuf = .empty,
+    pt: PayloadBuf = .empty,
+    aad: AadBuf = .empty,
+    ct: PayloadBuf = .empty,
+    tag: TagBuf = .empty,
     has_pt: bool = false,
     has_aad: bool = false,
     has_ct: bool = false,
@@ -84,55 +85,55 @@ fn runBlock(header: Header, block: Block, suite: crypto.AeadAlgorithm) !void {
     try testing.expectEqual(suite.keyLen(), header.key_len);
     try testing.expectEqual(max_iv, header.iv_len);
     try testing.expectEqual(max_tag, header.tag_len);
-    try testing.expectEqual(header.key_len, block.key_len);
-    try testing.expectEqual(header.iv_len, block.iv_len);
-    try testing.expectEqual(header.pt_len, block.pt_len);
-    try testing.expectEqual(header.pt_len, block.ct_len);
-    try testing.expectEqual(header.aad_len, block.aad_len);
-    try testing.expectEqual(header.tag_len, block.tag_len);
+    try testing.expectEqual(header.key_len, block.key.len);
+    try testing.expectEqual(header.iv_len, block.iv.len);
+    try testing.expectEqual(header.pt_len, block.pt.len);
+    try testing.expectEqual(header.pt_len, block.ct.len);
+    try testing.expectEqual(header.aad_len, block.aad.len);
+    try testing.expectEqual(header.tag_len, block.tag.len);
     try testing.expect(block.has_pt);
     try testing.expect(block.has_aad);
     try testing.expect(block.has_ct);
 
-    var ctx = try crypto.aead.init(suite, block.key[0..block.key_len]);
+    var ctx = try crypto.aead.init(suite, block.key.slice());
     defer crypto.aead.deinit(&ctx);
 
     var sealed: [max_plaintext]u8 = undefined;
-    var tag: [max_tag]u8 = undefined;
+    var tag: crypto.aead.Tag = undefined;
     try crypto.aead.encrypt(
         &ctx,
-        sealed[0..block.pt_len],
+        sealed[0..block.pt.len],
         &tag,
-        block.pt[0..block.pt_len],
-        block.aad[0..block.aad_len],
-        &block.iv,
+        block.pt.slice(),
+        block.aad.slice(),
+        &block.iv.bytes,
     );
-    try testing.expectEqualSlices(u8, block.ct[0..block.ct_len], sealed[0..block.pt_len]);
-    try testing.expectEqualSlices(u8, &block.tag, &tag);
+    try testing.expectEqualSlices(u8, block.ct.slice(), sealed[0..block.pt.len]);
+    try testing.expectEqualSlices(u8, &block.tag.bytes, &tag);
 
     var opened: [max_plaintext]u8 = undefined;
     try crypto.aead.decrypt(
         &ctx,
-        opened[0..block.ct_len],
-        block.ct[0..block.ct_len],
-        &block.tag,
-        block.aad[0..block.aad_len],
-        &block.iv,
+        opened[0..block.ct.len],
+        block.ct.slice(),
+        &block.tag.bytes,
+        block.aad.slice(),
+        &block.iv.bytes,
     );
-    try testing.expectEqualSlices(u8, block.pt[0..block.pt_len], opened[0..block.pt_len]);
+    try testing.expectEqualSlices(u8, block.pt.slice(), opened[0..block.pt.len]);
 
-    var bad_tag = block.tag;
+    var bad_tag = block.tag.bytes;
     bad_tag[0] ^= 1;
-    @memset(opened[0..block.ct_len], 0xaa);
+    @memset(opened[0..block.ct.len], 0xaa);
     try testing.expectError(error.AuthenticationFailed, crypto.aead.decrypt(
         &ctx,
-        opened[0..block.ct_len],
-        block.ct[0..block.ct_len],
+        opened[0..block.ct.len],
+        block.ct.slice(),
         &bad_tag,
-        block.aad[0..block.aad_len],
-        &block.iv,
+        block.aad.slice(),
+        &block.iv.bytes,
     ));
-    for (opened[0..block.ct_len]) |byte| try testing.expectEqual(@as(u8, 0), byte);
+    for (opened[0..block.ct.len]) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }
 
 fn runFile(text: []const u8, suite: crypto.AeadAlgorithm, expected: usize) !void {
@@ -176,26 +177,20 @@ fn runFile(text: []const u8, suite: crypto.AeadAlgorithm, expected: usize) !void
         if (!in_block) continue;
 
         if (acvp.field(line, "Key")) |value| {
-            _ = try acvp.decodeInto(&block.key, value);
-            block.key_len = value.len / 2;
+            block.key.len = try acvp.decodeInto(&block.key.bytes, value);
         } else if (acvp.field(line, "IV")) |value| {
-            _ = try acvp.decodeInto(&block.iv, value);
-            block.iv_len = value.len / 2;
+            block.iv.len = try acvp.decodeInto(&block.iv.bytes, value);
         } else if (acvp.field(line, "PT")) |value| {
-            _ = try acvp.decodeInto(&block.pt, value);
-            block.pt_len = value.len / 2;
+            block.pt.len = try acvp.decodeInto(&block.pt.bytes, value);
             block.has_pt = true;
         } else if (acvp.field(line, "AAD")) |value| {
-            _ = try acvp.decodeInto(&block.aad, value);
-            block.aad_len = value.len / 2;
+            block.aad.len = try acvp.decodeInto(&block.aad.bytes, value);
             block.has_aad = true;
         } else if (acvp.field(line, "CT")) |value| {
-            _ = try acvp.decodeInto(&block.ct, value);
-            block.ct_len = value.len / 2;
+            block.ct.len = try acvp.decodeInto(&block.ct.bytes, value);
             block.has_ct = true;
         } else if (acvp.field(line, "Tag")) |value| {
-            _ = try acvp.decodeInto(&block.tag, value);
-            block.tag_len = value.len / 2;
+            block.tag.len = try acvp.decodeInto(&block.tag.bytes, value);
         } else {
             return error.UnknownField;
         }
@@ -282,9 +277,9 @@ test "AEAD rejects an AAD length past the c_int bound" {
     defer crypto.aead.deinit(&ctx);
     const huge = std.math.maxInt(c_int) + 1;
     const ad = @as([*]const u8, @ptrFromInt(@alignOf(u8)))[0..huge];
-    var tag: [crypto.aead.tag_len]u8 = undefined;
+    var tag: crypto.aead.Tag = undefined;
     var empty: [0]u8 = undefined;
-    const npub: [crypto.aead.nonce_len]u8 = @splat(0);
+    const npub: crypto.aead.Nonce = @splat(0);
     try testing.expectError(
         error.MessageTooLong,
         crypto.aead.encrypt(&ctx, &empty, &tag, &empty, ad, &npub),

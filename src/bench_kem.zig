@@ -4,12 +4,8 @@
 const testingx = @import("testingx");
 const crypto = @import("crypto");
 
-const max_public = 1568;
-const max_ciphertext = 1568;
-const max_secret = 32;
-
 fn keygen(b: *testingx.B, parameter_set: crypto.ParameterSet) !void {
-    var public_buf: [max_public]u8 = undefined;
+    var public_buf: crypto.kem.PublicKeyBuffer = undefined;
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
@@ -24,15 +20,15 @@ fn encapsulate(b: *testingx.B, parameter_set: crypto.ParameterSet) !void {
     var key = try crypto.kem.kemKeygen(parameter_set);
     defer crypto.kem.freeKey(&key);
 
-    var public_buf: [max_public]u8 = undefined;
+    var public_buf: crypto.kem.PublicKeyBuffer = undefined;
     const public = try crypto.kem.kemPublic(&key, &public_buf);
 
     var peer: crypto.kem.KemPeerKey = undefined;
     defer crypto.kem.freeKey(&peer);
     try crypto.kem.kemLoadPublic(parameter_set, public, &peer);
 
-    var ciphertext: [max_ciphertext]u8 = undefined;
-    var secret: [max_secret]u8 = undefined;
+    var ciphertext: crypto.kem.CiphertextBuffer = undefined;
+    var secret: crypto.kem.SharedSecret = undefined;
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
@@ -45,15 +41,15 @@ fn decapsulate(b: *testingx.B, parameter_set: crypto.ParameterSet) !void {
     var key = try crypto.kem.kemKeygen(parameter_set);
     defer crypto.kem.freeKey(&key);
 
-    var public_buf: [max_public]u8 = undefined;
+    var public_buf: crypto.kem.PublicKeyBuffer = undefined;
     const public = try crypto.kem.kemPublic(&key, &public_buf);
 
     var peer: crypto.kem.KemPeerKey = undefined;
     defer crypto.kem.freeKey(&peer);
     try crypto.kem.kemLoadPublic(parameter_set, public, &peer);
 
-    var ciphertext: [max_ciphertext]u8 = undefined;
-    var encapsulated_secret: [max_secret]u8 = undefined;
+    var ciphertext: crypto.kem.CiphertextBuffer = undefined;
+    var encapsulated_secret: crypto.kem.SharedSecret = undefined;
     const encapsulated = try crypto.kem.kemEncapsulate(
         parameter_set,
         &peer,
@@ -61,7 +57,7 @@ fn decapsulate(b: *testingx.B, parameter_set: crypto.ParameterSet) !void {
         &encapsulated_secret,
     );
 
-    var opened: [max_secret]u8 = undefined;
+    var opened: crypto.kem.SharedSecret = undefined;
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {

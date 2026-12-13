@@ -4,8 +4,8 @@
 const testingx = @import("testingx");
 const crypto = @import("crypto");
 
-const alice_secret: [32]u8 = @splat(0x11);
-const bob_secret: [32]u8 = @splat(0x22);
+const alice_secret: crypto.x25519.SecretKey = @splat(0x11);
+const bob_secret: crypto.x25519.SecretKey = @splat(0x22);
 const message = "crypto bench ECDSA";
 
 pub fn benchmarkX25519SharedSecret(b: *testingx.B) !void {
@@ -18,7 +18,7 @@ pub fn benchmarkX25519SharedSecret(b: *testingx.B) !void {
     var bob_public = try crypto.x25519.publicKeyFromRaw(&bob_public_bytes);
     defer crypto.x25519.freeKey(&bob_public);
 
-    var out: [32]u8 = undefined;
+    var out: crypto.x25519.SharedSecret = undefined;
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
@@ -35,7 +35,7 @@ pub fn benchmarkP256Ecdh(b: *testingx.B) !void {
     var bob_public = try crypto.p256.publicKeyFromRaw(&bob_public_bytes);
     defer crypto.p256.freeKey(&bob_public);
 
-    var out: [32]u8 = undefined;
+    var out: crypto.p256.SharedSecret = undefined;
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
@@ -45,12 +45,12 @@ pub fn benchmarkP256Ecdh(b: *testingx.B) !void {
 }
 
 pub fn benchmarkEcdsaP256Sign(b: *testingx.B) !void {
-    var scalar: [32]u8 = @splat(0);
+    var scalar: crypto.p256.Scalar = @splat(0);
     scalar[31] = 1;
     var key = try crypto.sign.privateKeyFromP256Scalar(&scalar);
     defer crypto.sign.freeKey(&key);
 
-    var out: [72]u8 = undefined;
+    var out: crypto.sign.EcdsaP256SignatureBuffer = undefined;
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {

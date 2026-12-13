@@ -25,7 +25,8 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
         const Scalar = Curve.scalar.Scalar;
         const Prf = crypto.auth.hmac.Hmac(Hash);
         const scalar_length = Curve.scalar.encoded_length;
-        const der_length_max = Scheme.Signature.der_encoded_length_max;
+        pub const der_length_max = Scheme.Signature.der_encoded_length_max;
+        pub const DerSignatureBuffer = [der_length_max]u8;
 
         fn wipe(value: anytype) void {
             crypto.secureZero(u8, mem.asBytes(value));
@@ -207,13 +208,13 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
 // RFC 6979 §2.2 — the private scalar must be in [1, q-1].
 test "ECDSA rejects zero and non-canonical private scalars" {
     const P256 = Ecdsa(crypto.ecc.P256, crypto.hash.sha2.Sha256);
-    var out: [72]u8 = undefined;
-    const zero: [32]u8 = @splat(0);
+    var out: P256.DerSignatureBuffer = undefined;
+    const zero: [crypto.ecc.P256.scalar.encoded_length]u8 = @splat(0);
     try testing.expectError(
         error.InvalidPrivateKey,
         P256.sign(&zero, "sample", &out, .deterministic),
     );
-    const too_large: [32]u8 = @splat(0xff);
+    const too_large: [crypto.ecc.P256.scalar.encoded_length]u8 = @splat(0xff);
     try testing.expectError(
         error.InvalidPrivateKey,
         P256.sign(&too_large, "sample", &out, .deterministic),

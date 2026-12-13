@@ -185,42 +185,46 @@ test "native ML-KEM matches ACVP FIPS 203 vectors" {
 }
 
 test "native ML-KEM rejects a non-canonical encapsulation key" {
-    var bad: [1568]u8 = @splat(0xff);
+    var bad: [ParameterSet.max_public_key_len]u8 = @splat(0xff);
     var peer: backend_native.KemPeerKey = undefined;
-    try testing.expectError(error.LibcryptoFailed, backend_native.kemLoadPublic(.mlkem768, bad[0..1184], &peer));
+    try testing.expectError(
+        error.LibcryptoFailed,
+        backend_native.kemLoadPublic(.mlkem768, bad[0..ParameterSet.mlkem768.publicKeyLen()], &peer),
+    );
     try testing.expectError(error.LibcryptoFailed, backend_native.kemLoadPublic(.mlkem1024, &bad, &peer));
 }
 
 test "native ML-KEM slices oversized output buffers" {
-    var key = try backend_native.kemKeygen(.mlkem768);
+    const set = ParameterSet.mlkem768;
+    var key = try backend_native.kemKeygen(set);
     defer backend_native.freeKey(&key);
 
-    var public_buf: [1568]u8 = undefined;
+    var public_buf: [ParameterSet.max_public_key_len]u8 = undefined;
     const public = try backend_native.kemPublic(&key, &public_buf);
-    try testing.expectEqual(@as(usize, 1184), public.len);
+    try testing.expectEqual(@as(usize, set.publicKeyLen()), public.len);
 
     var peer: backend_native.KemPeerKey = undefined;
     defer backend_native.freeKey(&peer);
-    try backend_native.kemLoadPublic(.mlkem768, public, &peer);
+    try backend_native.kemLoadPublic(set, public, &peer);
 
-    var ciphertext_buf: [1568]u8 = undefined;
-    var secret_buf: [64]u8 = undefined;
+    var ciphertext_buf: [ParameterSet.max_ciphertext_len]u8 = undefined;
+    var secret_buf: [ParameterSet.shared_secret_len * 2]u8 = undefined;
     const encapsulated = try backend_native.kemEncapsulate(
-        .mlkem768,
+        set,
         &peer,
         &ciphertext_buf,
         &secret_buf,
     );
-    try testing.expectEqual(@as(usize, 1088), encapsulated.ciphertext.len);
-    try testing.expectEqual(@as(usize, 32), encapsulated.secret.len);
+    try testing.expectEqual(@as(usize, set.ciphertextLen()), encapsulated.ciphertext.len);
+    try testing.expectEqual(@as(usize, set.sharedSecretLen()), encapsulated.secret.len);
 
-    var opened_buf: [64]u8 = undefined;
+    var opened_buf: [ParameterSet.shared_secret_len * 2]u8 = undefined;
     const opened = try backend_native.kemDecapsulate(
-        .mlkem768,
+        set,
         &key,
         encapsulated.ciphertext,
         &opened_buf,
     );
-    try testing.expectEqual(@as(usize, 32), opened.len);
+    try testing.expectEqual(@as(usize, set.sharedSecretLen()), opened.len);
     try testing.expectEqualSlices(u8, encapsulated.secret, opened);
 }

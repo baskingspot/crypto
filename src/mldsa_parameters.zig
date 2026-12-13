@@ -33,3 +33,13 @@ pub const ParameterSet = enum {
         };
     }
 };
+
+comptime {
+    const assert = @import("std").debug.assert;
+    assert(ParameterSet.mldsa44.publicKeyLen() <= ParameterSet.max_public_key_len);
+    assert(ParameterSet.mldsa65.publicKeyLen() <= ParameterSet.max_public_key_len);
+    assert(ParameterSet.mldsa87.publicKeyLen() == ParameterSet.max_public_key_len);
+    assert(ParameterSet.mldsa44.signatureLen() <= ParameterSet.max_signature_len);
+    assert(ParameterSet.mldsa65.signatureLen() <= ParameterSet.max_signature_len);
+    assert(ParameterSet.mldsa87.signatureLen() == ParameterSet.max_signature_len);
+}

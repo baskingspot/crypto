@@ -16,6 +16,7 @@ const CurveId = @import("../types.zig").CurveId;
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const aes_gcm = @import("../aes_gcm_native.zig");
 const aes_gcm_x86_64 = @import("../aes_gcm_x86_64.zig");
+const buffer = @import("../buffer.zig");
 const chacha20_poly1305 = @import("../chacha20_poly1305_native.zig");
 const der_codec = @import("../der.zig");
 const ecdsa = @import("../ecdsa.zig");
@@ -1536,7 +1537,8 @@ test "native ECDSA rejects off-curve, infinity, and wrong-length points" {
         const secret: [Curve.scalar.encoded_length]u8 = @splat(0x42);
         const valid = try publicFromSecret(Curve, &secret);
         const msg = "native malformed ECDSA point";
-        var signature_buf: [160]u8 = undefined;
+        const Verify = ecdsa.Ecdsa(Curve, Hash);
+        var signature_buf: Verify.DerSignatureBuffer = undefined;
         const signature = try signatureSignEcdsa(
             Curve,
             Hash,
@@ -1545,7 +1547,6 @@ test "native ECDSA rejects off-curve, infinity, and wrong-length points" {
             &signature_buf,
             .deterministic,
         );
-        const Verify = ecdsa.Ecdsa(Curve, Hash);
         try Verify.verify(&valid, msg, signature);
 
         var off_curve: [1 + 2 * Curve.Fe.encoded_length]u8 = @splat(0);
@@ -1594,7 +1595,7 @@ test "native ECDSA P-256 and P-384 sign, verify, and reject invalid inputs" {
 
         try testing.expectEqual(scheme, try keyScheme(private));
         const msg = "native ECDSA differential message";
-        var signature_buf: [160]u8 = undefined;
+        var signature_buf: ecdsa.Ecdsa(P384, Sha384).DerSignatureBuffer = undefined;
         const signature = try signatureSign(private, scheme, msg, &signature_buf, .deterministic);
         try signatureVerify(public, scheme, msg, signature);
         try testing.expectError(
@@ -1699,17 +1700,12 @@ test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
     defer freeEcKey(&der_key);
     try testing.expect(try privateKeyPairsWithCertificate(der_key, &fixtures.server_cert_der));
 
-    var crlf: [512]u8 = undefined;
-    var crlf_len: usize = 0;
+    var crlf: buffer.Fixed(512) = .empty;
     for (fixtures.native_p256_sec1_pem) |byte| {
-        if (byte == '\n') {
-            crlf[crlf_len] = '\r';
-            crlf_len += 1;
-        }
-        crlf[crlf_len] = byte;
-        crlf_len += 1;
+        if (byte == '\n') try crlf.appendByte('\r');
+        try crlf.appendByte(byte);
     }
-    var pem_key = try privateKeyFromPem(crlf[0..crlf_len]);
+    var pem_key = try privateKeyFromPem(crlf.slice());
     defer freeEcKey(&pem_key);
     const der_public = try p256RawPublicKeyFromPrivate(der_key);
     const pem_public = try p256RawPublicKeyFromPrivate(pem_key);
@@ -1882,17 +1878,17 @@ test "native PEM skips non-key blocks before the first private key" {
     const fixtures = @import("fixtures");
 
     // openssl ecparam -name prime256v1 -genkey -out key.pem
-    var ecparam_pem: PemFile = .{};
-    ecparam_pem.add(fixtures.native_ec_parameters_pem);
-    ecparam_pem.add(fixtures.native_p256_sec1_pem);
+    var ecparam_pem: PemFile = .empty;
+    try ecparam_pem.add(fixtures.native_ec_parameters_pem);
+    try ecparam_pem.add(fixtures.native_p256_sec1_pem);
     var ecparam_key = try privateKeyFromPem(ecparam_pem.text());
     defer freeEcKey(&ecparam_key);
     try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, try keyScheme(ecparam_key));
 
     // cat server.crt server.key
-    var combined_pem: PemFile = .{};
-    combined_pem.add(fixtures.native_server_cert_pem);
-    combined_pem.add(fixtures.ec_p256_key_pem);
+    var combined_pem: PemFile = .empty;
+    try combined_pem.add(fixtures.native_server_cert_pem);
+    try combined_pem.add(fixtures.ec_p256_key_pem);
     var combined_key = try privateKeyFromPem(combined_pem.text());
     defer freeEcKey(&combined_key);
     try testing.expect(try privateKeyPairsWithCertificate(combined_key, &fixtures.server_cert_der));
@@ -1963,19 +1959,16 @@ test "native private-key loading rejects invalid scalars by name" {
 /// Concatenated PEM blocks with no separator, the shape `cat` and
 /// `openssl ecparam -genkey` produce.
 const PemFile = struct {
-    bytes: [1024]u8 = undefined,
-    len: usize = 0,
+    buf: buffer.Fixed(1024),
 
-    fn add(self: *PemFile, block: []const u8) void {
-        const trimmed = mem.trimEnd(u8, block, "\n");
-        assert(self.len + trimmed.len + 1 <= self.bytes.len);
-        @memcpy(self.bytes[self.len..][0..trimmed.len], trimmed);
-        self.len += trimmed.len;
-        self.bytes[self.len] = '\n';
-        self.len += 1;
+    const empty: PemFile = .{ .buf = .empty };
+
+    fn add(self: *PemFile, block: []const u8) error{NoSpaceLeft}!void {
+        try self.buf.appendSlice(mem.trimEnd(u8, block, "\n"));
+        try self.buf.appendByte('\n');
     }
 
     fn text(self: *const PemFile) []const u8 {
-        return self.bytes[0..self.len];
+        return self.buf.slice();
     }
 };

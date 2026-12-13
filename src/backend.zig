@@ -14,6 +14,7 @@ const c_openssl = if (native_selected) struct {} else @import("c_openssl.zig");
 
 pub const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
 const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
+const rsa = @import("rsa.zig");
 pub const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
 pub const CurveId = @import("types.zig").CurveId;
 pub const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
@@ -100,6 +101,12 @@ const Impl = switch (active) {
 pub const kem = struct {
     pub const KemKey = Impl.KemKey;
     pub const KemPeerKey = Impl.KemPeerKey;
+    pub const max_public_key_len = ParameterSet.max_public_key_len;
+    pub const max_ciphertext_len = ParameterSet.max_ciphertext_len;
+    pub const shared_secret_len = ParameterSet.shared_secret_len;
+    pub const PublicKeyBuffer = [max_public_key_len]u8;
+    pub const CiphertextBuffer = [max_ciphertext_len]u8;
+    pub const SharedSecret = [shared_secret_len]u8;
     pub const kemKeygen = Impl.kemKeygen;
     pub const kemPublic = Impl.kemPublic;
     pub const kemLoadPublic = Impl.kemLoadPublic;
@@ -131,23 +138,27 @@ pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
 pub const x25519 = struct {
     pub const Error = Impl.Error;
     pub const pkey = Impl.x25519_pkey;
+    pub const key_len = 32;
+    pub const SecretKey = [key_len]u8;
+    pub const PublicKey = [key_len]u8;
+    pub const SharedSecret = [key_len]u8;
 
-    pub inline fn privateKeyFromSecret(secret: *const [32]u8) Error!pkey {
+    pub inline fn privateKeyFromSecret(secret: *const SecretKey) Error!pkey {
         return Impl.privateKeyFromSecret(secret);
     }
 
-    pub inline fn publicKeyFromRaw(public_key: *const [32]u8) Error!pkey {
+    pub inline fn publicKeyFromRaw(public_key: *const PublicKey) Error!pkey {
         return Impl.publicKeyFromRaw(public_key);
     }
 
-    pub inline fn rawPublicKeyFromPrivate(key: *const pkey) Error![32]u8 {
+    pub inline fn rawPublicKeyFromPrivate(key: *const pkey) Error!PublicKey {
         return Impl.rawPublicKeyFromPrivate(key);
     }
 
     pub inline fn sharedSecretDerive(
         ours: *const pkey,
         peer: *const pkey,
-        out: *[32]u8,
+        out: *SharedSecret,
     ) Error!void {
         return Impl.sharedSecretDerive(ours, peer, out);
     }
@@ -161,30 +172,36 @@ pub const p256 = struct {
     pub const Error = Impl.Error;
     /// A libcrypto pointer or an inline native key, depending on the backend.
     pub const pkey = Impl.EcKey;
+    pub const scalar_len = 32;
+    pub const public_key_len = 65;
+    pub const shared_secret_len = 32;
+    pub const Scalar = [scalar_len]u8;
+    pub const PublicKey = [public_key_len]u8;
+    pub const SharedSecret = [shared_secret_len]u8;
 
-    pub inline fn privateKeyFromSecret(secret: *const [32]u8) Error!pkey {
+    pub inline fn privateKeyFromSecret(secret: *const Scalar) Error!pkey {
         return Impl.p256PrivateKeyFromSecret(secret);
     }
 
-    pub inline fn publicKeyFromRaw(public_key: *const [65]u8) Error!pkey {
+    pub inline fn publicKeyFromRaw(public_key: *const PublicKey) Error!pkey {
         return Impl.p256PublicKeyFromRaw(public_key);
     }
 
-    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error![65]u8 {
+    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
         return Impl.p256RawPublicKeyFromPrivate(key);
     }
 
-    /// One fixed-base multiplication, SEC1-encoded (#134).
-    pub inline fn publicFromSecret(secret: *const [32]u8) Error![65]u8 {
+    /// One fixed-base multiplication, SEC1-encoded.
+    pub inline fn publicFromSecret(secret: *const Scalar) Error!PublicKey {
         return Impl.p256PublicFromSecret(secret);
     }
 
-    /// The scalar alone, for ECDH (#134).
-    pub inline fn ecdhKeyFromSecret(secret: *const [32]u8) Error!pkey {
+    /// The scalar alone, for ECDH.
+    pub inline fn ecdhKeyFromSecret(secret: *const Scalar) Error!pkey {
         return Impl.p256EcdhKeyFromSecret(secret);
     }
 
-    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *[32]u8) Error!void {
+    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
         return Impl.p256SharedSecretDerive(ours, peer, out);
     }
 
@@ -197,20 +214,26 @@ pub const p384 = struct {
     pub const Error = Impl.Error;
     /// A libcrypto pointer or an inline native key, depending on the backend.
     pub const pkey = Impl.EcKey;
+    pub const scalar_len = 48;
+    pub const public_key_len = 97;
+    pub const shared_secret_len = 48;
+    pub const Scalar = [scalar_len]u8;
+    pub const PublicKey = [public_key_len]u8;
+    pub const SharedSecret = [shared_secret_len]u8;
 
-    pub inline fn privateKeyFromSecret(secret: *const [48]u8) Error!pkey {
+    pub inline fn privateKeyFromSecret(secret: *const Scalar) Error!pkey {
         return Impl.p384PrivateKeyFromSecret(secret);
     }
 
-    pub inline fn publicKeyFromRaw(public_key: *const [97]u8) Error!pkey {
+    pub inline fn publicKeyFromRaw(public_key: *const PublicKey) Error!pkey {
         return Impl.p384PublicKeyFromRaw(public_key);
     }
 
-    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error![97]u8 {
+    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
         return Impl.p384RawPublicKeyFromPrivate(key);
     }
 
-    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *[48]u8) Error!void {
+    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
         return Impl.p384SharedSecretDerive(ours, peer, out);
     }
 
@@ -234,8 +257,12 @@ pub const aead = struct {
     };
     const max_message_len: usize = @min(16 * ((1 << 32) - 2), std.math.maxInt(c_int));
     pub const Context = Impl.AeadContext;
+    pub const max_key_len = 32;
     pub const tag_len = Impl.aead_tag_len;
     pub const nonce_len = Impl.aead_nonce_len;
+    pub const KeyBuffer = [max_key_len]u8;
+    pub const Tag = [tag_len]u8;
+    pub const Nonce = [nonce_len]u8;
 
     pub inline fn init(suite: AeadAlgorithm, key_bytes: []const u8) Error!Context {
         return Impl.aeadInit(suite, key_bytes);
@@ -249,10 +276,10 @@ pub const aead = struct {
     pub inline fn encrypt(
         ctx: *Context,
         ciphertext: []u8,
-        tag: *[tag_len]u8,
+        tag: *Tag,
         plaintext: []const u8,
         ad: []const u8,
-        npub: *const [nonce_len]u8,
+        npub: *const Nonce,
     ) Error!void {
         if (ciphertext.len != plaintext.len) return error.InputOutputLengthMismatch;
         if (ciphertext.len > max_message_len) return error.MessageTooLong;
@@ -267,9 +294,9 @@ pub const aead = struct {
         ctx: *Context,
         plaintext: []u8,
         ciphertext: []const u8,
-        tag: *const [tag_len]u8,
+        tag: *const Tag,
         ad: []const u8,
-        npub: *const [nonce_len]u8,
+        npub: *const Nonce,
     ) Error!void {
         if (plaintext.len != ciphertext.len) return error.InputOutputLengthMismatch;
         if (plaintext.len > max_message_len) return error.MessageTooLong;
@@ -282,6 +309,14 @@ pub const aead = struct {
 
 pub const sign = struct {
     pub const Error = Impl.SignatureError;
+    pub const max_ecdsa_p256_signature_len =
+        std.crypto.sign.ecdsa.EcdsaP256Sha256.Signature.der_encoded_length_max;
+    pub const max_ecdsa_p384_signature_len =
+        std.crypto.sign.ecdsa.EcdsaP384Sha384.Signature.der_encoded_length_max;
+    pub const max_signature_len = @max(max_ecdsa_p384_signature_len, rsa.max_modulus_len);
+    pub const EcdsaP256SignatureBuffer = [max_ecdsa_p256_signature_len]u8;
+    pub const EcdsaP384SignatureBuffer = [max_ecdsa_p384_signature_len]u8;
+    pub const SignatureBuffer = [max_signature_len]u8;
     /// A private key loaded from a file or from raw scalar bytes, minus what
     /// only one backend can name (#218). `signature.PrivateKey.fromPemAuto`
     /// adds its own `UnsupportedKeyScheme` on top.
@@ -332,7 +367,7 @@ pub const sign = struct {
         return Impl.privateKeyPairsWithCertificate(key, leaf_cert_der);
     }
 
-    pub inline fn privateKeyFromP256Scalar(scalar: *const [32]u8) ScalarKeyError!pkey {
+    pub inline fn privateKeyFromP256Scalar(scalar: *const p256.Scalar) ScalarKeyError!pkey {
         return Impl.privateKeyFromP256Scalar(scalar);
     }
 
@@ -362,6 +397,9 @@ pub const mldsa = struct {
 
     /// FIPS 204 §3.2 — every parameter set takes a 32-byte private seed.
     pub const seed_len = 32;
+    pub const Seed = [seed_len]u8;
+    pub const PublicKeyBuffer = [MldsaParameterSet.max_public_key_len]u8;
+    pub const SignatureBuffer = [MldsaParameterSet.max_signature_len]u8;
 
     /// FIPS 204 §5.2 and §5.3 — the context string is at most 255 bytes.
     pub const max_context_len = 255;
@@ -393,7 +431,7 @@ pub const mldsa = struct {
     /// FIPS 204 ML-DSA.Sign, pure mode, empty context string.
     pub fn sign(
         parameter_set: MldsaParameterSet,
-        seed: *const [seed_len]u8,
+        seed: *const Seed,
         message: []const u8,
         out: []u8,
     ) SignError![]const u8 {
@@ -408,7 +446,7 @@ pub const mldsa = struct {
     /// backend call; the returned slice is exactly `signatureLen(parameter_set)`.
     pub fn signWithContext(
         parameter_set: MldsaParameterSet,
-        seed: *const [seed_len]u8,
+        seed: *const Seed,
         message: []const u8,
         context: []const u8,
         out: []u8,
