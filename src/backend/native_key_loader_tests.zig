@@ -1,0 +1,331 @@
+//! Native DER, PEM, Ed25519, and RSA key-loader tests using committed fixtures.
+const std = @import("std");
+const crypto = std.crypto;
+const mem = std.mem;
+const testing = std.testing;
+
+const buffer = @import("../buffer.zig");
+const rsa = @import("../rsa.zig");
+const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
+const fixtures = @import("fixtures");
+const native = @import("native.zig");
+
+const hex = fixtures.hex;
+
+/// Concatenated PEM blocks with no separator, the shape `cat` and
+/// `openssl ecparam -genkey` produce.
+const PemFile = struct {
+    buf: buffer.Fixed(1024),
+
+    const empty: PemFile = .{ .buf = .empty };
+
+    fn add(self: *PemFile, block: []const u8) error{NoSpaceLeft}!void {
+        try self.buf.appendSlice(mem.trimEnd(u8, block, "\n"));
+        try self.buf.appendByte('\n');
+    }
+
+    fn text(self: *const PemFile) []const u8 {
+        return self.buf.slice();
+    }
+};
+
+// RFC 8032 §7.1 TEST 1 — empty-message Ed25519 known-answer vector.
+test "native Ed25519 matches RFC 8032 TEST 1" {
+    const seed = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+    const expected_public = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+    const expected_signature = hex(
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155" ++
+            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+    );
+
+    var key = try native.ed25519.keyPairFromSeed(&seed);
+    defer crypto.secureZero(u8, mem.asBytes(&key));
+    try testing.expectEqualSlices(u8, &expected_public, &key.public_key.toBytes());
+
+    var signature: [native.ed25519.signature_length]u8 = undefined;
+    const signed = try native.ed25519.sign(&key, "", &signature);
+    try testing.expectEqualSlices(u8, &expected_signature, signed);
+    try native.ed25519.verify(&expected_public, "", signed);
+
+    signature[0] ^= 1;
+    try testing.expectError(error.SignatureVerificationFailed, native.ed25519.verify(
+        &expected_public,
+        "",
+        &signature,
+    ));
+    try testing.expectError(error.InvalidEncoding, native.ed25519.verify(&expected_public, "", "short"));
+
+    var short: [native.ed25519.signature_length - 1]u8 = undefined;
+    try testing.expectError(error.BufferTooShort, native.ed25519.sign(&key, "", &short));
+}
+
+// RFC 5208 §5 and RFC 5915 §3 — existing OpenSSL fixtures load through both
+// public input forms, and each DER load constructs the same native key as PEM.
+test "native PKCS#8 loads P-256 and P-384 from PEM and DER" {
+    var p256_pem = try native.privateKeyFromPem(fixtures.ec_p256_key_pem);
+    defer native.freeEcKey(&p256_pem);
+    var p256_der = try native.privateKeyFromDer(&fixtures.native_p256_pkcs8_der);
+    defer native.freeEcKey(&p256_der);
+    try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, try native.keyScheme(p256_der));
+    try testing.expect(try native.privateKeyPairsWithCertificate(
+        p256_der,
+        &fixtures.server_cert_der,
+    ));
+    const p256_pem_public = try native.p256RawPublicKeyFromPrivate(p256_pem);
+    const p256_der_public = try native.p256RawPublicKeyFromPrivate(p256_der);
+    try testing.expectEqualSlices(u8, &p256_pem_public, &p256_der_public);
+
+    var p384_pem = try native.privateKeyFromPem(fixtures.ec_p384_key_pem);
+    defer native.freeEcKey(&p384_pem);
+    var p384_der = try native.privateKeyFromDer(&fixtures.native_p384_pkcs8_der);
+    defer native.freeEcKey(&p384_der);
+    try testing.expectEqual(SignatureAlgorithm.ecdsa_p384_sha384, try native.keyScheme(p384_der));
+    const p384_pem_public = try native.p384RawPublicKeyFromPrivate(p384_pem);
+    const p384_der_public = try native.p384RawPublicKeyFromPrivate(p384_der);
+    try testing.expectEqualSlices(u8, &p384_pem_public, &p384_der_public);
+}
+
+// RFC 7468 §2 and RFC 5915 §3 — SEC1 armor accepts CRLF, carries its own
+// named curve, and checks the optional public key against the private scalar.
+test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
+    var der_key = try native.privateKeyFromDer(&fixtures.native_p256_sec1_der);
+    defer native.freeEcKey(&der_key);
+    try testing.expect(try native.privateKeyPairsWithCertificate(der_key, &fixtures.server_cert_der));
+
+    var crlf: buffer.Fixed(512) = .empty;
+    for (fixtures.native_p256_sec1_pem) |byte| {
+        if (byte == '\n') try crlf.appendByte('\r');
+        try crlf.appendByte(byte);
+    }
+    var pem_key = try native.privateKeyFromPem(crlf.slice());
+    defer native.freeEcKey(&pem_key);
+    const der_public = try native.p256RawPublicKeyFromPrivate(der_key);
+    const pem_public = try native.p256RawPublicKeyFromPrivate(pem_key);
+    try testing.expectEqualSlices(u8, &der_public, &pem_public);
+}
+
+// RFC 8410 §3 and §7 — the nested OCTET STRING contains an Ed25519 seed.
+// Scheme inference still rejects it for CertificateVerify at the facade.
+test "native PKCS#8 loads the same Ed25519 seed from PEM and DER" {
+    var pem_key = try native.privateKeyFromPem(fixtures.ed25519_key_pem);
+    defer native.freeEcKey(&pem_key);
+    var der_key = try native.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
+    defer native.freeEcKey(&der_key);
+    try testing.expectEqual(SignatureAlgorithm.ed25519, try native.keyScheme(pem_key));
+    const pem_public = switch (pem_key) {
+        .ed25519_private => |keypair| keypair.public_key.toBytes(),
+        else => unreachable,
+    };
+    const der_public = switch (der_key) {
+        .ed25519_private => |keypair| keypair.public_key.toBytes(),
+        else => unreachable,
+    };
+    try testing.expectEqualSlices(u8, &pem_public, &der_public);
+}
+
+// RFC 5208 §5 and RFC 8017 §A.1.2 — both RSA containers load the same key.
+// PSS signatures are raw modulus-width octets and every TLS hash round-trips.
+test "native RSA loads PEM and DER and signs PSS" {
+    var pem_key = try native.privateKeyFromPem(fixtures.rsa_pss_key_pem);
+    defer native.freeEcKey(&pem_key);
+    var der_key = try native.privateKeyFromDer(&fixtures.native_rsa_pkcs1_der);
+    defer native.freeEcKey(&der_key);
+    var pkcs1_key = try native.privateKeyFromPem(fixtures.rsa_pkcs1_key_pem);
+    defer native.freeEcKey(&pkcs1_key);
+    try testing.expectEqual(SignatureAlgorithm.rsa_pss_sha256, try native.keyScheme(pem_key));
+    try testing.expect(pem_key.rsa_private.n.toUint().eql(der_key.rsa_private.n.toUint()));
+    try testing.expect(pem_key.rsa_private.d.eql(der_key.rsa_private.d));
+    try testing.expect(pem_key.rsa_private.d.eql(pkcs1_key.rsa_private.d));
+    try testing.expect(try native.privateKeyPairsWithCertificate(pem_key, &fixtures.rsa_pss_cert_der));
+
+    const public = pem_key.rsa_private.publicKey();
+    var public_key: native.pkey = .{ .rsa_public = public };
+    defer native.freeEcKey(&public_key);
+    inline for (.{
+        SignatureAlgorithm.rsa_pss_sha256,
+        SignatureAlgorithm.rsa_pss_sha384,
+        SignatureAlgorithm.rsa_pss_sha512,
+    }) |scheme| {
+        const msg = "native RSA-PSS round trip";
+        var signature_buf: [rsa.max_modulus_len]u8 = undefined;
+        const signature = try native.signatureSign(pem_key, scheme, msg, &signature_buf, .random);
+        try testing.expectEqual(@as(usize, 256), signature.len);
+        try native.signatureVerify(public_key, scheme, msg, signature);
+        try native.signatureVerify(pem_key, scheme, msg, signature);
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            native.signatureVerify(public_key, scheme, "wrong message", signature),
+        );
+        signature_buf[signature.len - 1] ^= 1;
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            native.signatureVerify(public_key, scheme, msg, signature),
+        );
+    }
+    var short: [255]u8 = undefined;
+    try testing.expectError(
+        error.BufferTooShort,
+        native.signatureSign(pem_key, .rsa_pss_sha256, "short", &short, .random),
+    );
+}
+
+test "native RSA-PSS signs and verifies with a 3072-bit key" {
+    var private = try native.privateKeyFromPem(fixtures.rsa_pss_3072_key_pem);
+    defer native.freeEcKey(&private);
+    var public: native.pkey = .{ .rsa_public = private.rsa_private.publicKey() };
+    defer native.freeEcKey(&public);
+    var signature_buf: [rsa.max_modulus_len]u8 = undefined;
+    const signature = try native.signatureSign(
+        private,
+        .rsa_pss_sha384,
+        "3072-bit RSA-PSS",
+        &signature_buf,
+        .random,
+    );
+    try testing.expectEqual(@as(usize, 384), signature.len);
+    try native.signatureVerify(public, .rsa_pss_sha384, "3072-bit RSA-PSS", signature);
+
+    // A different modulus size is a wrong key, not a truncated signature.
+    var other = try native.privateKeyFromPem(fixtures.rsa_pss_key_pem);
+    defer native.freeEcKey(&other);
+    try testing.expectError(
+        error.InvalidEncoding,
+        native.signatureVerify(other, .rsa_pss_sha384, "3072-bit RSA-PSS", signature),
+    );
+}
+
+// Unsupported curves are capability failures, not malformed DER.
+test "native private-key loading names unsupported algorithms" {
+    for ([_][]const u8{
+        fixtures.ec_p521_key_pem,
+        fixtures.ec_secp224r1_key_pem,
+    }) |pem| {
+        try testing.expectError(error.UnsupportedCurve, native.privateKeyFromPem(pem));
+    }
+
+    const multi_prime = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x03 };
+    try testing.expectError(error.RsaMultiPrimeUnsupported, native.privateKeyFromDer(&multi_prime));
+    const rsassa_pss = [_]u8{
+        0x30, 0x10, 0x02, 0x01, 0x00, 0x30, 0x0b, 0x06,
+        0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01,
+        0x01, 0x0a,
+    };
+    try testing.expectError(error.RsaPssParametersUnsupported, native.privateKeyFromDer(&rsassa_pss));
+}
+
+// RFC 7468 §2 — label mismatch, truncated base64, and encrypted containers
+// have distinct errors. Both encrypted PKCS#8 and legacy encryption are named.
+test "native PEM rejects wrong labels truncated base64 and encrypted keys" {
+    const wrong_label = "-----BEGIN PRIVATE KEY-----\nMIGHA\n-----END EC PRIVATE KEY-----";
+    try testing.expectError(error.PemLabelMismatch, native.privateKeyFromPem(wrong_label));
+    const truncated = "-----BEGIN PRIVATE KEY-----\nMIGHA\n-----END PRIVATE KEY-----";
+    try testing.expectError(error.InvalidPemEncoding, native.privateKeyFromPem(truncated));
+    for ([_][]const u8{
+        fixtures.rsa_pss_key_encrypted_pkcs8_pem,
+        fixtures.rsa_pss_key_encrypted_legacy_pem,
+    }) |pem| {
+        try testing.expectError(error.EncryptedPrivateKeyUnsupported, native.privateKeyFromPem(pem));
+    }
+}
+
+// RFC 5915 §3 and RFC 5480 §2.1.1.1 — outer and inner curves must agree.
+// Invalid lengths and an inconsistent optional public key are separate failures.
+test "native DER rejects bad lengths curve mismatches and wrong public keys" {
+    const bad_length = [_]u8{ 0x30, 0x04, 0x02, 0x01, 0x00 };
+    try testing.expectError(error.InvalidDer, native.privateKeyFromDer(&bad_length));
+    const trailing = fixtures.native_p256_pkcs8_der ++ [_]u8{0};
+    try testing.expectError(error.InvalidDer, native.privateKeyFromDer(&trailing));
+
+    // PKCS#8 says P-256 while the inner SEC1 parameters say P-384.
+    const curve_mismatch = hex("305A020100301306072A8648CE3D020106082A8648CE3D030107" ++
+        "0440303E02010104300101010101010101010101010101010101010101010101010101010101010101" ++
+        "01010101010101010101010101010101" ++
+        "A00706052B81040022");
+    try testing.expectError(error.CurveMismatch, native.privateKeyFromDer(&curve_mismatch));
+
+    var wrong_public = fixtures.native_p256_sec1_der;
+    wrong_public[wrong_public.len - 1] ^= 1;
+    try testing.expectError(error.PublicKeyMismatch, native.privateKeyFromDer(&wrong_public));
+}
+
+// RFC 7468 §3 — a PEM file may hold several blocks. `openssl ecparam -genkey`
+// writes EC PARAMETERS before the key, and `cat server.crt server.key` puts a
+// certificate first. libcrypto loads both; the loader returns the first key
+// block instead of rejecting the file's first block.
+test "native PEM skips non-key blocks before the first private key" {
+    // openssl ecparam -name prime256v1 -genkey -out key.pem
+    var ecparam_pem: PemFile = .empty;
+    try ecparam_pem.add(fixtures.native_ec_parameters_pem);
+    try ecparam_pem.add(fixtures.native_p256_sec1_pem);
+    var ecparam_key = try native.privateKeyFromPem(ecparam_pem.text());
+    defer native.freeEcKey(&ecparam_key);
+    try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, try native.keyScheme(ecparam_key));
+
+    // cat server.crt server.key
+    var combined_pem: PemFile = .empty;
+    try combined_pem.add(fixtures.native_server_cert_pem);
+    try combined_pem.add(fixtures.ec_p256_key_pem);
+    var combined_key = try native.privateKeyFromPem(combined_pem.text());
+    defer native.freeEcKey(&combined_key);
+    try testing.expect(try native.privateKeyPairsWithCertificate(
+        combined_key,
+        &fixtures.server_cert_der,
+    ));
+
+    // A file with no key block keeps the label error instead of the parse error.
+    try testing.expectError(
+        error.UnsupportedPemLabel,
+        native.privateKeyFromPem(fixtures.native_server_cert_pem),
+    );
+}
+
+// SEC 1 §2.3.3 — the optional public key may use the compressed form, which
+// `openssl ec -conv_form compressed` writes. The loader decompresses it and
+// compares the point, so the key loads as it does on libcrypto.
+test "native SEC1 accepts a compressed public point" {
+    var key = try native.privateKeyFromDer(&fixtures.native_p256_sec1_compressed_der);
+    defer native.freeEcKey(&key);
+    try testing.expect(try native.privateKeyPairsWithCertificate(key, &fixtures.server_cert_der));
+
+    // The comparison decodes the point, so a different x is still a mismatch.
+    var wrong_point = fixtures.native_p256_sec1_compressed_der;
+    wrong_point[wrong_point.len - 1] ^= 1;
+    try testing.expectError(error.PublicKeyMismatch, native.privateKeyFromDer(&wrong_point));
+
+    // Hybrid points are legal SEC 1 and std.crypto cannot decode them.
+    var hybrid_point = fixtures.native_p256_sec1_der;
+    hybrid_point[hybrid_point.len - 65] = 0x06;
+    try testing.expectError(error.UnsupportedPointFormat, native.privateKeyFromDer(&hybrid_point));
+}
+
+// SEC 1 §3.2.1 — zero and the curve order are not private scalars in [1, n - 1].
+// Invalid key material is distinct from a provider failure on every native path.
+test "native private-key loading rejects invalid scalars by name" {
+    const p256_order = hex("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551");
+    // P-384 order n, 48 bytes.
+    const p384_order = hex("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" ++
+        "FFFFFFFFFFFFFFFFC7634D81F4372DDF" ++
+        "581A0DB248B0A77AECEC196ACCC52973");
+
+    const zero_scalar: [32]u8 = @splat(0);
+    try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromP256Scalar(&zero_scalar));
+    try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromP256Scalar(&p256_order));
+
+    // SEC 1 §3.2.1 — 7 is the scalar in a P-256 ECPrivateKey, 8 in a P-384 one:
+    // the P-384 SEQUENCE length needs three length bytes instead of two.
+    var zero_p256 = fixtures.native_p256_sec1_der;
+    @memset(zero_p256[7..39], 0);
+    try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromDer(&zero_p256));
+
+    var order_p256 = fixtures.native_p256_sec1_der;
+    @memcpy(order_p256[7..39], &p256_order);
+    try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromDer(&order_p256));
+
+    var zero_p384 = fixtures.native_p384_sec1_der;
+    @memset(zero_p384[8..56], 0);
+    try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromDer(&zero_p384));
+
+    var order_p384 = fixtures.native_p384_sec1_der;
+    @memcpy(order_p384[8..56], &p384_order);
+    try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromDer(&order_p384));
+}
