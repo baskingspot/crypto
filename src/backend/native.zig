@@ -371,17 +371,19 @@ pub const pkey = union(enum) {
 };
 pub const EcKey = pkey;
 
-// Keep the private handle to the FIPS 203 seed. Expansion is expensive but
-// native favors a small caller-owned handle over cached provider state.
-// std.crypto.kem.hybrid implements C2PRI, not RFC 10024 concatenation, so
-// hybrid_kex.zig remains the owner of the TLS construction.
+// The native KEM handle keeps the expanded key pair, not the seed. Expanding
+// it costs an NTT per call; the handle lives for one handshake, so trading
+// a few kilobytes of caller-owned state for the per-operation expansion is
+// the faster and simpler contract. std.crypto.kem.hybrid implements C2PRI,
+// not RFC 10024 concatenation, so hybrid_kex.zig remains the owner of the
+// TLS construction.
 pub const KemKey = union(enum) {
-    mlkem768: [MlKem768.seed_length]u8,
-    mlkem1024: [MlKem1024.seed_length]u8,
+    mlkem768: MlKem768.KeyPair,
+    mlkem1024: MlKem1024.KeyPair,
 };
 pub const KemPeerKey = union(enum) {
-    mlkem768: [MlKem768.PublicKey.encoded_length]u8,
-    mlkem1024: [MlKem1024.PublicKey.encoded_length]u8,
+    mlkem768: MlKem768.PublicKey,
+    mlkem1024: MlKem1024.PublicKey,
 };
 
 // Native KEM handles own inline key material. Take the handle by pointer so
@@ -506,9 +508,11 @@ fn MlKem(comptime parameter_set: ParameterSet) type {
 
 fn kemKeyFromSeed(comptime set: ParameterSet, seed: *const [64]u8) KemError!KemKey {
     comptime assert(MlKem(set).seed_length == 64);
+    const pair = MlKem(set).KeyPair.generateDeterministic(seed.*) catch
+        return error.LibcryptoFailed;
     return switch (set) {
-        .mlkem768 => .{ .mlkem768 = seed.* },
-        .mlkem1024 => .{ .mlkem1024 = seed.* },
+        .mlkem768 => .{ .mlkem768 = pair },
+        .mlkem1024 => .{ .mlkem1024 = pair },
     };
 }
 
@@ -534,24 +538,14 @@ pub fn kemKeygenFromSeed(
     };
 }
 
-fn expandKem(
-    comptime set: ParameterSet,
-    seed: *const [MlKem(set).seed_length]u8,
-) KemError!MlKem(set).KeyPair {
-    return MlKem(set).KeyPair.generateDeterministic(seed.*) catch
-        return error.LibcryptoFailed;
-}
-
 fn kemPublicSet(
     comptime set: ParameterSet,
-    seed: *const [MlKem(set).seed_length]u8,
+    pair: *const MlKem(set).KeyPair,
     out: []u8,
 ) KemError![]u8 {
     const Kem = MlKem(set);
     if (out.len < Kem.PublicKey.encoded_length) return error.LibcryptoFailed;
-    var keypair = try expandKem(set, seed);
-    defer crypto.secureZero(u8, mem.asBytes(&keypair));
-    out[0..Kem.PublicKey.encoded_length].* = keypair.public_key.toBytes();
+    out[0..Kem.PublicKey.encoded_length].* = pair.public_key.toBytes();
     return out[0..Kem.PublicKey.encoded_length];
 }
 
@@ -572,15 +566,17 @@ pub fn kemLoadPublic(
             const length = MlKem768.PublicKey.encoded_length;
             if (public_key.len != length) return error.LibcryptoFailed;
             const encoded: *const [length]u8 = public_key[0..length];
-            _ = MlKem768.PublicKey.fromBytes(encoded) catch return error.LibcryptoFailed;
-            out.* = .{ .mlkem768 = encoded.* };
+            const parsed = MlKem768.PublicKey.fromBytes(encoded) catch
+                return error.LibcryptoFailed;
+            out.* = .{ .mlkem768 = parsed };
         },
         .mlkem1024 => {
             const length = MlKem1024.PublicKey.encoded_length;
             if (public_key.len != length) return error.LibcryptoFailed;
             const encoded: *const [length]u8 = public_key[0..length];
-            _ = MlKem1024.PublicKey.fromBytes(encoded) catch return error.LibcryptoFailed;
-            out.* = .{ .mlkem1024 = encoded.* };
+            const parsed = MlKem1024.PublicKey.fromBytes(encoded) catch
+                return error.LibcryptoFailed;
+            out.* = .{ .mlkem1024 = parsed };
         },
     }
 }
@@ -589,15 +585,13 @@ pub const Encapsulated = struct { ciphertext: []u8, secret: []u8 };
 
 fn kemEncapsulateSet(
     comptime set: ParameterSet,
-    encoded: *const [MlKem(set).PublicKey.encoded_length]u8,
+    public_key: *const MlKem(set).PublicKey,
     ciphertext_out: []u8,
     secret_out: []u8,
 ) KemError!Encapsulated {
     const Kem = MlKem(set);
     if (ciphertext_out.len < Kem.ciphertext_length or
         secret_out.len < Kem.shared_length) return error.LibcryptoFailed;
-    const public_key = Kem.PublicKey.fromBytes(encoded) catch
-        return error.IdentityElement;
     var seed: [Kem.encaps_seed_length]u8 = undefined;
     defer crypto.secureZero(u8, &seed);
     entropy.fill(&seed);
@@ -619,34 +613,26 @@ pub fn kemEncapsulate(
 ) KemError!Encapsulated {
     return switch (parameter_set) {
         .mlkem768 => {
-            const encoded = switch (peer_key.*) {
-                .mlkem768 => |*public_key| public_key,
-                else => return error.UnsupportedPrimitive,
-            };
-            return kemEncapsulateSet(.mlkem768, encoded, ciphertext_out, secret_out);
+            if (std.meta.activeTag(peer_key.*) != .mlkem768) return error.UnsupportedPrimitive;
+            return kemEncapsulateSet(.mlkem768, &peer_key.mlkem768, ciphertext_out, secret_out);
         },
         .mlkem1024 => {
-            const encoded = switch (peer_key.*) {
-                .mlkem1024 => |*public_key| public_key,
-                else => return error.UnsupportedPrimitive,
-            };
-            return kemEncapsulateSet(.mlkem1024, encoded, ciphertext_out, secret_out);
+            if (std.meta.activeTag(peer_key.*) != .mlkem1024) return error.UnsupportedPrimitive;
+            return kemEncapsulateSet(.mlkem1024, &peer_key.mlkem1024, ciphertext_out, secret_out);
         },
     };
 }
 
 fn kemDecapsulateSet(
     comptime set: ParameterSet,
-    seed: *const [MlKem(set).seed_length]u8,
+    pair: *const MlKem(set).KeyPair,
     ciphertext: []const u8,
     secret_out: []u8,
 ) KemError![]u8 {
     const Kem = MlKem(set);
     if (ciphertext.len != Kem.ciphertext_length or
         secret_out.len < Kem.shared_length) return error.LibcryptoFailed;
-    var keypair = try expandKem(set, seed);
-    defer crypto.secureZero(u8, mem.asBytes(&keypair));
-    var secret = keypair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
+    var secret = pair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
         return error.LibcryptoFailed;
     defer crypto.secureZero(u8, &secret);
     secret_out[0..Kem.shared_length].* = secret;
