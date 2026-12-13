@@ -1,5 +1,30 @@
 # Third-Party Notices
 
+## AWS-LC P-256 nistz kernels and driver
+
+`src/p256_nistz_armv8.S`, `src/p256_nistz_x86_64.S`,
+`src/p256_nistz.zig`, and `src/p256_nistz_table.zig` are derived from AWS-LC
+**v5.14.0**, commit **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
+
+- `crypto/fipsmodule/ec/p256-nistz.c` and `p256-nistz.h` (OpenSSL Apache-2.0)
+- `crypto/fipsmodule/ec/p256-nistz-table.h` (OpenSSL Apache-2.0)
+- `crypto/fipsmodule/ec/asm/p256-armv8-asm.pl` and its generated
+  `generated-src/linux-aarch64/crypto/fipsmodule/p256-armv8-asm.S` (OpenSSL
+  Apache-2.0 OR ISC)
+- `crypto/fipsmodule/ec/asm/p256-x86_64-asm.pl` and its generated
+  `generated-src/linux-x86_64/crypto/fipsmodule/p256-x86_64-asm.S` (OpenSSL
+  Apache-2.0)
+
+The generated assembly is checked in with namespaced symbols and a
+non-executable-stack note. The x86_64 file retains its CFI and runtime
+BMI2/ADX and AVX2 branches, with a private capability vector initialized by
+Zig CPUID/OSXSAVE detection. The aarch64 file adds CFI and removes PAC/BTI
+wrappers. The C window drivers, Booth recoding, conditional selection, and
+inversion addition chain are translated to Zig; the fixed-base table retains
+its original limb values and 4096-byte alignment. The variable-point ECDH path
+does not use the `p256_beeu` assembly or Euclidean inversion. The OpenSSL
+Apache License 2.0 is reproduced below.
+
 ## AWS-LC SHA-512 aarch64 kernel
 
 `src/sha512_armv8.S` and `src/sha512_armv8.zig` are derived from AWS-LC

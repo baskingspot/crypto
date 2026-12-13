@@ -36,6 +36,9 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- Native P-256 ECDH uses AWS-LC's nistz arbitrary-point multiplication on
+  aarch64 and x86_64 Linux, with runtime AVX2 and BMI2/ADX selection on x86_64;
+  other targets retain std, as do key validation and ECDSA (#20).
 - Native `crypto.sha2.Sha256` uses SHA-NI compression on x86_64 Linux when
   CPUID leaf 7 reports support; other targets and CPUs retain the std
   implementation (#24).
