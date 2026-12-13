@@ -26,6 +26,10 @@ All notable changes to crypto are recorded here. The format follows
   `signWithContext` carry the FIPS 204 context up to `max_context_len` (255)
   bytes. The plain `verify` and `sign` calls keep the empty-context form.
 
+### Added
+
+- PBES2-encrypted PKCS#8 PEM loading: `crypto.sign.privateKeyFromPemWithPassword` decrypts PBKDF2 with HMAC-SHA1/224/256/384/512 and AES-128/256-CBC on native and the libcrypto backends.
+
 ### Changed
 
 - `crypto.kem.freeKey` takes a pointer to the handle, so it wipes the native

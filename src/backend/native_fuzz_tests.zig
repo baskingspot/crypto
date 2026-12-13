@@ -24,6 +24,11 @@ fn fuzzLoaders(_: void, smith: *testing.Smith) anyerror!void {
         var copy = key;
         native.freeEcKey(&copy);
     } else |_| {}
+
+    if (native.privateKeyFromPemWithPassword(&bytes, "fuzz")) |key| {
+        var copy = key;
+        native.freeEcKey(&copy);
+    } else |_| {}
 }
 
 test "fuzz: native DER and PEM loaders return or reject, never panic" {

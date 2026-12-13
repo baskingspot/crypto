@@ -7,6 +7,7 @@ pub const mldsa_acvp = testingx.fixtures(@embedFile("fixtures/mldsa_acvp.txtar")
 pub const sha2_cavp = testingx.fixtures(@embedFile("fixtures/sha2_cavp.txtar"));
 
 pub const ec_p256_key_pem = @embedFile("fixtures/ec_p256_key_pem");
+pub const ec_p256_key_encrypted_pem = @embedFile("fixtures/ec_p256_key_encrypted_pem");
 pub const ec_p384_key_pem = @embedFile("fixtures/ec_p384_key_pem");
 pub const ec_p521_key_pem = @embedFile("fixtures/ec_p521_key_pem");
 pub const ec_secp224r1_key_pem = @embedFile("fixtures/ec_secp224r1_key_pem");

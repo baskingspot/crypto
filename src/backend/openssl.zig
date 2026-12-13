@@ -958,6 +958,39 @@ pub fn privateKeyFromPem(pem: []const u8) SignatureError!*pkey {
         error.LibcryptoFailed;
 }
 
+const PasswordState = struct {
+    password: []const u8,
+};
+
+fn pemPasswordCallback(
+    password: ?[*]u8,
+    max_len: c_int,
+    decrypting: c_int,
+    userdata: ?*anyopaque,
+) callconv(.c) c_int {
+    _ = decrypting;
+    const out = password orelse return -1;
+    const state: *const PasswordState = @ptrCast(@alignCast(userdata orelse return -1));
+    if (max_len <= 0) return -1;
+    const len = @min(@as(usize, @intCast(max_len)), state.password.len);
+    @memcpy(out[0..len], state.password[0..len]);
+    return @intCast(len);
+}
+
+pub fn privateKeyFromPemWithPassword(
+    pem: []const u8,
+    password: []const u8,
+) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    const bio = c.BIO_new_mem_buf(pem.ptr, @intCast(pem.len)) orelse
+        return error.LibcryptoFailed;
+    defer _ = c.BIO_free(bio);
+    var state: PasswordState = .{ .password = password };
+    return c.PEM_read_bio_PrivateKey(bio, null, pemPasswordCallback, &state) orelse
+        error.LibcryptoFailed;
+}
+
 pub const KeySchemeError = error{UnsupportedKeyScheme};
 
 /// Infer the CertificateVerify signature algorithm from a loaded private key

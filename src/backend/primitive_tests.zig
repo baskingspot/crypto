@@ -1150,3 +1150,34 @@ test "backend.mldsa: context-bound signing verifies" {
         backend.mldsa.verifyWithContext(set, &public_key, "message", signature, "other"),
     );
 }
+
+// PKCS#8 EncryptedPrivateKeyInfo with PBES2/PBKDF2-HMAC-SHA256 and
+// AES-256-CBC, the default shape `openssl pkcs8 -topk8` writes.
+test "backend.sign: decrypts a PBES2 encrypted PKCS#8 PEM" {
+    var key = try backend.sign.privateKeyFromPemWithPassword(
+        fixtures.ec_p256_key_encrypted_pem,
+        "crypto-test",
+    );
+    defer backend.sign.freeKey(&key);
+    try testing.expectEqual(
+        types.SignatureAlgorithm.ecdsa_p256_sha256,
+        try backend.sign.keyScheme(key),
+    );
+
+    var out: [72]u8 = undefined;
+    _ = try backend.sign.sign(
+        key,
+        .ecdsa_p256_sha256,
+        "encrypted PEM",
+        &out,
+        .deterministic,
+    );
+
+    const rejected = backend.sign.privateKeyFromPemWithPassword(
+        fixtures.ec_p256_key_encrypted_pem,
+        "wrong-password",
+    );
+    // The exact error differs by backend (native padding/parse, provider
+    // decrypt failure); the requirement is that the wrong password rejects.
+    if (rejected) |_| return error.AcceptedWrongPassword else |_| {}
+}

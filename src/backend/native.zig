@@ -694,6 +694,7 @@ pub const KeyLoadError = SignatureError || error{
     EncryptedPrivateKeyUnsupported,
     InvalidDer,
     InvalidPemEncoding,
+    InvalidPassword,
     InvalidPrivateKey,
     PemLabelMismatch,
     PrivateKeyTooLarge,
@@ -997,12 +998,242 @@ const pem_decoder = std.base64.standard.decoderWithIgnore("\t\n\x0b\x0c\r ");
 // bound lets an RSA-8192 PKCS#8 file reach the named RSA capability error.
 const max_private_key_der_len = 8192;
 
+const oid_pbes2 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d };
+const oid_pbkdf2 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c };
+const oid_hmac_sha1 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x07 };
+const oid_hmac_sha224 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x08 };
+const oid_hmac_sha256 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09 };
+const oid_hmac_sha384 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x0a };
+const oid_hmac_sha512 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x0b };
+const oid_aes128_cbc = [_]u8{ 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x02 };
+const oid_aes192_cbc = [_]u8{ 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x16 };
+const oid_aes256_cbc = [_]u8{ 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a };
+
+const Prf = enum { sha1, sha224, sha256, sha384, sha512 };
+
+const Cipher = enum {
+    aes128,
+    aes256,
+
+    fn keyLen(self: Cipher) usize {
+        return switch (self) {
+            .aes128 => 16,
+            .aes256 => 32,
+        };
+    }
+};
+
+const Pbes2 = struct {
+    salt: []const u8,
+    iterations: u32,
+    prf: Prf,
+    cipher: Cipher,
+    iv: [16]u8,
+};
+
+fn readU32(reader: *DerReader) KeyLoadError!u32 {
+    const element = try reader.read(.integer);
+    const bytes = reader.content(element);
+    if (bytes.len == 0 or bytes.len > 4) return error.InvalidDer;
+    if (bytes[0] == 0 and bytes.len > 1) return error.InvalidDer;
+    var value: u32 = 0;
+    for (bytes) |byte| value = (value << 8) | byte;
+    return value;
+}
+
+fn prfFromOid(oid: []const u8) KeyLoadError!Prf {
+    if (mem.eql(u8, oid, &oid_hmac_sha1)) return .sha1;
+    if (mem.eql(u8, oid, &oid_hmac_sha224)) return .sha224;
+    if (mem.eql(u8, oid, &oid_hmac_sha256)) return .sha256;
+    if (mem.eql(u8, oid, &oid_hmac_sha384)) return .sha384;
+    if (mem.eql(u8, oid, &oid_hmac_sha512)) return .sha512;
+    return error.EncryptedPrivateKeyUnsupported;
+}
+
+fn cipherFromOid(oid: []const u8) KeyLoadError!Cipher {
+    if (mem.eql(u8, oid, &oid_aes128_cbc)) return .aes128;
+    if (mem.eql(u8, oid, &oid_aes192_cbc)) return error.EncryptedPrivateKeyUnsupported;
+    if (mem.eql(u8, oid, &oid_aes256_cbc)) return .aes256;
+    return error.EncryptedPrivateKeyUnsupported;
+}
+
+fn parsePrf(contents: []const u8) KeyLoadError!Prf {
+    var reader: DerReader = .{ .bytes = contents };
+    const oid_element = try reader.read(.object_identifier);
+    const prf = try prfFromOid(reader.content(oid_element));
+    // The PRF parameters are NULL or absent.
+    if (!reader.done()) _ = try reader.next();
+    if (!reader.done()) return error.InvalidDer;
+    return prf;
+}
+
+fn parsePbes2(contents: []const u8) KeyLoadError!Pbes2 {
+    var reader: DerReader = .{ .bytes = contents };
+    const oid_element = try reader.read(.object_identifier);
+    if (!mem.eql(u8, reader.content(oid_element), &oid_pbes2))
+        return error.EncryptedPrivateKeyUnsupported;
+    const params_element = try reader.read(.sequence);
+    if (!reader.done()) return error.InvalidDer;
+
+    var params: DerReader = .{ .bytes = reader.content(params_element) };
+    const kdf_element = try params.read(.sequence);
+    const enc_element = try params.read(.sequence);
+    if (!params.done()) return error.InvalidDer;
+
+    var kdf: DerReader = .{ .bytes = params.content(kdf_element) };
+    const kdf_oid = try kdf.read(.object_identifier);
+    if (!mem.eql(u8, kdf.content(kdf_oid), &oid_pbkdf2))
+        return error.EncryptedPrivateKeyUnsupported;
+    const kdf_params_element = try kdf.read(.sequence);
+    if (!kdf.done()) return error.InvalidDer;
+
+    var kdf_params: DerReader = .{ .bytes = kdf.content(kdf_params_element) };
+    const salt = kdf_params.content(try kdf_params.read(.octetstring));
+    const iterations = try readU32(&kdf_params);
+    if (iterations == 0 or iterations > 1_000_000) return error.InvalidDer;
+
+    var prf: Prf = .sha1;
+    var key_len: ?usize = null;
+    while (!kdf_params.done()) {
+        const element = try kdf_params.next();
+        if (element.identifier.class != .universal) return error.InvalidDer;
+        switch (element.identifier.tag) {
+            .integer => {
+                if (key_len != null) return error.InvalidDer;
+                key_len = try readU32(&kdf_params);
+            },
+            .sequence => prf = try parsePrf(kdf_params.content(element)),
+            else => return error.InvalidDer,
+        }
+    }
+
+    var enc: DerReader = .{ .bytes = params.content(enc_element) };
+    const enc_oid = try enc.read(.object_identifier);
+    const cipher = try cipherFromOid(enc.content(enc_oid));
+    const iv_element = try enc.read(.octetstring);
+    const iv = enc.content(iv_element);
+    if (!enc.done() or iv.len != 16) return error.InvalidDer;
+    if (key_len) |length| {
+        if (length != cipher.keyLen()) return error.InvalidDer;
+    }
+
+    return .{
+        .salt = salt,
+        .iterations = iterations,
+        .prf = prf,
+        .cipher = cipher,
+        .iv = iv[0..16].*,
+    };
+}
+
+fn deriveKey(
+    prf: Prf,
+    out: []u8,
+    password: []const u8,
+    salt: []const u8,
+    iterations: u32,
+) KeyLoadError!void {
+    const pbkdf2 = crypto.pwhash.pbkdf2;
+    switch (prf) {
+        .sha1 => pbkdf2(out, password, salt, iterations, crypto.auth.hmac.HmacSha1) catch
+            return error.InvalidPassword,
+        .sha224 => pbkdf2(out, password, salt, iterations, crypto.auth.hmac.sha2.HmacSha224) catch
+            return error.InvalidPassword,
+        .sha256 => pbkdf2(out, password, salt, iterations, crypto.auth.hmac.sha2.HmacSha256) catch
+            return error.InvalidPassword,
+        .sha384 => pbkdf2(out, password, salt, iterations, crypto.auth.hmac.sha2.HmacSha384) catch
+            return error.InvalidPassword,
+        .sha512 => pbkdf2(out, password, salt, iterations, crypto.auth.hmac.sha2.HmacSha512) catch
+            return error.InvalidPassword,
+    }
+}
+
+fn decryptCbc(
+    comptime Aes: type,
+    key: []const u8,
+    iv: [16]u8,
+    ciphertext: []const u8,
+    out: []u8,
+) KeyLoadError!usize {
+    if (ciphertext.len == 0 or ciphertext.len % 16 != 0 or ciphertext.len > out.len)
+        return error.InvalidPassword;
+    const key_len = Aes.key_bits / 8;
+    if (key.len != key_len) return error.InvalidPassword;
+    var key_array: [key_len]u8 = undefined;
+    @memcpy(&key_array, key);
+    defer crypto.secureZero(u8, &key_array);
+    var ctx = Aes.initDec(key_array);
+    defer crypto.secureZero(u8, mem.asBytes(&ctx));
+
+    var previous = iv;
+    var offset: usize = 0;
+    while (offset < ciphertext.len) : (offset += 16) {
+        var block: [16]u8 = ciphertext[offset..][0..16].*;
+        var plain: [16]u8 = undefined;
+        ctx.decrypt(&plain, &block);
+        for (&plain, previous) |*byte, last| byte.* ^= last;
+        out[offset..][0..16].* = plain;
+        previous = block;
+    }
+
+    const pad = out[ciphertext.len - 1];
+    if (pad == 0 or pad > 16) return error.InvalidPassword;
+    const plaintext_len = ciphertext.len - pad;
+    for (out[plaintext_len..ciphertext.len]) |byte| {
+        if (byte != pad) return error.InvalidPassword;
+    }
+    return plaintext_len;
+}
+
+fn encryptedPkcs8PrivateKeyFromDer(der: []const u8, password: []const u8) KeyLoadError!pkey {
+    var reader = try derBody(der);
+    const algorithm = try reader.read(.sequence);
+    const ciphertext = reader.content(try reader.read(.octetstring));
+    if (!reader.done()) return error.InvalidDer;
+
+    const pbes2 = try parsePbes2(reader.content(algorithm));
+    var key: [32]u8 = undefined;
+    defer crypto.secureZero(u8, &key);
+    try deriveKey(
+        pbes2.prf,
+        key[0..pbes2.cipher.keyLen()],
+        password,
+        pbes2.salt,
+        pbes2.iterations,
+    );
+
+    var plaintext: [max_private_key_der_len]u8 = undefined;
+    defer crypto.secureZero(u8, &plaintext);
+    const plaintext_len = switch (pbes2.cipher) {
+        .aes128 => try decryptCbc(crypto.core.aes.Aes128, key[0..16], pbes2.iv, ciphertext, &plaintext),
+        .aes256 => try decryptCbc(crypto.core.aes.Aes256, key[0..32], pbes2.iv, ciphertext, &plaintext),
+    };
+    return pkcs8PrivateKeyFromDer(plaintext[0..plaintext_len]);
+}
+
 pub fn privateKeyFromPem(pem: []const u8) KeyLoadError!pkey {
+    return privateKeyFromPemInner(pem, null);
+}
+
+pub fn privateKeyFromPemWithPassword(pem: []const u8, password: []const u8) KeyLoadError!pkey {
+    return privateKeyFromPemInner(pem, password);
+}
+
+fn privateKeyFromPemInner(pem: []const u8, password: ?[]const u8) KeyLoadError!pkey {
     var position: usize = 0;
     while (try parsePemBlock(pem, position)) |block| {
         position = block.next;
-        if (mem.eql(u8, block.label, "ENCRYPTED PRIVATE KEY") or
-            mem.find(u8, block.body, "Proc-Type: 4,ENCRYPTED") != null)
+        if (mem.eql(u8, block.label, "ENCRYPTED PRIVATE KEY")) {
+            const passphrase = password orelse return error.EncryptedPrivateKeyUnsupported;
+            var der: [max_private_key_der_len]u8 = undefined;
+            defer crypto.secureZero(u8, &der);
+            const der_len = pem_decoder.decode(&der, block.body) catch |err| return switch (err) {
+                error.NoSpaceLeft => error.PrivateKeyTooLarge,
+                error.InvalidCharacter, error.InvalidPadding => error.InvalidPemEncoding,
+            };
+            return encryptedPkcs8PrivateKeyFromDer(der[0..der_len], passphrase);
+        }
+        if (mem.find(u8, block.body, "Proc-Type: 4,ENCRYPTED") != null)
             return error.EncryptedPrivateKeyUnsupported;
         if (mem.eql(u8, block.label, "RSA PRIVATE KEY")) return error.RsaUnsupported;
 

@@ -284,6 +284,17 @@ pub const sign = struct {
         return Impl.privateKeyFromPem(pem);
     }
 
+    /// PBES2/PBKDF2 encrypted PKCS#8 PEM. A wrong password is
+    /// `InvalidPassword` on native and `LibcryptoFailed` on the providers.
+    pub const PasswordLoadError = LoadError || error{InvalidPassword};
+
+    pub inline fn privateKeyFromPemWithPassword(
+        pem: []const u8,
+        password: []const u8,
+    ) PasswordLoadError!pkey {
+        return Impl.privateKeyFromPemWithPassword(pem, password);
+    }
+
     pub const KeySchemeError = Impl.KeySchemeError;
 
     pub inline fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {

@@ -422,6 +422,13 @@ pub inline fn privateKeyFromPem(pem: []const u8) SignatureError!*pkey {
     return compat.privateKeyFromPem(pem);
 }
 
+pub inline fn privateKeyFromPemWithPassword(
+    pem: []const u8,
+    password: []const u8,
+) SignatureError!*pkey {
+    return compat.privateKeyFromPemWithPassword(pem, password);
+}
+
 pub const KeySchemeError = compat.KeySchemeError;
 
 pub inline fn keyScheme(key: *const pkey) KeySchemeError!SignatureAlgorithm {
