@@ -252,12 +252,10 @@ const Ghash = crypto.onetimeauth.Ghash;
 const modes = crypto.core.modes;
 
 fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key: [Gcm.key_length]u8) !void {
-    const max_message = 4097;
-    const lengths = [_]usize{
-        0,   16,   32,   48,   64, 80, 96, 128, 144, 256, 288, 384, 512,
-        768, 1024, 4096, 1,    15, 17, 63, 65,  143, 145, 287, 289, 511,
-        767, 769,  4095, 4097,
-    };
+    const max_message = 16 * 1024;
+    var lengths: [4099]usize = undefined;
+    for (lengths[0..4098], 0..) |*len, i| len.* = i;
+    lengths[4098] = max_message;
     const nonce: [12]u8 = .{
         0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5,
         0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
@@ -267,7 +265,7 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
     for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
     for (&aad, 0..) |*byte, i| byte.* = @truncate(i *% 19 +% 7);
 
-    inline for (lengths) |len| {
+    for (lengths) |len| {
         const ad = aad[0 .. len % aad.len];
         var expected_ciphertext: [max_message]u8 = undefined;
         var expected_tag: [16]u8 = undefined;
