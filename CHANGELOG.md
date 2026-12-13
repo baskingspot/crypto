@@ -45,8 +45,9 @@ All notable changes to crypto are recorded here. The format follows
 - `crypto.kem.kemPublic` and `kemDecapsulate` take the private-key handle by
   pointer, so neither copies the native seed.
 - Native AES-128-GCM and AES-256-GCM seal and open use stitched hardware
-  kernels on supported aarch64 and x86_64 Linux targets; other targets retain
-  the existing path.
+  kernels on supported aarch64 and x86_64 Linux targets. x86_64 prefers the
+  AVX-512/VAES kernel when CPUID and OS ZMM-state detection allow it, then the
+  SSE 6x kernel; other targets and CPUs retain the existing path (#21).
 - Native ChaCha20-Poly1305 seal and open use the stitched NEON kernel on
   aarch64 Linux and the SSE4.1 or AVX2+BMI2 kernel on x86_64 Linux; other
   targets retain the existing path.
