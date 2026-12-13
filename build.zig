@@ -35,7 +35,7 @@ pub fn build(b: *Build) void {
         .@"aws-lc" => .@"aws-lc",
         .boringssl => .boringssl,
     };
-    const c_libs: ?crypto_libs.Libraries = if (native_crypto)
+    const crypto_lib: ?[]const u8 = if (native_crypto)
         null
     else
         crypto_libs.resolveFor(b, libs_backend);
@@ -75,18 +75,18 @@ pub fn build(b: *Build) void {
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/poly1305_avx512_x86_64.S"));
     if (!native_crypto) {
         mod.link_libc = true;
-        mod.linkSystemLibrary(c_libs.?.crypto, .{});
+        mod.linkSystemLibrary(crypto_lib.?, .{});
     }
 
-    const c_modules: ?translate_c.Modules = if (native_crypto)
+    const openssl_c: ?*Build.Module = if (native_crypto)
         null
     else
-        translate_c.addModules(b, .{
+        translate_c.addOpenSslModule(b, .{
             .target = target,
             .optimize = optimize,
-            .libs = c_libs.?,
+            .crypto_lib = crypto_lib.?,
         });
-    if (c_modules) |modules| mod.addImport("openssl_c", modules.openssl_c);
+    if (openssl_c) |c_mod| mod.addImport("openssl_c", c_mod);
 
     if (b.pkg_hash.len != 0) return;
 
@@ -131,9 +131,9 @@ pub fn build(b: *Build) void {
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/poly1305_avx512_x86_64.S"));
     if (!native_crypto) {
         test_mod.link_libc = true;
-        test_mod.linkSystemLibrary(c_libs.?.crypto, .{});
+        test_mod.linkSystemLibrary(crypto_lib.?, .{});
     }
-    if (c_modules) |modules| test_mod.addImport("openssl_c", modules.openssl_c);
+    if (openssl_c) |c_mod| test_mod.addImport("openssl_c", c_mod);
 
     const fixtures_mod = b.createModule(.{
         .root_source_file = b.path("src/fixtures.zig"),
@@ -198,9 +198,9 @@ pub fn build(b: *Build) void {
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/poly1305_avx512_x86_64.S"));
         if (!native_crypto) {
             bench_mod.link_libc = true;
-            bench_mod.linkSystemLibrary(c_libs.?.crypto, .{});
+            bench_mod.linkSystemLibrary(crypto_lib.?, .{});
         }
-        if (c_modules) |modules| bench_mod.addImport("openssl_c", modules.openssl_c);
+        if (openssl_c) |c_mod| bench_mod.addImport("openssl_c", c_mod);
 
         const run_bench = testingx.addBench(b, .{
             .module = testingx_dependency.module("testingx"),

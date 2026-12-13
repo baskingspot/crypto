@@ -1,26 +1,21 @@
 //! Translate-C module wiring for the libcrypto-family provider backends.
 const std = @import("std");
 const Build = std.Build;
-const crypto_libs = @import("crypto_libs.zig");
 const mem = std.mem;
 
-pub const Modules = struct {
-    openssl_c: *Build.Module,
-};
-
-pub fn addModules(b: *Build, opts: struct {
+pub fn addOpenSslModule(b: *Build, opts: struct {
     target: Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
-    libs: crypto_libs.Libraries,
-}) Modules {
+    crypto_lib: []const u8,
+}) *Build.Module {
     const openssl_c = b.addTranslateC(.{
         .root_source_file = b.path("src/openssl_c.h"),
         .target = opts.target,
         .optimize = opts.optimize,
     });
     openssl_c.defineCMacro("_FORTIFY_SOURCE", "0");
-    linkCrypto(b, openssl_c, opts.libs.crypto);
-    return .{ .openssl_c = bareModule(b, openssl_c) };
+    linkCrypto(b, openssl_c, opts.crypto_lib);
+    return bareModule(b, openssl_c);
 }
 
 /// Resolve headers through pkg-config on native targets. Non-native targets

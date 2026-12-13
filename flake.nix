@@ -37,35 +37,18 @@
           zig-tools = {
             zig = pkgs.zig_0_17;
           };
-          boringsslPc = pkgs.symlinkJoin {
-            name = "boringssl-pkgconfig";
-            paths = [
-              (pkgs.writeTextDir "libcrypto.pc" ''
-                prefix=${pkgs.boringssl.dev}
-                exec_prefix=${pkgs.boringssl}
-                libdir=${pkgs.boringssl}/lib
-                includedir=${pkgs.boringssl.dev}/include
+          boringsslPc = pkgs.writeTextDir "libcrypto.pc" ''
+            prefix=${pkgs.boringssl.dev}
+            exec_prefix=${pkgs.boringssl}
+            libdir=${pkgs.boringssl}/lib
+            includedir=${pkgs.boringssl.dev}/include
 
-                Name: libcrypto
-                Description: BoringSSL libcrypto
-                Version: ${pkgs.boringssl.version}
-                Libs: -L''${libdir} -lcrypto
-                Cflags: -I''${includedir}
-              '')
-              (pkgs.writeTextDir "libssl.pc" ''
-                prefix=${pkgs.boringssl.dev}
-                exec_prefix=${pkgs.boringssl}
-                libdir=${pkgs.boringssl}/lib
-                includedir=${pkgs.boringssl.dev}/include
-
-                Name: libssl
-                Description: BoringSSL libssl
-                Version: ${pkgs.boringssl.version}
-                Libs: -L''${libdir} -lssl
-                Cflags: -I''${includedir}
-              '')
-            ];
-          };
+            Name: libcrypto
+            Description: BoringSSL libcrypto
+            Version: ${pkgs.boringssl.version}
+            Libs: -L''${libdir} -lcrypto
+            Cflags: -I''${includedir}
+          '';
           commonHook = ''
             unset NIX_CFLAGS_COMPILE
             unset PKG_CONFIG_PATH
@@ -74,14 +57,10 @@
             export ZIG_LOCAL_CACHE_DIR=.zig-cache/${zig-tools.zig.version}
             export ZIG_GLOBAL_CACHE_DIR="''${XDG_CACHE_HOME:-$HOME/.cache}/zig/${zig-tools.zig.version}"
             mkdir -p "$ZIG_GLOBAL_CACHE_DIR/tmp"
-            export TLS_OPENSSL_PKG_CONFIG_PATH=${openssl.dev}/lib/pkgconfig
-            export TLS_OPENSSL_LIB_DIR=${openssl.out}/lib
-            export TLS_OPENSSL4_PKG_CONFIG_PATH=${openssl4.dev}/lib/pkgconfig
-            export TLS_OPENSSL4_LIB_DIR=${openssl4.out}/lib
-            export TLS_AWS_LC_PKG_CONFIG_PATH=${awsLc.dev}/lib/pkgconfig
-            export TLS_AWS_LC_LIB_DIR=${awsLc}/lib
-            export TLS_BORINGSSL_PKG_CONFIG_PATH=${boringsslPc}
-            export TLS_BORINGSSL_LIB_DIR=${pkgs.boringssl}/lib
+            export CRYPTO_OPENSSL_PKG_CONFIG_PATH=${openssl.dev}/lib/pkgconfig
+            export CRYPTO_OPENSSL4_PKG_CONFIG_PATH=${openssl4.dev}/lib/pkgconfig
+            export CRYPTO_AWS_LC_PKG_CONFIG_PATH=${awsLc.dev}/lib/pkgconfig
+            export CRYPTO_BORINGSSL_PKG_CONFIG_PATH=${boringsslPc}
             export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
           '';
           backendShell =

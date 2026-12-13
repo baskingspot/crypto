@@ -37,32 +37,32 @@ test-fast:
 [doc("OpenSSL 3.5 LTS backend through pkg-config")]
 [group("test")]
 test-openssl:
-    PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl --summary all
+    PKG_CONFIG_PATH="$CRYPTO_OPENSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl --summary all
 
 [doc("OpenSSL 3.5 LTS backend with -Dcrypto-approved-only=true")]
 [group("test")]
 test-openssl-approved:
-    PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl -Dcrypto-approved-only=true --summary all
+    PKG_CONFIG_PATH="$CRYPTO_OPENSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl -Dcrypto-approved-only=true --summary all
 
 [doc("OpenSSL 4.1 backend through pkg-config")]
 [group("test")]
 test-openssl-4:
-    PKG_CONFIG_PATH="$TLS_OPENSSL4_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl --summary all
+    PKG_CONFIG_PATH="$CRYPTO_OPENSSL4_PKG_CONFIG_PATH" zig build test -Dcrypto=openssl --summary all
 
 [doc("AWS-LC backend through pkg-config")]
 [group("test")]
 test-aws-lc:
-    PKG_CONFIG_PATH="$TLS_AWS_LC_PKG_CONFIG_PATH" zig build test -Dcrypto=aws-lc --summary all
+    PKG_CONFIG_PATH="$CRYPTO_AWS_LC_PKG_CONFIG_PATH" zig build test -Dcrypto=aws-lc --summary all
 
 [doc("AWS-LC backend with -Dcrypto-approved-only=true")]
 [group("test")]
 test-aws-lc-approved:
-    PKG_CONFIG_PATH="$TLS_AWS_LC_PKG_CONFIG_PATH" zig build test -Dcrypto=aws-lc -Dcrypto-approved-only=true --summary all
+    PKG_CONFIG_PATH="$CRYPTO_AWS_LC_PKG_CONFIG_PATH" zig build test -Dcrypto=aws-lc -Dcrypto-approved-only=true --summary all
 
 [doc("BoringSSL backend through pkg-config")]
 [group("test")]
 test-boringssl:
-    PKG_CONFIG_PATH="$TLS_BORINGSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=boringssl --summary all
+    PKG_CONFIG_PATH="$CRYPTO_BORINGSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=boringssl --summary all
 
 [doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
@@ -105,7 +105,7 @@ bench *ARGS:
 [doc("Run the benchmarks against the OpenSSL backend, for a same-host comparison with `just bench`")]
 [group("bench")]
 bench-openssl *ARGS:
-    PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build bench -Dcrypto=openssl -- {{ ARGS }}
+    PKG_CONFIG_PATH="$CRYPTO_OPENSSL_PKG_CONFIG_PATH" zig build bench -Dcrypto=openssl -- {{ ARGS }}
 
 [doc("Run both benchmark lanes in one job, so one host measures native and OpenSSL")]
 [group("bench")]
