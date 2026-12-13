@@ -482,17 +482,51 @@ pub fn sharedSecretDerive(
     if (std.crypto.timing_safe.eql([32]u8, out.*, @splat(0))) return error.IdentityElement;
 }
 
-/// Unguarded impl — the body shared by `p256PrivateKeyFromSecret` and
-/// `privateKeyFromP256Scalar`. Both are outermost public entry points, so
-/// each guards on its own and calls this impl directly; a guard here would
-/// nest behind theirs and (on the flag-marking BoringSSL-family queues) let
-/// the outer pop drain the caller's entries (#88 finding 2).
-fn p256PrivateKeyFromSecretImpl(secret: *const [32]u8) Error!*pkey {
-    const group = c.EC_GROUP_new_by_curve_name(c.NID_X9_62_prime256v1) orelse
+const EcCurveSpec = struct {
+    nid: c_int,
+    scalar_len: usize,
+    public_len: usize,
+};
+
+const p256_spec: EcCurveSpec = .{
+    .nid = c.NID_X9_62_prime256v1,
+    .scalar_len = 32,
+    .public_len = 65,
+};
+
+const p384_spec: EcCurveSpec = .{
+    .nid = c.NID_secp384r1,
+    .scalar_len = 48,
+    .public_len = 97,
+};
+
+/// The scalar as a BIGNUM, range-checked to [1, n-1] (SEC 1 §3.2.1) before
+/// any point math. `IdentityElement` can only mean an invalid scalar; a
+/// library failure is `LibcryptoFailed` and not retryable. The caller frees it
+/// with `BN_clear_free`.
+fn ecScalar(group: *const c.EC_GROUP, secret: []const u8) Error!*c.BIGNUM {
+    const priv = c.BN_bin2bn(secret.ptr, @intCast(secret.len), null) orelse
+        return error.LibcryptoFailed;
+    errdefer c.BN_clear_free(priv);
+    const order = c.EC_GROUP_get0_order(group) orelse return error.LibcryptoFailed;
+    if (c.BN_is_zero(priv) == 1 or c.BN_cmp(priv, order) >= 0)
+        return error.IdentityElement;
+    return priv;
+}
+
+/// Unguarded impl shared by `p256PrivateKeyFromSecret`, `p384PrivateKeyFromSecret`,
+/// `privateKeyFromP256Scalar`, and the approved-only P-256 paths. Outermost public
+/// entry points own the `errqEnter`/`errqExit` pair; a guard here would nest behind
+/// theirs and drain caller entries on the flag-marking BoringSSL-family queues.
+fn ecPrivateKeyFromSecretImpl(
+    comptime spec: EcCurveSpec,
+    secret: *const [spec.scalar_len]u8,
+) Error!*pkey {
+    const group = c.EC_GROUP_new_by_curve_name(spec.nid) orelse
         return error.LibcryptoFailed;
     defer c.EC_GROUP_free(group);
 
-    const priv = try p256Scalar(group, secret);
+    const priv = try ecScalar(group, secret);
     defer c.BN_clear_free(priv);
 
     const public = c.EC_POINT_new(group) orelse return error.LibcryptoFailed;
@@ -500,7 +534,7 @@ fn p256PrivateKeyFromSecretImpl(secret: *const [32]u8) Error!*pkey {
     if (c.EC_POINT_mul(group, public, priv, null, null, null) != 1)
         return error.LibcryptoFailed;
 
-    const ec = c.EC_KEY_new_by_curve_name(c.NID_X9_62_prime256v1) orelse
+    const ec = c.EC_KEY_new_by_curve_name(spec.nid) orelse
         return error.LibcryptoFailed;
     errdefer c.EC_KEY_free(ec);
     // The scalar is already range-checked, so these three can only fail on
@@ -515,42 +549,83 @@ fn p256PrivateKeyFromSecretImpl(secret: *const [32]u8) Error!*pkey {
     return key;
 }
 
-/// The scalar as a BIGNUM, range-checked to [1, n-1] (SEC 1 §3.2.1) before
-/// any point math. `IdentityElement` can only mean an invalid scalar; a
-/// library failure is `LibcryptoFailed` and not retryable (#88). The caller
-/// frees it with `BN_clear_free`.
-fn p256Scalar(group: *const c.EC_GROUP, secret: *const [32]u8) Error!*c.BIGNUM {
-    const priv = c.BN_bin2bn(secret, secret.len, null) orelse return error.LibcryptoFailed;
-    errdefer c.BN_clear_free(priv);
-    const order = c.EC_GROUP_get0_order(group) orelse return error.LibcryptoFailed;
-    if (c.BN_is_zero(priv) == 1 or c.BN_cmp(priv, order) >= 0)
+fn ecPublicKeyFromRawImpl(
+    comptime spec: EcCurveSpec,
+    public_key: *const [spec.public_len]u8,
+) Error!*pkey {
+    if (public_key[0] != 0x04) return error.IdentityElement;
+
+    var ec: ?*c.EC_KEY = c.EC_KEY_new_by_curve_name(spec.nid) orelse
+        return error.LibcryptoFailed;
+    errdefer c.EC_KEY_free(ec);
+
+    var ptr: ?[*]const u8 = public_key;
+    if (c.o2i_ECPublicKey(&ec, &ptr, public_key.len) == null)
         return error.IdentityElement;
-    return priv;
+    if (c.EC_KEY_check_key(ec) != 1) return error.IdentityElement;
+
+    const key = c.EVP_PKEY_new() orelse return error.LibcryptoFailed;
+    errdefer c.EVP_PKEY_free(key);
+    if (c.EVP_PKEY_assign_EC_KEY(key, ec) != 1) return error.LibcryptoFailed;
+    return key;
+}
+
+fn ecRawPublicKeyFromPrivateImpl(
+    comptime spec: EcCurveSpec,
+    key: *pkey,
+) Error![spec.public_len]u8 {
+    const ec = c.EVP_PKEY_get1_EC_KEY(key) orelse return error.LibcryptoFailed;
+    defer c.EC_KEY_free(ec);
+
+    var len = c.i2o_ECPublicKey(ec, null);
+    if (len != spec.public_len) return error.LibcryptoFailed;
+    var public_key: [spec.public_len]u8 = undefined;
+    var ptr: [*]u8 = &public_key;
+    len = c.i2o_ECPublicKey(ec, @ptrCast(&ptr));
+    if (len != spec.public_len) return error.LibcryptoFailed;
+    if (public_key[0] != 0x04) return error.LibcryptoFailed;
+    return public_key;
+}
+
+fn ecSharedSecretDeriveImpl(
+    comptime spec: EcCurveSpec,
+    ours: *pkey,
+    peer: *pkey,
+    out: *[spec.scalar_len]u8,
+) Error!void {
+    const ctx = c.EVP_PKEY_CTX_new(ours, null) orelse return error.LibcryptoFailed;
+    defer c.EVP_PKEY_CTX_free(ctx);
+    if (c.EVP_PKEY_derive_init(ctx) != 1) return error.LibcryptoFailed;
+    if (c.EVP_PKEY_derive_set_peer(ctx, peer) != 1) return error.IdentityElement;
+
+    var len: usize = out.len;
+    if (c.EVP_PKEY_derive(ctx, out, &len) != 1) return error.IdentityElement;
+    if (len != out.len) return error.LibcryptoFailed;
 }
 
 pub fn p256PrivateKeyFromSecret(secret: *const [32]u8) Error!*pkey {
     errqEnter();
     defer errqExit();
-    return p256PrivateKeyFromSecretImpl(secret);
+    return ecPrivateKeyFromSecretImpl(p256_spec, secret);
 }
 
 /// The SEC1 uncompressed public point of a scalar: one fixed-base
 /// multiplication, no EC_KEY, no check. `EC_KEY_check_key` on a private key
 /// recomputes priv·G against the stored point, and here the stored point is
-/// that very product (#134). FIPS builds keep the checked construction:
+/// that very product. Approved-only builds keep the checked construction:
 /// there the recomputation is the pairwise-consistency test.
 pub fn p256PublicFromSecret(secret: *const [32]u8) Error![65]u8 {
     errqEnter();
     defer errqExit();
     if (build_options.crypto_approved_only) {
-        const key = try p256PrivateKeyFromSecretImpl(secret);
+        const key = try ecPrivateKeyFromSecretImpl(p256_spec, secret);
         defer c.EVP_PKEY_free(key);
-        return p256RawPublicKeyFromPrivateImpl(key);
+        return ecRawPublicKeyFromPrivateImpl(p256_spec, key);
     }
-    const group = c.EC_GROUP_new_by_curve_name(c.NID_X9_62_prime256v1) orelse
+    const group = c.EC_GROUP_new_by_curve_name(p256_spec.nid) orelse
         return error.LibcryptoFailed;
     defer c.EC_GROUP_free(group);
-    const priv = try p256Scalar(group, secret);
+    const priv = try ecScalar(group, secret);
     defer c.BN_clear_free(priv);
     const public = c.EC_POINT_new(group) orelse return error.LibcryptoFailed;
     defer c.EC_POINT_free(public);
@@ -563,20 +638,20 @@ pub fn p256PublicFromSecret(secret: *const [32]u8) Error![65]u8 {
     return out;
 }
 
-/// A private key for ECDH alone: the range-checked scalar and no public
-/// point (#134). ECDH reads only our scalar and the peer's point, so
-/// building our point here would cost a fixed-base multiplication and its
-/// check a second. FIPS builds keep the checked construction.
+/// A private key for ECDH alone: the range-checked scalar and no public point.
+/// ECDH reads only our scalar and the peer's point, so building our point here
+/// would cost a fixed-base multiplication and its check a second. Approved-only
+/// builds keep the checked construction.
 pub fn p256EcdhKeyFromSecret(secret: *const [32]u8) Error!*pkey {
     errqEnter();
     defer errqExit();
-    if (build_options.crypto_approved_only) return p256PrivateKeyFromSecretImpl(secret);
-    const group = c.EC_GROUP_new_by_curve_name(c.NID_X9_62_prime256v1) orelse
+    if (build_options.crypto_approved_only) return ecPrivateKeyFromSecretImpl(p256_spec, secret);
+    const group = c.EC_GROUP_new_by_curve_name(p256_spec.nid) orelse
         return error.LibcryptoFailed;
     defer c.EC_GROUP_free(group);
-    const priv = try p256Scalar(group, secret);
+    const priv = try ecScalar(group, secret);
     defer c.BN_clear_free(priv);
-    const ec = c.EC_KEY_new_by_curve_name(c.NID_X9_62_prime256v1) orelse
+    const ec = c.EC_KEY_new_by_curve_name(p256_spec.nid) orelse
         return error.LibcryptoFailed;
     errdefer c.EC_KEY_free(ec);
     // The scalar is range-checked, so this can fail only on the library side.
@@ -590,56 +665,19 @@ pub fn p256EcdhKeyFromSecret(secret: *const [32]u8) Error!*pkey {
 pub fn p256PublicKeyFromRaw(public_key: *const [65]u8) Error!*pkey {
     errqEnter();
     defer errqExit();
-    if (public_key[0] != 0x04) return error.IdentityElement;
-
-    var ec: ?*c.EC_KEY = c.EC_KEY_new_by_curve_name(c.NID_X9_62_prime256v1) orelse
-        return error.LibcryptoFailed;
-    errdefer c.EC_KEY_free(ec);
-
-    var ptr: ?[*]const u8 = public_key;
-    if (c.o2i_ECPublicKey(&ec, &ptr, public_key.len) == null)
-        return error.IdentityElement;
-    if (c.EC_KEY_check_key(ec) != 1) return error.IdentityElement;
-
-    const key = c.EVP_PKEY_new() orelse return error.LibcryptoFailed;
-    errdefer c.EVP_PKEY_free(key);
-    if (c.EVP_PKEY_assign_EC_KEY(key, ec) != 1) return error.LibcryptoFailed;
-    return key;
+    return ecPublicKeyFromRawImpl(p256_spec, public_key);
 }
 
 pub fn p256RawPublicKeyFromPrivate(key: *pkey) Error![65]u8 {
     errqEnter();
     defer errqExit();
-    return p256RawPublicKeyFromPrivateImpl(key);
-}
-
-/// Unguarded impl of `p256RawPublicKeyFromPrivate`, for the FIPS branch of
-/// `p256PublicFromSecret` (one guard per outermost entry point, #88).
-fn p256RawPublicKeyFromPrivateImpl(key: *pkey) Error![65]u8 {
-    const ec = c.EVP_PKEY_get1_EC_KEY(key) orelse return error.LibcryptoFailed;
-    defer c.EC_KEY_free(ec);
-
-    var len = c.i2o_ECPublicKey(ec, null);
-    if (len != 65) return error.LibcryptoFailed;
-    var public_key: [65]u8 = undefined;
-    var ptr: [*]u8 = &public_key;
-    len = c.i2o_ECPublicKey(ec, @ptrCast(&ptr));
-    if (len != 65) return error.LibcryptoFailed;
-    if (public_key[0] != 0x04) return error.LibcryptoFailed;
-    return public_key;
+    return ecRawPublicKeyFromPrivateImpl(p256_spec, key);
 }
 
 pub fn p256SharedSecretDerive(ours: *pkey, peer: *pkey, out: *[32]u8) Error!void {
     errqEnter();
     defer errqExit();
-    const ctx = c.EVP_PKEY_CTX_new(ours, null) orelse return error.LibcryptoFailed;
-    defer c.EVP_PKEY_CTX_free(ctx);
-    if (c.EVP_PKEY_derive_init(ctx) != 1) return error.LibcryptoFailed;
-    if (c.EVP_PKEY_derive_set_peer(ctx, peer) != 1) return error.IdentityElement;
-
-    var len: usize = out.len;
-    if (c.EVP_PKEY_derive(ctx, out, &len) != 1) return error.IdentityElement;
-    if (len != out.len) return error.LibcryptoFailed;
+    return ecSharedSecretDeriveImpl(p256_spec, ours, peer, out);
 }
 
 // RFC 8446 §4.2.8.2 — secp384r1 (P-384) ECDHE. The uncompressed public key is
@@ -648,85 +686,25 @@ pub fn p256SharedSecretDerive(ours: *pkey, peer: *pkey, out: *[32]u8) Error!void
 pub fn p384PrivateKeyFromSecret(secret: *const [48]u8) Error!*pkey {
     errqEnter();
     defer errqExit();
-    const group = c.EC_GROUP_new_by_curve_name(c.NID_secp384r1) orelse
-        return error.LibcryptoFailed;
-    defer c.EC_GROUP_free(group);
-
-    const priv = c.BN_bin2bn(secret, secret.len, null) orelse return error.LibcryptoFailed;
-    defer c.BN_clear_free(priv);
-
-    // Scalar range check [1, n-1] before point math — see
-    // `p256PrivateKeyFromSecret` (#88).
-    const order = c.EC_GROUP_get0_order(group) orelse return error.LibcryptoFailed;
-    if (c.BN_is_zero(priv) == 1 or c.BN_cmp(priv, order) >= 0)
-        return error.IdentityElement;
-
-    const public = c.EC_POINT_new(group) orelse return error.LibcryptoFailed;
-    defer c.EC_POINT_free(public);
-    if (c.EC_POINT_mul(group, public, priv, null, null, null) != 1)
-        return error.LibcryptoFailed;
-
-    const ec = c.EC_KEY_new_by_curve_name(c.NID_secp384r1) orelse
-        return error.LibcryptoFailed;
-    errdefer c.EC_KEY_free(ec);
-    // Past the range check these can only fail on the library side (#88).
-    if (c.EC_KEY_set_private_key(ec, priv) != 1) return error.LibcryptoFailed;
-    if (c.EC_KEY_set_public_key(ec, public) != 1) return error.LibcryptoFailed;
-    if (c.EC_KEY_check_key(ec) != 1) return error.LibcryptoFailed;
-
-    const key = c.EVP_PKEY_new() orelse return error.LibcryptoFailed;
-    errdefer c.EVP_PKEY_free(key);
-    if (c.EVP_PKEY_assign_EC_KEY(key, ec) != 1) return error.LibcryptoFailed;
-    return key;
+    return ecPrivateKeyFromSecretImpl(p384_spec, secret);
 }
 
 pub fn p384PublicKeyFromRaw(public_key: *const [97]u8) Error!*pkey {
     errqEnter();
     defer errqExit();
-    if (public_key[0] != 0x04) return error.IdentityElement;
-
-    var ec: ?*c.EC_KEY = c.EC_KEY_new_by_curve_name(c.NID_secp384r1) orelse
-        return error.LibcryptoFailed;
-    errdefer c.EC_KEY_free(ec);
-
-    var ptr: ?[*]const u8 = public_key;
-    if (c.o2i_ECPublicKey(&ec, &ptr, public_key.len) == null)
-        return error.IdentityElement;
-    if (c.EC_KEY_check_key(ec) != 1) return error.IdentityElement;
-
-    const key = c.EVP_PKEY_new() orelse return error.LibcryptoFailed;
-    errdefer c.EVP_PKEY_free(key);
-    if (c.EVP_PKEY_assign_EC_KEY(key, ec) != 1) return error.LibcryptoFailed;
-    return key;
+    return ecPublicKeyFromRawImpl(p384_spec, public_key);
 }
 
 pub fn p384RawPublicKeyFromPrivate(key: *pkey) Error![97]u8 {
     errqEnter();
     defer errqExit();
-    const ec = c.EVP_PKEY_get1_EC_KEY(key) orelse return error.LibcryptoFailed;
-    defer c.EC_KEY_free(ec);
-
-    var len = c.i2o_ECPublicKey(ec, null);
-    if (len != 97) return error.LibcryptoFailed;
-    var public_key: [97]u8 = undefined;
-    var ptr: [*]u8 = &public_key;
-    len = c.i2o_ECPublicKey(ec, @ptrCast(&ptr));
-    if (len != 97) return error.LibcryptoFailed;
-    if (public_key[0] != 0x04) return error.LibcryptoFailed;
-    return public_key;
+    return ecRawPublicKeyFromPrivateImpl(p384_spec, key);
 }
 
 pub fn p384SharedSecretDerive(ours: *pkey, peer: *pkey, out: *[48]u8) Error!void {
     errqEnter();
     defer errqExit();
-    const ctx = c.EVP_PKEY_CTX_new(ours, null) orelse return error.LibcryptoFailed;
-    defer c.EVP_PKEY_CTX_free(ctx);
-    if (c.EVP_PKEY_derive_init(ctx) != 1) return error.LibcryptoFailed;
-    if (c.EVP_PKEY_derive_set_peer(ctx, peer) != 1) return error.IdentityElement;
-
-    var len: usize = out.len;
-    if (c.EVP_PKEY_derive(ctx, out, &len) != 1) return error.IdentityElement;
-    if (len != out.len) return error.LibcryptoFailed;
+    return ecSharedSecretDeriveImpl(p384_spec, ours, peer, out);
 }
 
 pub fn x25519FreeKey(key: *x25519_pkey) void {
@@ -1049,12 +1027,11 @@ pub fn privateKeyPairsWithCertificate(
 }
 
 /// Outermost entry point (key load for signing): guards on its own and calls
-/// the unguarded p256 impl — a guard in the impl would nest behind this one
-/// (#88 finding 2, see the hygiene comment above).
+/// the unguarded EC impl — a guard in the impl would nest behind this one.
 pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) SignatureError!*pkey {
     errqEnter();
     defer errqExit();
-    return p256PrivateKeyFromSecretImpl(scalar) catch |err| switch (err) {
+    return ecPrivateKeyFromSecretImpl(p256_spec, scalar) catch |err| switch (err) {
         error.LibcryptoFailed, error.IdentityElement => error.LibcryptoFailed,
     };
 }
