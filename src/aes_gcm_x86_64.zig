@@ -5,9 +5,10 @@
 
 //! AES-GCM composition for the x86_64 stitched kernels.
 //!
-//! AAD, partial blocks, the length block, and authentication stay here, outside
-//! the assembly kernels, as in AWS-LC. The AVX-512/VAES path handles every whole
-//! block; the SSE 6x path and std remain its runtime fallbacks.
+//! AAD, the length block, and authentication stay here, outside the assembly
+//! kernels, as in AWS-LC. The AVX-512/VAES kernel handles every block, partial
+//! tail included, and leaves the final multiply to the caller; the SSE 6x path
+//! and std remain its runtime fallbacks.
 const std = @import("std");
 const builtin = @import("builtin");
 const crypto = std.crypto;
@@ -185,6 +186,14 @@ fn kernelPath() u8 {
 
 pub fn available() bool {
     return kernelPath() != kernel_unavailable;
+}
+
+pub fn kernelName() []const u8 {
+    return switch (kernelPath()) {
+        kernel_avx512 => "avx512",
+        kernel_sse => "sse",
+        kernel_unavailable => "std",
+    };
 }
 
 fn expandKey(secret: anytype) AesKey {

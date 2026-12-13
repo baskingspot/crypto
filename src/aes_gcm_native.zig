@@ -347,3 +347,9 @@ test "AES-256-GCM stitched kernel differential and in-place contract" {
     };
     try expectStitchedDifferential(Aes256Gcm, Aes256GcmReference, key);
 }
+
+test "AES-GCM: report the selected x86_64 kernel" {
+    if (comptime !x86_64.compiled) return error.SkipZigTest;
+    if (!x86_64.available()) return error.SkipZigTest;
+    std.debug.print("AES-GCM x86_64 kernel: {s}\n", .{x86_64.kernelName()});
+}

@@ -5,9 +5,10 @@
 // Based on Intel(R) Multi-Buffer Crypto for IPsec Library v1.1.
 //
 // Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
-// generated assembly is checked in, entry points are namespaced, and the
-// build-system dispatch guards are removed and trailing whitespace is normalized.
-// CFI and the AES-GCM arithmetic are otherwise unchanged. See THIRD_PARTY_NOTICES.md for provenance.
+// generated assembly is checked in, entry points are namespaced, the build-system
+// dispatch guards are removed (the never-defined BoringSSL test hook remains),
+// `.note.GNU-stack` is added, and trailing whitespace is normalized. CFI and the
+// AES-GCM arithmetic are otherwise unchanged. See THIRD_PARTY_NOTICES.md for provenance.
 
 .globl	baskingspot_gcm_init_avx512
 .hidden baskingspot_gcm_init_avx512
