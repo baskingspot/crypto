@@ -1,6 +1,6 @@
-//! NIST ACVP ML-KEM vectors for the FIPS 203 primitives the native backend
-//! calls. The facade wraps these operations; the ACVP shapes (a raw
-//! decapsulation key and a fixed encapsulation seed) only exist here.
+//! NIST ACVP ML-KEM vectors for the native FIPS 203 primitive. The facade
+//! wraps these operations; the ACVP shapes (a raw decapsulation key and a
+//! fixed encapsulation seed) only exist here.
 //!
 //! The decapsulation runner also corrupts the first ciphertext and requires a
 //! 32-byte result that differs from the valid secret. FIPS 203 §7.3 defines
@@ -12,7 +12,7 @@ const acvp = @import("../acvp.zig");
 const fixtures = @import("fixtures");
 const backend_native = @import("native.zig");
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
-const ml_kem = std.crypto.kem.ml_kem;
+const ml_kem = @import("../mlkem_native.zig").nist;
 
 fn runKeyGen(comptime Kem: type, text: []const u8) !usize {
     var count: usize = 0;

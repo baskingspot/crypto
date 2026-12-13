@@ -45,6 +45,10 @@ All notable changes to crypto are recorded here. The format follows
 - Native `crypto.sha2.Sha256` uses SHA-NI compression on x86_64 Linux when
   CPUID leaf 7 reports support; other targets and CPUs retain the std
   implementation (#24).
+- Native ML-KEM-768/1024 use a native FIPS 203 implementation with SIMD NTT
+  and basemul arithmetic plus OpenSSL's AVX2 and ARMv8 Keccak-f[1600] kernels
+  on x86_64 and aarch64 Linux. Runtime feature detection and the portable
+  implementation preserve fallback behavior; other targets retain std (#23).
 - Native ML-KEM handles keep the expanded key pair instead of the 64-byte seed.
   This removes the per-call NTT expansion; ML-KEM-768 encapsulation drops from
   about 25 us to 14 us and decapsulation from 41 us to 20 us on the benchmark

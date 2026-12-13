@@ -26,8 +26,16 @@ const rsa = @import("../rsa.zig");
 const sha256_x86_64 = @import("../sha256_x86_64.zig");
 const sha512_armv8 = @import("../sha512_armv8.zig");
 const x25519_s2n = @import("../x25519_s2n_bignum.zig");
-const MlKem768 = crypto.kem.ml_kem.MLKem768;
-const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
+const mlkem_keccak = @import("../mlkem_keccak.zig");
+const mlkem_native = @import("../mlkem_native.zig");
+const MlKem768 = if (mlkem_keccak.compiled)
+    mlkem_native.nist.MLKem768
+else
+    crypto.kem.ml_kem.MLKem768;
+const MlKem1024 = if (mlkem_keccak.compiled)
+    mlkem_native.nist.MLKem1024
+else
+    crypto.kem.ml_kem.MLKem1024;
 const P256 = crypto.ecc.P256;
 const P384 = crypto.ecc.P384;
 

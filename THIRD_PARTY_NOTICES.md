@@ -111,6 +111,53 @@ changes. Only the hardware compression kernel and its round constants are
 included; symbols are namespaced and dispatch/PAC wrappers are removed. The
 AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
 
+## OpenSSL Keccak-f[1600] kernels
+
+`src/keccak1600_armv8.S`, `src/keccak1600_avx2_x86_64.S`, and the dispatch in
+`src/mlkem_keccak.zig` are derived from **OpenSSL 3.5.9**:
+
+- `crypto/sha/asm/keccak1600-armv8.pl` (Apache-2.0), generated for GNU as with
+  `perl crypto/sha/asm/keccak1600-armv8.pl linux64`
+- `crypto/sha/asm/keccak1600-avx2.pl` (Apache-2.0), generated for GNU as with
+  `perl crypto/sha/asm/keccak1600-avx2.pl elf`
+
+Only the permutation kernels and constants are included. Symbols are
+namespaced, PAC/dispatch wrappers are removed, and the x86_64 entry point is a
+load/store wrapper around the original AVX2 core. The Zig shim converts the
+AVX2 kernel's jagged lane layout at the permutation boundary and performs
+HWCAP or CPUID/OSXSAVE/XGETBV runtime detection. The OpenSSL Apache License 2.0
+is reproduced below.
+
+## Zig ML-KEM implementation
+
+`src/mlkem_native.zig` is derived from **Zig 0.17.1**
+`lib/std/crypto/ml_kem.zig`. The FIPS 203 K-PKE, NTT, sampling, encoding, and
+implicit-rejection logic is retained; SHA-3/SHAKE calls use the native Keccak
+shim, and the NTT, basemul, and reduction loops have explicit SIMD batches.
+The original Zig MIT license applies to the derived file.
+
+### Zig MIT License
+
+Copyright (c) Zig contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## OpenSSL SHA-256 x86_64 kernel
 
 `src/sha256_x86_64.S` and `src/sha256_x86_64.zig` are derived from
