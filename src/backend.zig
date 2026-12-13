@@ -255,6 +255,8 @@ pub const aead = struct {
     ) Error!void {
         if (ciphertext.len != plaintext.len) return error.InputOutputLengthMismatch;
         if (ciphertext.len > max_message_len) return error.MessageTooLong;
+        // libcrypto lanes narrow the AAD length to c_int as well.
+        if (ad.len > max_message_len) return error.MessageTooLong;
         if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
             return error.InputAliasesOutput;
         return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
@@ -270,6 +272,7 @@ pub const aead = struct {
     ) Error!void {
         if (plaintext.len != ciphertext.len) return error.InputOutputLengthMismatch;
         if (plaintext.len > max_message_len) return error.MessageTooLong;
+        if (ad.len > max_message_len) return error.MessageTooLong;
         if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
             return error.InputAliasesOutput;
         return Impl.aeadDecrypt(ctx, plaintext, ciphertext, tag, ad, npub);

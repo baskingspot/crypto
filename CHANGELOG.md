@@ -5,6 +5,10 @@ All notable changes to crypto are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `crypto.aead` rejects an AAD longer than the `c_int` ceiling before any backend call, so the libcrypto lanes cannot narrow an unchecked length.
+
 ### Added
 
 - Native RSA supports RSA-PSS signing and verification and PKCS#1 v1.5

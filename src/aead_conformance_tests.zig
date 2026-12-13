@@ -274,3 +274,19 @@ test "aead: NIST CAVP AES-GCM vectors" {
 test "aead: RFC 8439 ChaCha20-Poly1305 vector" {
     try runChaCha(fixtures.aead.get("rfc8439.txt"));
 }
+
+
+test "AEAD rejects an AAD length past the c_int bound" {
+    const key: [16]u8 = @splat(0);
+    var ctx = try crypto.aead.init(.aes_128_gcm, &key);
+    defer crypto.aead.deinit(&ctx);
+    const huge = std.math.maxInt(c_int) + 1;
+    const ad = @as([*]const u8, @ptrFromInt(@alignOf(u8)))[0..huge];
+    var tag: [crypto.aead.tag_len]u8 = undefined;
+    var empty: [0]u8 = undefined;
+    const npub: [crypto.aead.nonce_len]u8 = @splat(0);
+    try std.testing.expectError(
+        error.MessageTooLong,
+        crypto.aead.encrypt(&ctx, &empty, &tag, &empty, ad, &npub),
+    );
+}
