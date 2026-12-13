@@ -6,6 +6,8 @@
 // symbol and local labels are namespaced, and dispatch/PAC wrappers are removed.
 // The SHA-512 compression arithmetic is otherwise unchanged.
 
+.arch armv8.2-a+sha3
+
 .section	.rodata
 .align	6
 .type	.Lbaskingspot_K512,%object
