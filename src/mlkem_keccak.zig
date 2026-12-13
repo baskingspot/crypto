@@ -116,9 +116,9 @@ fn permuteAvx2(state: *Portable) void {
 fn permute(state: *Portable) void {
     if (!@inComptime()) {
         if (comptime armv8_compiled) {
-            if (cachedAvailable(&sha3_available_state, armv8Sha3Available)) {
-                return baskingspot_keccak1600_permute_armv8_ce(&state.st);
-            }
+            // OpenSSL selects the SHA3-instruction kernel only on Apple
+            // silicon; on Neoverse the scalar ARMv8 kernel is the faster
+            // match, and it is what OpenSSL itself runs there.
             return baskingspot_keccak1600_permute_armv8(&state.st);
         }
         if (comptime x86_64_compiled) {

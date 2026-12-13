@@ -46,8 +46,8 @@ All notable changes to crypto are recorded here. The format follows
   CPUID leaf 7 reports support; other targets and CPUs retain the std
   implementation (#24).
 - Native ML-KEM-768/1024 use a native FIPS 203 implementation with SIMD NTT
-  and basemul arithmetic plus OpenSSL's AVX2 and ARMv8 Keccak-f[1600] kernels
-  on x86_64 and aarch64 Linux. Runtime feature detection and the portable
+  and basemul arithmetic plus OpenSSL's AVX2 (Intel), scalar x86_64 (AMD), and
+  scalar ARMv8 Keccak-f[1600] kernels on x86_64 and aarch64 Linux. Runtime feature detection and the portable
   implementation preserve fallback behavior; other targets retain std (#23).
 - Native ML-KEM handles keep the expanded key pair instead of the 64-byte seed.
   This removes the per-call NTT expansion; ML-KEM-768 encapsulation drops from
