@@ -104,16 +104,12 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## AWS-LC AES-GCM x86_64 kernels
 
-`src/aes_gcm_x86_64.S`, `src/aes_gcm_x86_64_avx512.S`, and
-`src/aes_gcm_x86_64.zig` are derived from AWS-LC **v5.14.0**, commit
-**7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
+`src/aes_gcm_x86_64.S` and `src/aes_gcm_x86_64.zig` are derived from AWS-LC
+**v5.14.0**, commit **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
 - `crypto/fipsmodule/modes/asm/aesni-gcm-x86_64.pl` and its generated
   `generated-src/linux-x86_64/crypto/fipsmodule/aesni-gcm-x86_64.S`
   (OpenSSL Apache-2.0)
-- `crypto/fipsmodule/modes/asm/aesni-gcm-avx512.pl` and its generated
-  `generated-src/linux-x86_64/crypto/fipsmodule/aesni-gcm-avx512.S`
-  (Intel Apache-2.0, based on Intel Multi-Buffer Crypto for IPsec Library v1.1)
 - `crypto/fipsmodule/modes/asm/ghash-x86_64.pl` and its generated assembly
   (OpenSSL Apache-2.0)
 - `crypto/fipsmodule/aes/asm/aesni-x86_64.pl` and its generated assembly
@@ -121,11 +117,9 @@ PERFORMANCE OF THIS SOFTWARE.
 - `crypto/fipsmodule/modes/gcm.c` (OpenSSL Apache-2.0; Zig composition)
 
 The files retain the source copyright and SPDX headers and record the Zig
-changes. Symbols are namespaced, dispatch/CET wrappers and AES-192 are removed
-from the SSE file, and its H table stops after the entries needed by the 6x
-kernel. The AVX-512 file retains its generated CFI and sixteen-entry H-table
-initialization. The stitched encrypt/decrypt arithmetic and hardware key
-expansion are unchanged.
+changes. Symbols are namespaced, dispatch/CET wrappers and AES-192 are removed,
+and the H table stops after the H1-H6 entries needed by the 6x kernel. The
+stitched encrypt/decrypt arithmetic and hardware key expansion are unchanged.
 
 ### AWS-LC NOTICE
 
@@ -136,14 +130,6 @@ Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 Version: v5.14.0
 
 Commit: 7821a7544c6dce1bb5fc927aa273d4ee7a536988
-
-### Intel Apache License 2.0
-
-Copyright (C) 2022 Intel Corporation
-
-Original author: Tomasz Kantecki <tomasz.kantecki@intel.com>.
-
-The Apache License 2.0 is reproduced below.
 
 ### OpenSSL Apache License 2.0
 

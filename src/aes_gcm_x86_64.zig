@@ -3,11 +3,11 @@
 //
 // Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988).
 
-//! AES-GCM composition for the x86_64 stitched kernels.
+//! AES-GCM composition for the x86_64 6x stitched kernels.
 //!
 //! AAD, partial blocks, the length block, and authentication stay here, outside
-//! the assembly kernels, as in AWS-LC. The AVX-512/VAES path handles every whole
-//! block; the SSE 6x path and std remain its runtime fallbacks.
+//! the assembly kernel, as in AWS-LC. The payload loop and hardware key schedule
+//! are the checked-in translation in aes_gcm_x86_64.S.
 const std = @import("std");
 const builtin = @import("builtin");
 const crypto = std.crypto;
@@ -17,7 +17,7 @@ const assert = std.debug.assert;
 pub const compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
 
 const block_length = 16;
-const HTable = [16][block_length]u8;
+const HTable = [9][block_length]u8;
 
 // This is the x86 AES_KEY layout used by AWS-LC. Unlike the aarch64 schedule,
 // rounds is the number of aesenc rounds: 9 for AES-128 and 13 for AES-256.
@@ -26,26 +26,10 @@ const AesKey = extern struct {
     rounds: u32,
 };
 
-// The AVX-512 kernel uses this prefix of AWS-LC's GCM128_CONTEXT. Its H table
-// starts at byte 80 and contains sixteen powers of H, unlike the six used by
-// the SSE kernel.
-const GcmContext = extern struct {
-    counter: [block_length]u8,
-    partial_block: [block_length]u8,
-    tag_mask: [block_length]u8,
-    ad_len: u64,
-    message_len: u64,
-    xi: [block_length]u8,
-    table: HTable align(16),
-};
-
 comptime {
     assert(@sizeOf(AesKey) == 244);
     assert(@offsetOf(AesKey, "rounds") == 240);
-    assert(@sizeOf(HTable) == 256);
-    assert(@offsetOf(GcmContext, "xi") == 64);
-    assert(@offsetOf(GcmContext, "table") == 80);
-    assert(@sizeOf(GcmContext) == 336);
+    assert(@sizeOf(HTable) == 144);
 }
 
 extern fn baskingspot_aes_set_encrypt_key_x86_64(
@@ -60,24 +44,6 @@ extern fn baskingspot_aes_encrypt_x86_64(
 ) callconv(.c) void;
 extern fn baskingspot_gcm_init_x86_64(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
 extern fn baskingspot_gcm_gmult_x86_64(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
-extern fn baskingspot_gcm_init_avx512(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
-extern fn baskingspot_gcm_gmult_avx512(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
-extern fn baskingspot_aes_gcm_encrypt_avx512(
-    key: *const AesKey,
-    context: *GcmContext,
-    partial_len: *c_uint,
-    input: [*]const u8,
-    len: usize,
-    output: [*]u8,
-) callconv(.c) void;
-extern fn baskingspot_aes_gcm_decrypt_avx512(
-    key: *const AesKey,
-    context: *GcmContext,
-    partial_len: *c_uint,
-    input: [*]const u8,
-    len: usize,
-    output: [*]u8,
-) callconv(.c) void;
 extern fn baskingspot_aesni_gcm_encrypt(
     input: [*]const u8,
     output: [*]u8,
@@ -115,36 +81,23 @@ fn cpuid(leaf_id: u32, subid: u32) CpuidLeaf {
     return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
 }
 
-fn xgetbv0() u64 {
-    var eax: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("xgetbv"
-        : [eax] "={eax}" (eax),
-          [edx] "={edx}" (edx),
-        : [xcr] "{ecx}" (@as(u32, 0)),
-    );
-    return @as(u64, edx) << 32 | eax;
-}
-
-const kernel_unavailable: u8 = 1;
-const kernel_sse: u8 = 2;
-const kernel_avx512: u8 = 3;
-
-// Detection runs once; later calls read an atomic. The SSE path requires
-// AES-NI, PCLMULQDQ, MOVBE, and SSSE3. AVX-512 additionally requires F/VL/BW/DQ,
-// VAES, VPCLMULQDQ, and OS-managed XMM/YMM/opmask/ZMM state.
+/// The stitched kernel uses AES-NI, PCLMULQDQ, MOVBE, and SSSE3. It does not
+/// use AVX, so the gate does not require OS YMM state. Other targets retain the
+/// generic native implementation. Detection runs once; later calls read an
+/// atomic.
 var available_state = std.atomic.Value(u8).init(0);
 
-fn kernelPath() u8 {
-    if (comptime !compiled) return kernel_unavailable;
+pub fn available() bool {
+    if (comptime !compiled) return false;
     switch (available_state.load(.acquire)) {
-        kernel_unavailable, kernel_sse, kernel_avx512 => |path| return path,
+        1 => return false,
+        2 => return true,
         else => {},
     }
     const max_leaf = cpuid(0, 0);
     if (max_leaf.eax == 0) {
-        available_state.store(kernel_unavailable, .release);
-        return kernel_unavailable;
+        available_state.store(1, .release);
+        return false;
     }
     const leaf = cpuid(1, 0);
     const pclmul = @as(u32, 1) << 1;
@@ -152,38 +105,9 @@ fn kernelPath() u8 {
     const movbe = @as(u32, 1) << 22;
     const aes = @as(u32, 1) << 25;
     const required = pclmul | ssse3 | movbe | aes;
-    if (leaf.ecx & required != required) {
-        available_state.store(kernel_unavailable, .release);
-        return kernel_unavailable;
-    }
-
-    var path = kernel_sse;
-    if (max_leaf.eax >= 7) {
-        const extended = cpuid(7, 0);
-        const osxsave = @as(u32, 1) << 27;
-        const avx = @as(u32, 1) << 28;
-        const avx512f = @as(u32, 1) << 16;
-        const avx512dq = @as(u32, 1) << 17;
-        const avx512bw = @as(u32, 1) << 30;
-        const avx512vl = @as(u32, 1) << 31;
-        const vaes = @as(u32, 1) << 9;
-        const vpclmulqdq = @as(u32, 1) << 10;
-        const avx512_required = avx512f | avx512dq | avx512bw | avx512vl;
-        const gcm_required = vaes | vpclmulqdq;
-        if (leaf.ecx & (osxsave | avx) == (osxsave | avx) and
-            extended.ebx & avx512_required == avx512_required and
-            extended.ecx & gcm_required == gcm_required)
-        {
-            const xcr0_sse_ymm_zmm = 0xe6;
-            if (xgetbv0() & xcr0_sse_ymm_zmm == xcr0_sse_ymm_zmm) path = kernel_avx512;
-        }
-    }
-    available_state.store(path, .release);
-    return path;
-}
-
-pub fn available() bool {
-    return kernelPath() != kernel_unavailable;
+    const enabled = leaf.ecx & required == required;
+    available_state.store(if (enabled) 2 else 1, .release);
+    return enabled;
 }
 
 fn expandKey(secret: anytype) AesKey {
@@ -202,53 +126,46 @@ fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_lengt
     return output;
 }
 
-const State = struct {
-    key: AesKey,
-    context: GcmContext align(64),
-    avx512: bool,
-};
-
-fn absorbBlock(state: *State, block: *const [block_length]u8) void {
-    for (&state.context.xi, block) |*left, right| left.* ^= right;
-    if (state.avx512) {
-        baskingspot_gcm_gmult_avx512(&state.context.xi, &state.context.table);
-    } else {
-        baskingspot_gcm_gmult_x86_64(&state.context.xi, &state.context.table);
-    }
+fn absorbBlock(state: *[block_length]u8, table: *const HTable, block: *const [block_length]u8) void {
+    for (state, block) |*left, right| left.* ^= right;
+    baskingspot_gcm_gmult_x86_64(state, table);
 }
 
-fn absorb(state: *State, bytes: []const u8) void {
+fn absorb(state: *[block_length]u8, table: *const HTable, bytes: []const u8) void {
     var offset: usize = 0;
     while (offset + block_length <= bytes.len) : (offset += block_length) {
-        absorbBlock(state, bytes[offset..][0..block_length]);
+        absorbBlock(state, table, bytes[offset..][0..block_length]);
     }
     if (offset == bytes.len) return;
     var final_block: [block_length]u8 = @splat(0);
     @memcpy(final_block[0 .. bytes.len - offset], bytes[offset..]);
-    absorbBlock(state, &final_block);
+    absorbBlock(state, table, &final_block);
 }
+
+const State = struct {
+    key: AesKey,
+    table: HTable align(16),
+    xi: [block_length]u8,
+    counter: [block_length]u8,
+    tag_mask: [block_length]u8,
+};
 
 fn init(ad: []const u8, npub: [12]u8, secret: anytype) State {
     var result: State = undefined;
     result.key = expandKey(secret);
-    result.context = mem.zeroes(GcmContext);
-    result.avx512 = kernelPath() == kernel_avx512;
-    result.context.counter[0..12].* = npub;
-    mem.writeInt(u32, result.context.counter[12..16], 1, .big);
-    result.context.tag_mask = encryptBlock(&result.key, &result.context.counter);
-    mem.writeInt(u32, result.context.counter[12..16], 2, .big);
+    result.xi = @splat(0);
+    result.counter[0..12].* = npub;
+    mem.writeInt(u32, result.counter[12..16], 1, .big);
+    result.tag_mask = encryptBlock(&result.key, &result.counter);
+    mem.writeInt(u32, result.counter[12..16], 2, .big);
     const h = encryptBlock(&result.key, &@splat(0));
     // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
     var h_swapped: [block_length]u8 = undefined;
     inline for (0..2) |half| {
         inline for (0..8) |i| h_swapped[half * 8 + i] = h[half * 8 + 7 - i];
     }
-    if (result.avx512) {
-        baskingspot_gcm_init_avx512(&result.context.table, &h_swapped);
-    } else {
-        baskingspot_gcm_init_x86_64(&result.context.table, &h_swapped);
-    }
-    absorb(&result, ad);
+    baskingspot_gcm_init_x86_64(&result.table, &h_swapped);
+    absorb(&result.xi, &result.table, ad);
     return result;
 }
 
@@ -256,9 +173,9 @@ fn finalTag(state: *State, ad_len: usize, message_len: usize) [block_length]u8 {
     var length_block: [block_length]u8 = undefined;
     mem.writeInt(u64, length_block[0..8], @as(u64, ad_len) * 8, .big);
     mem.writeInt(u64, length_block[8..16], @as(u64, message_len) * 8, .big);
-    absorbBlock(state, &length_block);
-    for (&state.context.xi, state.context.tag_mask) |*byte, mask| byte.* ^= mask;
-    return state.context.xi;
+    absorbBlock(&state.xi, &state.table, &length_block);
+    for (&state.xi, state.tag_mask) |*byte, mask| byte.* ^= mask;
+    return state.xi;
 }
 
 fn incrementCounter(counter: *[block_length]u8) void {
@@ -281,44 +198,19 @@ fn crypt(
 
     const full_len = input.len & ~@as(usize, block_length - 1);
     var offset: usize = 0;
-    if (state.avx512 and full_len != 0) {
-        // The AVX-512 entries use AWS-LC's six-argument ABI. Restricting them
-        // to whole blocks keeps partial-block handling in one place below.
-        var partial_len: c_uint = 0;
-        if (is_decrypt) {
-            baskingspot_aes_gcm_decrypt_avx512(
-                &state.key,
-                &state.context,
-                &partial_len,
-                input.ptr,
-                full_len,
-                output.ptr,
-            );
-        } else {
-            baskingspot_aes_gcm_encrypt_avx512(
-                &state.key,
-                &state.context,
-                &partial_len,
-                input.ptr,
-                full_len,
-                output.ptr,
-            );
-        }
-        assert(partial_len == 0);
-        offset = full_len;
-    } else if (full_len >= if (is_decrypt) 96 else 288) {
-        // The SSE entries retain AWS-LC's byte-length ABI. Decrypt accepts at
-        // least 96 bytes and encrypt at least 288; both return a multiple of
-        // 96 and leave at most five full blocks for the fallback below.
+    // The x86 entries retain AWS-LC's byte-length ABI. Decrypt accepts at
+    // least 96 bytes and encrypt at least 288; both return a multiple of 96
+    // and leave at most five full blocks for the fallback below.
+    if (full_len >= if (is_decrypt) 96 else 288) {
         const processed = if (is_decrypt)
             baskingspot_aesni_gcm_decrypt(
                 input.ptr,
                 output.ptr,
                 full_len,
                 &state.key,
-                &state.context.counter,
-                &state.context.table,
-                &state.context.xi,
+                &state.counter,
+                &state.table,
+                &state.xi,
             )
         else
             baskingspot_aesni_gcm_encrypt(
@@ -326,9 +218,9 @@ fn crypt(
                 output.ptr,
                 full_len,
                 &state.key,
-                &state.context.counter,
-                &state.context.table,
-                &state.context.xi,
+                &state.counter,
+                &state.table,
+                &state.xi,
             );
         assert(processed == full_len - full_len % 96);
         offset = processed;
@@ -338,23 +230,23 @@ fn crypt(
         // Keep the ciphertext block before writing output so in-place decrypt
         // authenticates the original bytes.
         const source_block: [block_length]u8 = input[offset..][0..block_length].*;
-        const stream = encryptBlock(&state.key, &state.context.counter);
+        const stream = encryptBlock(&state.key, &state.counter);
         var transformed: [block_length]u8 = undefined;
         for (source_block, stream, 0..) |byte, mask, i| transformed[i] = byte ^ mask;
         output[offset..][0..block_length].* = transformed;
-        absorbBlock(&state, if (is_decrypt) &source_block else &transformed);
-        incrementCounter(&state.context.counter);
+        absorbBlock(&state.xi, &state.table, if (is_decrypt) &source_block else &transformed);
+        incrementCounter(&state.counter);
     }
 
     if (full_len != input.len) {
-        const stream = encryptBlock(&state.key, &state.context.counter);
+        const stream = encryptBlock(&state.key, &state.counter);
         var final_block: [block_length]u8 = @splat(0);
         for (input[full_len..], 0..) |byte, i| {
             const transformed = byte ^ stream[i];
             output[full_len + i] = transformed;
             final_block[i] = if (is_decrypt) byte else transformed;
         }
-        absorbBlock(&state, &final_block);
+        absorbBlock(&state.xi, &state.table, &final_block);
     }
     return finalTag(&state, ad.len, input.len);
 }
