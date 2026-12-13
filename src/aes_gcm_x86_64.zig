@@ -357,3 +357,8 @@ test "AES-256 x86_64 key schedule and block encryption" {
     };
     try std.testing.expectEqualSlices(u8, &expected, &encryptBlock(&key, &plaintext));
 }
+
+test "x86_64 AES-GCM kernel is available on a capable host" {
+    if (comptime builtin.cpu.arch != .x86_64 or builtin.os.tag != .linux) return error.SkipZigTest;
+    try std.testing.expect(available());
+}

@@ -679,3 +679,8 @@ test "ChaCha20-Poly1305 stitched kernels support in-place operation" {
         }
     }
 }
+
+test "x86_64 ChaCha20-Poly1305 kernel is available on a capable host" {
+    if (comptime builtin.cpu.arch != .x86_64 or builtin.os.tag != .linux) return error.SkipZigTest;
+    try std.testing.expect(available());
+}

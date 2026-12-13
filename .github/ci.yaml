@@ -12,7 +12,7 @@ jobs:
   - recipe: cpu
     runners: [ubuntu-26.04]
     blocking: false
-  - recipe: bench-smoke
+  - recipe: bench
     runners: [ubuntu-26.04]
     blocking: false
   - recipe: bench-openssl
