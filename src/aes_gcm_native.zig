@@ -10,12 +10,13 @@ const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
 const armv8 = @import("aes_gcm_armv8.zig");
+const x86_64 = @import("aes_gcm_x86_64.zig");
 
 const Aes128GcmReference = AesGcm(PaddedAes(crypto.core.aes.Aes128));
 const Aes256GcmReference = AesGcm(PaddedAes(crypto.core.aes.Aes256));
 
-/// AES-GCM uses the stitched aarch64 kernel only when Linux advertises both
-/// AES and PMULL. Every other target retains the original std composition.
+/// AES-GCM uses a stitched kernel only when the target and runtime CPU provide
+/// every required instruction. Every other target retains the std composition.
 pub const Aes128Gcm = struct {
     pub const tag_length = 16;
     pub const nonce_length = 12;
@@ -32,6 +33,9 @@ pub const Aes128Gcm = struct {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.encrypt(ciphertext, tag, plaintext, ad, npub, key);
         }
+        if (comptime x86_64.compiled) {
+            if (x86_64.available()) return x86_64.encrypt(ciphertext, tag, plaintext, ad, npub, key);
+        }
         Aes128GcmReference.encrypt(ciphertext, tag, plaintext, ad, npub, key);
     }
 
@@ -45,6 +49,9 @@ pub const Aes128Gcm = struct {
     ) crypto.errors.AuthenticationError!void {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.decrypt(plaintext, ciphertext, tag, ad, npub, key);
+        }
+        if (comptime x86_64.compiled) {
+            if (x86_64.available()) return x86_64.decrypt(plaintext, ciphertext, tag, ad, npub, key);
         }
         return Aes128GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key);
     }
@@ -66,6 +73,9 @@ pub const Aes256Gcm = struct {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.encrypt(ciphertext, tag, plaintext, ad, npub, key);
         }
+        if (comptime x86_64.compiled) {
+            if (x86_64.available()) return x86_64.encrypt(ciphertext, tag, plaintext, ad, npub, key);
+        }
         Aes256GcmReference.encrypt(ciphertext, tag, plaintext, ad, npub, key);
     }
 
@@ -79,6 +89,9 @@ pub const Aes256Gcm = struct {
     ) crypto.errors.AuthenticationError!void {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.decrypt(plaintext, ciphertext, tag, ad, npub, key);
+        }
+        if (comptime x86_64.compiled) {
+            if (x86_64.available()) return x86_64.decrypt(plaintext, ciphertext, tag, ad, npub, key);
         }
         return Aes256GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key);
     }
@@ -239,19 +252,22 @@ const Ghash = crypto.onetimeauth.Ghash;
 const modes = crypto.core.modes;
 
 fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key: [Gcm.key_length]u8) !void {
-    const lengths = [_]usize{ 16, 32, 48, 64, 80, 128, 144, 256, 1, 15, 17, 63, 65, 143, 145 };
+    const lengths = [_]usize{
+        16, 32, 48, 64, 80, 96,  128, 144, 256, 288, 384, 512,
+        1,  15, 17, 63, 65, 143, 145, 287, 289, 511,
+    };
     const nonce: [12]u8 = .{
         0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5,
         0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
     };
-    var plaintext: [256]u8 = undefined;
+    var plaintext: [512]u8 = undefined;
     var aad: [37]u8 = undefined;
     for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
     for (&aad, 0..) |*byte, i| byte.* = @truncate(i *% 19 +% 7);
 
     inline for (lengths) |len| {
         const ad = aad[0 .. len % aad.len];
-        var expected_ciphertext: [256]u8 = undefined;
+        var expected_ciphertext: [512]u8 = undefined;
         var expected_tag: [16]u8 = undefined;
         Reference.encrypt(
             expected_ciphertext[0..len],
@@ -262,13 +278,13 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
             key,
         );
 
-        var ciphertext: [256]u8 = undefined;
+        var ciphertext: [512]u8 = undefined;
         var tag: [16]u8 = undefined;
         Gcm.encrypt(ciphertext[0..len], &tag, plaintext[0..len], ad, nonce, key);
         try std.testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
         try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
 
-        var expected_open: [256]u8 = undefined;
+        var expected_open: [512]u8 = undefined;
         try Reference.decrypt(
             expected_open[0..len],
             ciphertext[0..len],
@@ -277,7 +293,7 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
             nonce,
             key,
         );
-        var opened: [256]u8 = undefined;
+        var opened: [512]u8 = undefined;
         try Gcm.decrypt(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
         try std.testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
         try std.testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
@@ -309,8 +325,8 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
 }
 
 test "AES-128-GCM stitched kernel differential and in-place contract" {
-    if (comptime !armv8.compiled) return error.SkipZigTest;
-    if (!armv8.available()) return error.SkipZigTest;
+    if (comptime !armv8.compiled and !x86_64.compiled) return error.SkipZigTest;
+    if (!armv8.available() and !x86_64.available()) return error.SkipZigTest;
     const key = [16]u8{
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
         0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
@@ -319,8 +335,8 @@ test "AES-128-GCM stitched kernel differential and in-place contract" {
 }
 
 test "AES-256-GCM stitched kernel differential and in-place contract" {
-    if (comptime !armv8.compiled) return error.SkipZigTest;
-    if (!armv8.available()) return error.SkipZigTest;
+    if (comptime !armv8.compiled and !x86_64.compiled) return error.SkipZigTest;
+    if (!armv8.available() and !x86_64.available()) return error.SkipZigTest;
     const key = [32]u8{
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
         0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,

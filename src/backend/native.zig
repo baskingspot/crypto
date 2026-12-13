@@ -18,6 +18,7 @@ const CurveId = @import("../types.zig").CurveId;
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const aes_gcm = @import("../aes_gcm_native.zig");
 const chacha20_poly1305_armv8 = @import("../chacha20_poly1305_armv8.zig");
+const chacha20_poly1305_x86_64 = @import("../chacha20_poly1305_x86_64.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
@@ -163,6 +164,16 @@ pub fn aeadEncrypt(
                     ctx.key,
                 );
             }
+            if (comptime chacha20_poly1305_x86_64.compiled) {
+                if (chacha20_poly1305_x86_64.available()) return chacha20_poly1305_x86_64.encrypt(
+                    ciphertext,
+                    tag,
+                    plaintext,
+                    ad,
+                    npub.*,
+                    ctx.key,
+                );
+            }
             crypto.aead.chacha_poly.ChaCha20Poly1305.encrypt(
                 ciphertext,
                 tag,
@@ -205,6 +216,16 @@ pub fn aeadDecrypt(
         .chacha20_poly1305 => {
             if (comptime chacha20_poly1305_armv8.compiled) {
                 if (chacha20_poly1305_armv8.available()) return chacha20_poly1305_armv8.decrypt(
+                    plaintext,
+                    ciphertext,
+                    tag.*,
+                    ad,
+                    npub.*,
+                    ctx.key,
+                );
+            }
+            if (comptime chacha20_poly1305_x86_64.compiled) {
+                if (chacha20_poly1305_x86_64.available()) return chacha20_poly1305_x86_64.decrypt(
                     plaintext,
                     ciphertext,
                     tag.*,

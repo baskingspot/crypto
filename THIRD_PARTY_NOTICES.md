@@ -1,5 +1,25 @@
 # Third-Party Notices
 
+## AWS-LC ChaCha20-Poly1305 x86_64 kernels
+
+`src/chacha20_poly1305_x86_64.S` and `src/chacha20_poly1305_x86_64.zig` are
+derived from AWS-LC **v5.14.0**, commit
+**7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
+
+- `generated-src/linux-x86_64/crypto/cipher_extra/chacha20_poly1305_x86_64.S`
+  and its source `crypto/cipher_extra/asm/chacha20_poly1305_x86_64.pl`
+  (CloudFlare ISC)
+- `crypto/cipher_extra/e_chacha20poly1305.c` (Google ISC)
+- `crypto/cipher_extra/internal.h` (union ABI layout; Eric Young 1995 /
+  OpenSSL Apache-2.0, reproduced below)
+
+The files retain the source copyright and SPDX headers and record the Zig
+changes. The stitched seal/open arithmetic is unchanged; symbols are
+namespaced, the `OPENSSL_ia32cap_P` dependency is replaced by Zig CPU dispatch,
+and the C composition is translated to Zig with `extra_ciphertext_len` fixed to
+zero. The AWS-LC notice and CloudFlare/Google ISC license are reproduced with
+the aarch64 kernels below.
+
 ## AWS-LC ChaCha20-Poly1305 aarch64 kernels
 
 `src/chacha20_poly1305_armv8.S` and `src/chacha20_poly1305_armv8.zig` are
@@ -46,6 +66,47 @@ DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
 PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
+
+## AWS-LC AES-GCM x86_64 kernels
+
+`src/aes_gcm_x86_64.S` and `src/aes_gcm_x86_64.zig` are derived from AWS-LC
+**v5.14.0**, commit **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
+
+- `crypto/fipsmodule/modes/asm/aesni-gcm-x86_64.pl` and its generated
+  `generated-src/linux-x86_64/crypto/fipsmodule/aesni-gcm-x86_64.S`
+  (OpenSSL Apache-2.0)
+- `crypto/fipsmodule/modes/asm/ghash-x86_64.pl` and its generated assembly
+  (OpenSSL Apache-2.0)
+- `crypto/fipsmodule/aes/asm/aesni-x86_64.pl` and its generated assembly
+  (OpenSSL Apache-2.0)
+- `crypto/fipsmodule/modes/gcm.c` (OpenSSL Apache-2.0; Zig composition)
+
+The files retain the source copyright and SPDX headers and record the Zig
+changes. Symbols are namespaced, dispatch/CET wrappers and AES-192 are removed,
+and the H table stops after the H1-H6 entries needed by the 6x kernel. The
+stitched encrypt/decrypt arithmetic and hardware key expansion are unchanged.
+
+### AWS-LC NOTICE
+
+AWS-LC
+
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+Version: v5.14.0
+
+Commit: 7821a7544c6dce1bb5fc927aa273d4ee7a536988
+
+### OpenSSL Apache License 2.0
+
+Copyright (c) 2008 The OpenSSL Project. All rights reserved.
+
+Copyright 2009-2016 The OpenSSL Project Authors. All Rights Reserved.
+
+Copyright 2010-2016 The OpenSSL Project Authors. All Rights Reserved.
+
+Copyright 2013-2016 The OpenSSL Project Authors. All Rights Reserved.
+
+The Apache License 2.0 is reproduced below.
 
 ## AWS-LC AES-GCM aarch64 kernels
 

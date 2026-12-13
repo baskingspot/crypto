@@ -40,9 +40,12 @@ All notable changes to crypto are recorded here. The format follows
   seed and frees the libcrypto key through one call.
 - `crypto.kem.kemPublic` and `kemDecapsulate` take the private-key handle by
   pointer, so neither copies the native seed.
-- Native AES-128-GCM and AES-256-GCM seal and open use the stitched AES/PMULL
-  kernel on supported aarch64 Linux targets; other targets retain the existing
-  path.
+- Native AES-128-GCM and AES-256-GCM seal and open use stitched hardware
+  kernels on supported aarch64 and x86_64 Linux targets; other targets retain
+  the existing path.
+- Native ChaCha20-Poly1305 seal and open use the stitched NEON kernel on
+  aarch64 Linux and the SSE4.1 or AVX2+BMI2 kernel on x86_64 Linux; other
+  targets retain the existing path.
 
 ### Fixed
 
