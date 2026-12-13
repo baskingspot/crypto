@@ -1181,3 +1181,25 @@ test "backend.sign: decrypts a PBES2 encrypted PKCS#8 PEM" {
     // decrypt failure); the requirement is that the wrong password rejects.
     if (rejected) |_| return error.AcceptedWrongPassword else |_| {}
 }
+
+// A caller must not be able to size the output independently of the input.
+// The backends write input.len bytes; the facade rejects the mismatch before
+// any backend call, in every build mode.
+test "backend.aead: mismatched input and output lengths are rejected" {
+    const key: [16]u8 = @splat(0x42);
+    const nonce: [12]u8 = @splat(0x24);
+    const plaintext: [16]u8 = @splat(0x11);
+    var ctx = try backend.aead.init(.aes_128_gcm, &key);
+    defer backend.aead.deinit(&ctx);
+
+    var short: [15]u8 = undefined;
+    var tag: [16]u8 = undefined;
+    try testing.expectError(
+        error.InputOutputLengthMismatch,
+        backend.aead.encrypt(&ctx, &short, &tag, &plaintext, "", &nonce),
+    );
+    try testing.expectError(
+        error.InputOutputLengthMismatch,
+        backend.aead.decrypt(&ctx, &short, &plaintext, &tag, "", &nonce),
+    );
+}

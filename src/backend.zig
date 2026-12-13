@@ -217,7 +217,7 @@ fn slicesOverlap(a: []const u8, b: []const u8) bool {
 }
 
 pub const aead = struct {
-    pub const Error = Impl.AeadError || error{InputAliasesOutput};
+    pub const Error = Impl.AeadError || error{ InputAliasesOutput, InputOutputLengthMismatch };
     pub const Context = Impl.AeadContext;
     pub const tag_len = Impl.aead_tag_len;
     pub const nonce_len = Impl.aead_nonce_len;
@@ -239,6 +239,7 @@ pub const aead = struct {
         ad: []const u8,
         npub: *const [nonce_len]u8,
     ) Error!void {
+        if (ciphertext.len != plaintext.len) return error.InputOutputLengthMismatch;
         return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
     }
 
@@ -250,6 +251,7 @@ pub const aead = struct {
         ad: []const u8,
         npub: *const [nonce_len]u8,
     ) Error!void {
+        if (plaintext.len != ciphertext.len) return error.InputOutputLengthMismatch;
         if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
             return error.InputAliasesOutput;
         return Impl.aeadDecrypt(ctx, plaintext, ciphertext, tag, ad, npub);

@@ -53,6 +53,10 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- `crypto.aead.encrypt` and `decrypt` reject a ciphertext/plaintext length
+  mismatch before any backend call. Previously the OpenSSL lane wrote past a
+  short output slice in every build mode, and the other lanes relied on a
+  Debug-only assert.
 - Native aarch64 AES-128 key expansion now uses hardware instructions instead
   of secret-indexed S-box lookups (#15).
 - Native Linux builds without libc use the kernel `getrandom` syscall for entropy.
