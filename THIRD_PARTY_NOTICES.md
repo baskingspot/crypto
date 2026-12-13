@@ -14,24 +14,21 @@ changes. Only the hardware compression kernel and its round constants are
 included; symbols are namespaced and dispatch/PAC wrappers are removed. The
 AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
 
-## OpenSSL SHA-512 x86_64 kernels
+## OpenSSL SHA-512 x86_64 kernel
 
-`src/sha512_x86_64.S` is derived from **OpenSSL 3.5.9** and **OpenSSL 4.1.1**:
+`src/sha512_x86_64.S` is derived from **OpenSSL 3.5.9**:
 
 - `crypto/sha/asm/sha512-x86_64.pl` (Apache-2.0)
-- OpenSSL 4.1.1 source tarball SHA-256 (SRI):
-  `sha256-y2oQgO3S9x/Qz3hdV99Hn+Z5mKoWYVH0B8tQ5Q24/GI=`
 
-The AVX2 kernel is generated from the 3.5.9 Perl source with `$avx=2` for GNU
-as; the SHA512-NI kernel is generated from the 4.1.1 source. Only
-`sha512_block_data_order_avx2`, `sha512_block_data_order_sha512ext`, and their
-round constants are included. Symbols and local labels are namespaced and
-dispatch/CET wrappers are removed; all CFI annotations and frame-pointer copy
-instructions are retained. The compression arithmetic is unchanged.
+The AVX2 kernel is generated from the Perl source with `$avx=2` for GNU as.
+Only `sha512_block_data_order_avx2` and its round constants are included.
+Symbols and local labels are namespaced and dispatch/CET wrappers are removed;
+all CFI annotations and frame-pointer copy instructions are retained. The
+compression arithmetic is unchanged.
 
 ### OpenSSL NOTICE
 
-Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved.
+Copyright 2005-2016 The OpenSSL Project Authors. All Rights Reserved.
 
 The OpenSSL Apache License 2.0 is reproduced below.
 

@@ -51,9 +51,9 @@ All notable changes to crypto are recorded here. The format follows
   aarch64 Linux and the SSE4.1 or AVX2+BMI2 kernel on x86_64 Linux; other
   targets retain the existing path.
 - Native `crypto.sha2.Sha384` and `Sha512` use ARMv8.2 SHA-512 hardware
-  compression on supported aarch64 Linux CPUs. On x86_64 Linux they prefer
-  SHA512-NI and fall back to AVX2+BMI when CPUID and OSXSAVE/XGETBV report
-  support; other targets and CPUs retain the std implementation (#22).
+  compression on supported aarch64 Linux CPUs and AVX2+BMI compression on
+  x86_64 Linux when CPUID and OSXSAVE/XGETBV report support; other targets and
+  CPUs retain the std implementation (#22).
 
 ### Fixed
 
