@@ -7,6 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - `crypto.aead` rejects an AAD longer than the `c_int` ceiling before any backend call, so the libcrypto lanes cannot narrow an unchecked length.
 
 ### Added

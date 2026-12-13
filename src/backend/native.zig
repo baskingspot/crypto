@@ -1430,52 +1430,104 @@ pub fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
     };
 }
 
+const CertificatePublicKey = struct {
+    algorithm: PrivateKeyAlgorithm,
+    bytes: []const u8,
+};
+
+fn certificatePublicKey(leaf_cert_der: []const u8) error{InvalidEncoding}!CertificatePublicKey {
+    return certificatePublicKeyInner(leaf_cert_der) catch error.InvalidEncoding;
+}
+
+fn certificatePublicKeyInner(leaf_cert_der: []const u8) KeyLoadError!CertificatePublicKey {
+    // DerReader and Element use 32-bit offsets. Reject larger inputs before
+    // either can narrow one, then keep every nested read inside its parent.
+    if (leaf_cert_der.len > std.math.maxInt(u32)) return error.InvalidDer;
+
+    // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
+    var der: DerReader = .{ .bytes = leaf_cert_der };
+    const outer = try der.read(.sequence);
+    if (!der.done()) return error.InvalidDer;
+    var certificate: DerReader = .{ .bytes = der.content(outer) };
+    const tbs_element = try certificate.read(.sequence);
+    _ = try certificate.read(.sequence);
+    const signature = certificate.content(try certificate.read(.bitstring));
+    if (signature.len == 0 or signature[0] != 0 or !certificate.done())
+        return error.InvalidDer;
+
+    var tbs: DerReader = .{ .bytes = certificate.content(tbs_element) };
+    const first = try tbs.next();
+    if (isContext(first, 0)) {
+        // Version is DEFAULT v1 and, when present, is [0] EXPLICIT INTEGER.
+        var version: DerReader = .{ .bytes = tbs.content(first) };
+        const encoded = version.content(try version.read(.integer));
+        if (encoded.len != 1 or encoded[0] > 2 or !version.done())
+            return error.InvalidDer;
+        _ = try tbs.read(.integer); // serialNumber
+    } else if (first.identifier.class != .universal or
+        first.identifier.pc != .primitive or first.identifier.tag != .integer)
+    {
+        return error.InvalidDer;
+    }
+    _ = try tbs.read(.sequence); // signature
+    _ = try tbs.read(.sequence); // issuer
+    _ = try tbs.read(.sequence); // validity
+    _ = try tbs.read(.sequence); // subject
+    const spki_element = try tbs.read(.sequence);
+    // Optional unique identifiers and extensions do not affect key pairing.
+    while (!tbs.done()) _ = try tbs.next();
+
+    var spki: DerReader = .{ .bytes = tbs.content(spki_element) };
+    const algorithm = try parsePrivateKeyAlgorithm(
+        spki.content(try spki.read(.sequence)),
+    );
+    const bit_string = spki.content(try spki.read(.bitstring));
+    if (!spki.done() or bit_string.len == 0 or bit_string[0] != 0)
+        return error.InvalidDer;
+    return .{ .algorithm = algorithm, .bytes = bit_string[1..] };
+}
+
 pub fn privateKeyPairsWithCertificate(
     key: pkey,
     leaf_cert_der: []const u8,
 ) error{InvalidEncoding}!bool {
     // One exact DER certificate, matching the libcrypto loader's trailing-byte
     // rejection. No signature or path validation belongs to this comparison.
-    const outer = DerElement.parse(leaf_cert_der, 0) catch
-        return error.InvalidEncoding;
-    if (outer.identifier.tag != .sequence or outer.slice.end != leaf_cert_der.len)
-        return error.InvalidEncoding;
-    const leaf = Certificate.parse(.{ .buffer = leaf_cert_der, .index = 0 }) catch
-        return error.InvalidEncoding;
+    const leaf = try certificatePublicKey(leaf_cert_der);
 
     switch (key) {
         .p256_private => |*secret| {
-            const curve = switch (leaf.pub_key_algo) {
-                .X9_62_id_ecPublicKey => |curve| curve,
+            const curve = switch (leaf.algorithm) {
+                .ec => |curve| curve,
                 else => return false,
             };
-            if (curve != .X9_62_prime256v1) return false;
+            if (curve != .p256) return false;
             const public_key = publicFromSecret(P256, secret) catch return false;
-            return mem.eql(u8, &public_key, leaf.pubKey());
+            return mem.eql(u8, &public_key, leaf.bytes);
         },
         .p384_private => |*secret| {
-            const curve = switch (leaf.pub_key_algo) {
-                .X9_62_id_ecPublicKey => |curve| curve,
+            const curve = switch (leaf.algorithm) {
+                .ec => |curve| curve,
                 else => return false,
             };
-            if (curve != .secp384r1) return false;
+            if (curve != .p384) return false;
             const public_key = publicFromSecret(P384, secret) catch return false;
-            return mem.eql(u8, &public_key, leaf.pubKey());
+            return mem.eql(u8, &public_key, leaf.bytes);
         },
         .ed25519_private => |*keypair| {
-            switch (leaf.pub_key_algo) {
-                .curveEd25519 => {},
+            switch (leaf.algorithm) {
+                .ed25519 => {},
                 else => return false,
             }
             const public_key = keypair.public_key.toBytes();
-            return mem.eql(u8, &public_key, leaf.pubKey());
+            return mem.eql(u8, &public_key, leaf.bytes);
         },
         .rsa_private => |*private| {
-            switch (leaf.pub_key_algo) {
-                .rsaEncryption => {},
+            switch (leaf.algorithm) {
+                .rsa => {},
                 else => return false,
             }
-            const public = rsa.PublicKey.fromDer(leaf.pubKey()) catch return false;
+            const public = rsa.PublicKey.fromDer(leaf.bytes) catch return false;
             return private.modulus_len == public.modulus_len and
                 private.n.toUint().eql(public.n.toUint()) and private.e.eql(public.e);
         },
