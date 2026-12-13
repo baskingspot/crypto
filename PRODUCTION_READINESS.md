@@ -76,9 +76,9 @@ path is at parity on the Zen 3 host and 2.8% behind on Zen 5; no CI machine
 exposes SHA512-NI, so that path is not shipped (#22). SHA-256 is at parity on
 both x86 hosts with SHA-NI. The SSE AEAD path is 9-11% behind at 4 KiB and at
 parity at 16 KiB on Zen 3. The AVX-512 path is 21% behind AES at 4 KiB and
-5-7% at 16 KiB on Zen 5; ChaCha is 49-72% behind there (#21). P-256 retains
-its pre-change row until CI measures nistz (#20). X25519 and ML-KEM-1024 are
-still behind (#19, #23).
+5-7% at 16 KiB on Zen 5; ChaCha is 49-72% behind there (#21). P-256 is at
+parity or better on the gate hosts (aarch64 37.9/42.7 us, x86 50.3/58.3 us).
+X25519 and ML-KEM-1024 are still behind (#19, #23).
 
 ## Running the evidence
 
@@ -88,4 +88,4 @@ builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 
 ## Open gaps
 
-No feature gaps. Performance parity gaps are #19, #20, #21, #22, and #23. The independent security review remains.
+No feature gaps. Performance parity gaps are #19, #21, #22, and #23. The independent security review remains.
