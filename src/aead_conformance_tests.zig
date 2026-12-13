@@ -275,7 +275,6 @@ test "aead: RFC 8439 ChaCha20-Poly1305 vector" {
     try runChaCha(fixtures.aead.get("rfc8439.txt"));
 }
 
-
 test "AEAD rejects an AAD length past the c_int bound" {
     const key: [16]u8 = @splat(0);
     var ctx = try crypto.aead.init(.aes_128_gcm, &key);
