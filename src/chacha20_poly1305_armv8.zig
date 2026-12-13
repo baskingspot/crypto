@@ -13,9 +13,9 @@ const crypto = std.crypto;
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
+const cpu = @import("cpu.zig");
 
-pub const compiled = builtin.cpu.arch == .aarch64 and
-    builtin.os.tag == .linux and
+pub const compiled = cpu.aarch64_linux and
     std.Target.aarch64.featureSetHas(builtin.cpu.features, .neon);
 
 pub const tag_length = 16;
@@ -80,28 +80,15 @@ extern fn baskingspot_chacha20_poly1305_seal(
 /// Linux reports the NEON/ASIMD instructions used by both kernels. Other
 /// aarch64 targets and targets without ASIMD retain the std implementation.
 /// The auxv walk runs once; every later call reads an atomic.
-var available_state: std.atomic.Value(u8) = .init(0);
+var available_cache: cpu.FeatureCache = .empty;
+
+fn detectAvailable() bool {
+    return cpu.armHwcap() & std.os.linux.HWCAP.ASIMD != 0;
+}
 
 pub fn available() bool {
     if (comptime !compiled) return false;
-    switch (available_state.load(.acquire)) {
-        1 => return false,
-        2 => return true,
-        else => {},
-    }
-    const hwcap = if (builtin.link_libc)
-        std.c.getauxval(std.elf.AT.HWCAP)
-    else blk: {
-        const auxv = std.os.linux.elf_aux_maybe orelse break :blk 0;
-        var i: usize = 0;
-        while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
-            if (auxv[i].a_type == std.elf.AT.HWCAP) break :blk auxv[i].a_un.a_val;
-        }
-        break :blk 0;
-    };
-    const enabled = hwcap & std.os.linux.HWCAP.ASIMD != 0;
-    available_state.store(if (enabled) 2 else 1, .release);
-    return enabled;
+    return available_cache.get(detectAvailable);
 }
 
 fn assertLength(len: usize) void {

@@ -4,95 +4,37 @@
 //! Supported Linux targets dispatch once per permutation; other targets use the
 //! same portable permutation. The assembly has no allocation or hidden state.
 const std = @import("std");
-const builtin = @import("builtin");
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
-const atomic = std.atomic;
+const cpu = @import("cpu.zig");
 
-const armv8_compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
-const x86_64_compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+const armv8_compiled = cpu.aarch64_linux;
+const x86_64_compiled = cpu.x86_64_linux;
 pub const compiled = armv8_compiled or x86_64_compiled;
 
 extern fn baskingspot_keccak1600_permute_armv8(state: *[25]u64) callconv(.c) void;
-extern fn baskingspot_keccak1600_permute_armv8_ce(state: *[25]u64) callconv(.c) void;
 extern fn baskingspot_keccak1600_permute_x86_64(state: *[25]u64) callconv(.c) void;
 extern fn baskingspot_keccak1600_permute_avx2(state: *[25]u64) callconv(.c) void;
 
-const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
-
-fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [_] "={eax}" (eax),
-          [_] "={ebx}" (ebx),
-          [_] "={ecx}" (ecx),
-          [_] "={edx}" (edx),
-        : [_] "{eax}" (leaf),
-          [_] "{ecx}" (subleaf),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
-}
-
-fn xgetbv0() u32 {
-    return asm volatile (
-        \\xor %%ecx, %%ecx
-        \\xgetbv
-        : [_] "={eax}" (-> u32),
-        :
-        : .{ .edx = true, .ecx = true });
-}
-
-fn armv8Sha3Available() bool {
-    const hwcap = if (builtin.link_libc)
-        std.c.getauxval(std.elf.AT.HWCAP)
-    else blk: {
-        const auxv = std.os.linux.elf_aux_maybe orelse break :blk 0;
-        var i: usize = 0;
-        while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
-            if (auxv[i].a_type == std.elf.AT.HWCAP) break :blk auxv[i].a_un.a_val;
-        }
-        break :blk 0;
-    };
-    return hwcap & std.os.linux.HWCAP.SHA3 != 0;
-}
-
 fn x86Avx2Available() bool {
-    const max_leaf = cpuid(0, 0).eax;
-    const basic = if (max_leaf >= 1) cpuid(1, 0) else mem.zeroes(CpuidLeaf);
+    const max_leaf = cpu.cpuid(0, 0).eax;
+    const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
     const osxsave = basic.ecx & (1 << 27) != 0;
     const avx = basic.ecx & (1 << 28) != 0;
-    const ymm_saved = osxsave and avx and xgetbv0() & 0x6 == 0x6;
-    const extended = if (max_leaf >= 7) cpuid(7, 0) else mem.zeroes(CpuidLeaf);
+    const ymm_saved = osxsave and avx and cpu.xgetbv0() & cpu.xcr0_ymm == cpu.xcr0_ymm;
+    const extended = if (max_leaf >= 7) cpu.cpuid(7, 0) else mem.zeroes(cpu.CpuidLeaf);
     return ymm_saved and extended.ebx & (1 << 5) != 0;
 }
 
-var sha3_available_state: atomic.Value(u8) = .init(0);
-var avx2_available_state: atomic.Value(u8) = .init(0);
-var avx2_preferred_state: atomic.Value(u8) = .init(0);
-
-fn cachedAvailable(state: *atomic.Value(u8), comptime detect: fn () bool) bool {
-    switch (state.load(.acquire)) {
-        1 => return false,
-        2 => return true,
-        else => {},
-    }
-    const enabled = detect();
-    state.store(if (enabled) 2 else 1, .release);
-    return enabled;
-}
+var avx2_available_cache: cpu.FeatureCache = .empty;
+var avx2_preferred_cache: cpu.FeatureCache = .empty;
 
 fn x86Avx2Preferred() bool {
-    if (!cachedAvailable(&avx2_available_state, x86Avx2Available)) return false;
+    if (!avx2_available_cache.get(x86Avx2Available)) return false;
     // OpenSSL's kernel explicitly avoids Ryzen: two AVX2 instructions per
     // cycle make the scalar core faster there (keccak1600-avx2.pl).
-    const vendor = cpuid(0, 0);
-    const authentic_amd = vendor.ebx == 0x68747541 and
-        vendor.edx == 0x69746e65 and vendor.ecx == 0x444d4163;
-    return !authentic_amd;
+    return !cpu.x86IsAmd();
 }
 
 pub fn available() bool {
@@ -124,7 +66,7 @@ fn permute(state: *Portable) void {
             return baskingspot_keccak1600_permute_armv8(&state.st);
         }
         if (comptime x86_64_compiled) {
-            if (cachedAvailable(&avx2_preferred_state, x86Avx2Preferred)) {
+            if (avx2_preferred_cache.get(x86Avx2Preferred)) {
                 return permuteAvx2(state);
             }
             return baskingspot_keccak1600_permute_x86_64(&state.st);
@@ -357,7 +299,7 @@ test "ML-KEM scalar x86_64 Keccak permutation matches portable" {
 
 test "ML-KEM AVX2 Keccak permutation matches portable" {
     if (comptime !x86_64_compiled) return error.SkipZigTest;
-    if (!cachedAvailable(&avx2_available_state, x86Avx2Available)) return error.SkipZigTest;
+    if (!avx2_available_cache.get(x86Avx2Available)) return error.SkipZigTest;
     var actual: Portable = .{};
     for (&actual.st, 0..) |*word, i| word.* = @as(u64, i) *% 0x9e3779b97f4a7c15;
     var expected = actual;

@@ -5,12 +5,12 @@
 //! targets without the required CPU and OS support select the same std
 //! implementation in the union's software arm.
 const std = @import("std");
-const builtin = @import("builtin");
 const mem = std.mem;
 const assert = std.debug.assert;
+const cpu = @import("cpu.zig");
 
-const armv8_compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
-const x86_64_compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+const armv8_compiled = cpu.aarch64_linux;
+const x86_64_compiled = cpu.x86_64_linux;
 pub const compiled = armv8_compiled or x86_64_compiled;
 
 extern fn baskingspot_sha512_block_data_order_hw(
@@ -24,54 +24,17 @@ extern fn baskingspot_sha512_block_data_order_avx2(
     blocks: usize,
 ) callconv(.c) void;
 
-const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
-
-fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [_] "={eax}" (eax),
-          [_] "={ebx}" (ebx),
-          [_] "={ecx}" (ecx),
-          [_] "={edx}" (edx),
-        : [_] "{eax}" (leaf),
-          [_] "{ecx}" (subleaf),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
-}
-
-fn xgetbv0() u32 {
-    return asm volatile (
-        \\xor %%ecx, %%ecx
-        \\xgetbv
-        : [_] "={eax}" (-> u32),
-        :
-        : .{ .edx = true, .ecx = true });
-}
-
 fn armv8Available() bool {
-    const hwcap = if (builtin.link_libc)
-        std.c.getauxval(std.elf.AT.HWCAP)
-    else blk: {
-        const auxv = std.os.linux.elf_aux_maybe orelse break :blk 0;
-        var i: usize = 0;
-        while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
-            if (auxv[i].a_type == std.elf.AT.HWCAP) break :blk auxv[i].a_un.a_val;
-        }
-        break :blk 0;
-    };
-    return hwcap & std.os.linux.HWCAP.SHA512 != 0;
+    return cpu.armHwcap() & std.os.linux.HWCAP.SHA512 != 0;
 }
 
 fn x86Avx2Available() bool {
-    const max_leaf = cpuid(0, 0).eax;
-    const basic = if (max_leaf >= 1) cpuid(1, 0) else mem.zeroes(CpuidLeaf);
+    const max_leaf = cpu.cpuid(0, 0).eax;
+    const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
     const osxsave = basic.ecx & (1 << 27) != 0;
     const avx = basic.ecx & (1 << 28) != 0;
-    const ymm_saved = osxsave and avx and xgetbv0() & 0x6 == 0x6;
-    const extended = if (max_leaf >= 7) cpuid(7, 0) else mem.zeroes(CpuidLeaf);
+    const ymm_saved = osxsave and avx and cpu.xgetbv0() & cpu.xcr0_ymm == cpu.xcr0_ymm;
+    const extended = if (max_leaf >= 7) cpu.cpuid(7, 0) else mem.zeroes(cpu.CpuidLeaf);
     // The kernel uses ANDN (BMI1), RORX (BMI2), and AVX2. AVX2 alone does not
     // architecturally guarantee either BMI extension or OS YMM state support.
     const required = (1 << 3) | (1 << 5) | (1 << 8);
@@ -81,21 +44,11 @@ fn x86Avx2Available() bool {
 /// CPU feature detection runs once; every later init reads an atomic. Linux
 /// reports ARMv8.2 SHA-512 through HWCAP. x86_64 requires AVX2, BMI1/BMI2, and
 /// OSXSAVE/XGETBV confirmation that the OS saves YMM state.
-var available_state: std.atomic.Value(u8) = .init(0);
+var available_cache: cpu.FeatureCache = .empty;
 
 pub fn available() bool {
     if (comptime !compiled) return false;
-    switch (available_state.load(.acquire)) {
-        1 => return false,
-        2 => return true,
-        else => {},
-    }
-    const enabled = if (comptime armv8_compiled)
-        armv8Available()
-    else
-        x86Avx2Available();
-    available_state.store(if (enabled) 2 else 1, .release);
-    return enabled;
+    return available_cache.get(if (comptime armv8_compiled) armv8Available else x86Avx2Available);
 }
 
 const iv384 = [8]u64{

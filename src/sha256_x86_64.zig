@@ -5,12 +5,12 @@
 //! implementation. SHA-NI uses legacy XMM state, so unlike AVX2 it needs no
 //! OSXSAVE/XGETBV check.
 const std = @import("std");
-const builtin = @import("builtin");
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
+const cpu = @import("cpu.zig");
 
-pub const compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+pub const compiled = cpu.x86_64_linux;
 
 extern fn baskingspot_sha256_block_data_order_shaext(
     state: *[8]u32,
@@ -18,43 +18,18 @@ extern fn baskingspot_sha256_block_data_order_shaext(
     blocks: usize,
 ) callconv(.c) void;
 
-const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
-
-fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [_] "={eax}" (eax),
-          [_] "={ebx}" (ebx),
-          [_] "={ecx}" (ecx),
-          [_] "={edx}" (edx),
-        : [_] "{eax}" (leaf),
-          [_] "{ecx}" (subleaf),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
-}
-
 fn shaNiAvailable() bool {
-    if (cpuid(0, 0).eax < 7) return false;
+    if (cpu.cpuid(0, 0).eax < 7) return false;
     // Intel SDM, CPUID leaf 7 subleaf 0: EBX bit 29 enumerates SHA-NI.
-    return cpuid(7, 0).ebx & (1 << 29) != 0;
+    return cpu.cpuid(7, 0).ebx & (1 << 29) != 0;
 }
 
 /// CPU feature detection runs once; every later init reads an atomic.
-var available_state: std.atomic.Value(u8) = .init(0);
+var available_cache: cpu.FeatureCache = .empty;
 
 pub fn available() bool {
     if (comptime !compiled) return false;
-    switch (available_state.load(.acquire)) {
-        1 => return false,
-        2 => return true,
-        else => {},
-    }
-    const enabled = shaNiAvailable();
-    available_state.store(if (enabled) 2 else 1, .release);
-    return enabled;
+    return available_cache.get(shaNiAvailable);
 }
 
 const Reference = std.crypto.hash.sha2.Sha256;

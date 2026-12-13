@@ -11,13 +11,13 @@
 //! payload, and finalizes the partial multiply, length block, and tag. The
 //! AWS-LC SSE 6x path and std remain its runtime fallbacks.
 const std = @import("std");
-const builtin = @import("builtin");
 const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
+const cpu = @import("cpu.zig");
 
-pub const compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+pub const compiled = cpu.x86_64_linux;
 
 const block_length = 16;
 const HTable = [16][block_length]u8;
@@ -115,35 +115,6 @@ extern fn baskingspot_aesni_gcm_decrypt(
     xi: *[block_length]u8,
 ) callconv(.c) usize;
 
-const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
-
-fn cpuid(leaf_id: u32, subid: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [eax] "={eax}" (eax),
-          [ebx] "={ebx}" (ebx),
-          [ecx] "={ecx}" (ecx),
-          [edx] "={edx}" (edx),
-        : [leaf] "{eax}" (leaf_id),
-          [subleaf] "{ecx}" (subid),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
-}
-
-fn xgetbv0() u64 {
-    var eax: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("xgetbv"
-        : [eax] "={eax}" (eax),
-          [edx] "={edx}" (edx),
-        : [xcr] "{ecx}" (@as(u32, 0)),
-    );
-    return @as(u64, edx) << 32 | eax;
-}
-
 const kernel_unavailable: u8 = 1;
 const kernel_sse: u8 = 2;
 const kernel_avx512: u8 = 3;
@@ -159,12 +130,12 @@ fn kernelPath() u8 {
         kernel_unavailable, kernel_sse, kernel_avx512 => |path| return path,
         else => {},
     }
-    const max_leaf = cpuid(0, 0);
+    const max_leaf = cpu.cpuid(0, 0);
     if (max_leaf.eax == 0) {
         available_state.store(kernel_unavailable, .release);
         return kernel_unavailable;
     }
-    const leaf = cpuid(1, 0);
+    const leaf = cpu.cpuid(1, 0);
     const pclmul = @as(u32, 1) << 1;
     const ssse3 = @as(u32, 1) << 9;
     const movbe = @as(u32, 1) << 22;
@@ -177,7 +148,7 @@ fn kernelPath() u8 {
 
     var path = kernel_sse;
     if (max_leaf.eax >= 7) {
-        const extended = cpuid(7, 0);
+        const extended = cpu.cpuid(7, 0);
         const osxsave = @as(u32, 1) << 27;
         const avx = @as(u32, 1) << 28;
         const avx2 = @as(u32, 1) << 5;
@@ -193,8 +164,7 @@ fn kernelPath() u8 {
             extended.ebx & avx512_required == avx512_required and
             extended.ecx & gcm_required == gcm_required)
         {
-            const xcr0_sse_ymm_zmm = 0xe6;
-            if (xgetbv0() & xcr0_sse_ymm_zmm == xcr0_sse_ymm_zmm) path = kernel_avx512;
+            if (cpu.xgetbv0() & cpu.xcr0_zmm == cpu.xcr0_zmm) path = kernel_avx512;
         }
     }
     available_state.store(path, .release);
@@ -573,6 +543,6 @@ test "AES-256 x86_64 key schedule and block encryption" {
 }
 
 test "x86_64 AES-GCM kernel is available on a capable host" {
-    if (comptime builtin.cpu.arch != .x86_64 or builtin.os.tag != .linux) return error.SkipZigTest;
+    if (comptime !compiled) return error.SkipZigTest;
     try testing.expect(available());
 }

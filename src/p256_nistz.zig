@@ -11,18 +11,18 @@
 //! five-bit window and a sixteen-entry table of Jacobian points. Its affine
 //! conversion uses the same P-256 inversion addition chain as the reference.
 const std = @import("std");
-const builtin = @import("builtin");
 const assert = std.debug.assert;
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
+const cpu = @import("cpu.zig");
 
 const P256 = crypto.ecc.P256;
 const precomputed = @import("p256_nistz_table.zig");
 const AffinePoint = precomputed.AffinePoint;
 
-const aarch64_linux = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
-const x86_64_linux = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+const aarch64_linux = cpu.aarch64_linux;
+const x86_64_linux = cpu.x86_64_linux;
 pub const compiled = aarch64_linux or x86_64_linux;
 
 const FieldElement = [4]u64;
@@ -70,33 +70,6 @@ extern fn baskingspot_p256_nistz256_point_add_affine(
     b: *const AffinePoint,
 ) callconv(.c) void;
 
-const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
-
-fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [_] "={eax}" (eax),
-          [_] "={ebx}" (ebx),
-          [_] "={ecx}" (ecx),
-          [_] "={edx}" (edx),
-        : [_] "{eax}" (leaf),
-          [_] "{ecx}" (subleaf),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
-}
-
-fn xgetbv0() u32 {
-    return asm volatile (
-        \\xor %%ecx, %%ecx
-        \\xgetbv
-        : [_] "={eax}" (-> u32),
-        :
-        : .{ .edx = true, .ecx = true });
-}
-
 // ziglint-ignore: Z006 — preserve the assembly's OpenSSL-derived symbol name.
 extern var baskingspot_p256_ia32cap_P: [4]u32;
 
@@ -114,14 +87,15 @@ fn initializeX86Capabilities() void {
                     continue;
                 }
 
-                const max_leaf = cpuid(0, 0).eax;
-                const basic = if (max_leaf >= 1) cpuid(1, 0) else mem.zeroes(CpuidLeaf);
-                var features = if (max_leaf >= 7) cpuid(7, 0).ebx else 0;
+                const max_leaf = cpu.cpuid(0, 0).eax;
+                const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
+                var features = if (max_leaf >= 7) cpu.cpuid(7, 0).ebx else 0;
 
                 // The AVX2 table selection uses YMM registers. BMI2/ADX point
                 // arithmetic does not, but AWS-LC disables ADX without XSAVE
                 // to avoid the Knights Landing path.
-                const ymm_saved = basic.ecx & (1 << 27) != 0 and xgetbv0() & 0x6 == 0x6;
+                const ymm_saved = basic.ecx & (1 << 27) != 0 and
+                    cpu.xgetbv0() & cpu.xcr0_ymm == cpu.xcr0_ymm;
                 if (!ymm_saved) features &= ~@as(u32, 1 << 5);
                 if (basic.ecx & (1 << 26) == 0) features &= ~@as(u32, 1 << 19);
 

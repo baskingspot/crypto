@@ -9,13 +9,13 @@
 //! uses OpenSSL's separate ChaCha20 and Poly1305 entry points, composed here
 //! with RFC 8439 padding. The AEAD API and authentication check stay in Zig.
 const std = @import("std");
-const builtin = @import("builtin");
 const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
+const cpu = @import("cpu.zig");
 
-pub const compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+pub const compiled = cpu.x86_64_linux;
 
 pub const tag_length = 16;
 pub const nonce_length = 12;
@@ -196,38 +196,6 @@ const Kernel = enum(u8) {
     avx512 = 4,
 };
 
-const CpuidLeaf = struct {
-    eax: u32,
-    ebx: u32,
-    ecx: u32,
-    edx: u32,
-};
-
-fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [_] "={eax}" (eax),
-          [_] "={ebx}" (ebx),
-          [_] "={ecx}" (ecx),
-          [_] "={edx}" (edx),
-        : [_] "{eax}" (leaf),
-          [_] "{ecx}" (subleaf),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
-}
-
-fn xgetbv0() u32 {
-    return asm volatile (
-        \\xor %%ecx, %%ecx
-        \\xgetbv
-        : [_] "={eax}" (-> u32),
-        :
-        : .{ .edx = true, .ecx = true });
-}
-
 // CPUID and XGETBV run once; every later call reads an atomic. AVX2 is used
 // only when the OS saves YMM state and BMI2 is present, as required by the
 // stitched kernel. OpenSSL's full-width AVX-512 paths require AVX512F and
@@ -244,15 +212,15 @@ fn detectKernel() Kernel {
         4 => return .avx512,
         else => {},
     }
-    const max_leaf = cpuid(0, 0).eax;
-    const basic = if (max_leaf >= 1) cpuid(1, 0) else mem.zeroes(CpuidLeaf);
+    const max_leaf = cpu.cpuid(0, 0).eax;
+    const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
     const sse4_1 = basic.ecx & (1 << 19) != 0;
     const osxsave = basic.ecx & (1 << 27) != 0;
     const avx = basic.ecx & (1 << 28) != 0;
-    const xcr0 = if (osxsave and avx) xgetbv0() else 0;
-    const ymm_saved = xcr0 & 0x6 == 0x6;
-    const zmm_saved = ymm_saved and xcr0 & 0xe0 == 0xe0;
-    const extended = if (max_leaf >= 7) cpuid(7, 0) else mem.zeroes(CpuidLeaf);
+    const xcr0 = if (osxsave and avx) cpu.xgetbv0() else 0;
+    const ymm_saved = xcr0 & cpu.xcr0_ymm == cpu.xcr0_ymm;
+    const zmm_saved = xcr0 & cpu.xcr0_zmm == cpu.xcr0_zmm;
+    const extended = if (max_leaf >= 7) cpu.cpuid(7, 0) else mem.zeroes(cpu.CpuidLeaf);
     const avx2 = extended.ebx & (1 << 5) != 0;
     const bmi2 = extended.ebx & (1 << 8) != 0;
     const avx512f = extended.ebx & (1 << 16) != 0;
@@ -798,6 +766,6 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
 }
 
 test "x86_64 ChaCha20-Poly1305 kernel is available on a capable host" {
-    if (comptime builtin.cpu.arch != .x86_64 or builtin.os.tag != .linux) return error.SkipZigTest;
+    if (comptime !compiled) return error.SkipZigTest;
     try testing.expect(available());
 }

@@ -10,12 +10,12 @@
 //! crypto/fipsmodule/curve25519/curve25519_s2n_bignum_asm.c and
 //! third_party/s2n-bignum/s2n-bignum_aws-lc.h.
 const std = @import("std");
-const builtin = @import("builtin");
 const crypto = std.crypto;
 const testing = std.testing;
+const cpu = @import("cpu.zig");
 
-const aarch64_linux = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
-const x86_64_linux = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+const aarch64_linux = cpu.aarch64_linux;
+const x86_64_linux = cpu.x86_64_linux;
 pub const compiled = aarch64_linux or x86_64_linux;
 
 const Variant = enum { generic, alt };
@@ -39,46 +39,18 @@ extern fn baskingspot_s2n_curve25519_x25519base_byte_alt(
     scalar: *const [32]u8,
 ) callconv(.c) void;
 
-const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
-
-fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [_] "={eax}" (eax),
-          [_] "={ebx}" (ebx),
-          [_] "={ecx}" (ecx),
-          [_] "={edx}" (edx),
-        : [_] "{eax}" (leaf),
-          [_] "{ecx}" (subleaf),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
-}
-
 fn x86UseAlt() bool {
     // AWS-LC's selector is inverted: _alt is the generic x86_64 kernel. The
     // non-alt kernel uses MULX/ADCX/ADOX and therefore requires BMI2 and ADX.
-    if (cpuid(0, 0).eax < 7) return true;
+    if (cpu.cpuid(0, 0).eax < 7) return true;
     const required = (@as(u32, 1) << 8) | (@as(u32, 1) << 19);
-    return cpuid(7, 0).ebx & required != required;
-}
-
-fn armHardwareCapability() usize {
-    if (builtin.link_libc) return std.c.getauxval(std.elf.AT.HWCAP);
-    const auxv = std.os.linux.elf_aux_maybe orelse return 0;
-    var i: usize = 0;
-    while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
-        if (auxv[i].a_type == std.elf.AT.HWCAP) return auxv[i].a_un.a_val;
-    }
-    return 0;
+    return cpu.cpuid(7, 0).ebx & required != required;
 }
 
 fn armUseAlt() bool {
     // Match CRYPTO_is_ARMv8_wide_multiplier_capable(). MIDR_EL1 is readable
     // by userspace only when Linux advertises CPUID in AT_HWCAP.
-    if (armHardwareCapability() & (@as(usize, 1) << 11) == 0) return false;
+    if (cpu.armHwcap() & (@as(usize, 1) << 11) == 0) return false;
     const midr = asm volatile ("mrs %[ret], MIDR_EL1"
         : [ret] "=r" (-> u64),
     );
@@ -87,9 +59,7 @@ fn armUseAlt() bool {
     return implementer == 0x41 and (part == 0xd40 or part == 0xd4f or part == 0xd84);
 }
 
-// 0 is uninitialized, 1 selects generic, and 2 selects alt. Detection is
-// idempotent, so racing first calls need no compare-and-swap or spin loop.
-var variant_state: std.atomic.Value(u8) = .init(0);
+var alt_cache: cpu.FeatureCache = .empty;
 
 fn variantAvailable(comptime variant: Variant) bool {
     if (comptime x86_64_linux and variant == .generic) return !x86UseAlt();
@@ -97,14 +67,7 @@ fn variantAvailable(comptime variant: Variant) bool {
 }
 
 fn useAlt() bool {
-    switch (variant_state.load(.acquire)) {
-        1 => return false,
-        2 => return true,
-        else => {},
-    }
-    const alt = if (comptime x86_64_linux) x86UseAlt() else armUseAlt();
-    variant_state.store(if (alt) 2 else 1, .release);
-    return alt;
+    return alt_cache.get(if (comptime x86_64_linux) x86UseAlt else armUseAlt);
 }
 
 /// Both supported architectures have a baseline kernel. Other targets use std.
