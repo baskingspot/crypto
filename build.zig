@@ -6,6 +6,66 @@ const translate_c = @import("src/build/translate_c.zig");
 
 const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
 
+const aarch64_asm = [_][]const u8{
+    "src/aes_gcm_armv8.S",
+    "src/sha512_armv8.S",
+    "src/keccak1600_armv8.S",
+    "src/p256_nistz_armv8.S",
+    "src/x25519_s2n_bignum_armv8.S",
+    "src/x25519_s2n_bignum_armv8_alt.S",
+    "src/x25519_s2n_bignum_armv8_base.S",
+    "src/x25519_s2n_bignum_armv8_base_alt.S",
+};
+
+const x86_64_asm = [_][]const u8{
+    "src/p256_nistz_x86_64.S",
+    "src/x25519_s2n_bignum_x86_64.S",
+    "src/x25519_s2n_bignum_x86_64_alt.S",
+    "src/x25519_s2n_bignum_x86_64_base.S",
+    "src/x25519_s2n_bignum_x86_64_base_alt.S",
+    "src/sha256_x86_64.S",
+    "src/keccak1600_x86_64.S",
+    "src/keccak1600_avx2_x86_64.S",
+    "src/sha512_x86_64.S",
+    "src/aes_gcm_x86_64.S",
+    "src/aes_gcm_x86_64_avx512_openssl.S",
+    "src/chacha20_poly1305_x86_64.S",
+    "src/chacha20_avx512_x86_64.S",
+    "src/poly1305_avx512_x86_64.S",
+};
+
+const ModuleWiring = struct {
+    target: Build.ResolvedTarget,
+    build_options: *Build.Step.Options,
+    include_native_asm: bool,
+    crypto_lib: ?[]const u8,
+    openssl_c: ?*Build.Module,
+};
+
+fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) void {
+    const aarch64_linux = target.result.cpu.arch == .aarch64 and target.result.os.tag == .linux;
+    const x86_64_linux = target.result.cpu.arch == .x86_64 and target.result.os.tag == .linux;
+    if (aarch64_linux) {
+        for (aarch64_asm) |path| mod.addAssemblyFile(b.path(path));
+        if (std.Target.aarch64.featureSetHas(target.result.cpu.features, .neon)) {
+            mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
+        }
+    }
+    if (x86_64_linux) {
+        for (x86_64_asm) |path| mod.addAssemblyFile(b.path(path));
+    }
+}
+
+fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {
+    mod.addOptions("build_options", wiring.build_options);
+    if (wiring.include_native_asm) addNativeAssembly(b, mod, wiring.target);
+    if (wiring.crypto_lib) |lib| {
+        mod.link_libc = true;
+        mod.linkSystemLibrary(lib, .{});
+    }
+    if (wiring.openssl_c) |c_mod| mod.addImport("openssl_c", c_mod);
+}
+
 pub fn build(b: *Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -40,53 +100,27 @@ pub fn build(b: *Build) void {
     else
         crypto_libs.resolveFor(b, libs_backend);
 
+    const openssl_c: ?*Build.Module = if (crypto_lib) |lib|
+        translate_c.addOpenSslModule(b, .{
+            .target = target,
+            .optimize = optimize,
+            .crypto_lib = lib,
+        })
+    else
+        null;
+
     const mod = b.addModule("crypto", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
     });
-    mod.addOptions("build_options", build_options);
-    const aarch64_linux = target.result.cpu.arch == .aarch64 and target.result.os.tag == .linux;
-    const x86_64_linux = target.result.cpu.arch == .x86_64 and target.result.os.tag == .linux;
-    const chacha_armv8 = aarch64_linux and
-        std.Target.aarch64.featureSetHas(target.result.cpu.features, .neon);
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/sha512_armv8.S"));
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/keccak1600_armv8.S"));
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/p256_nistz_armv8.S"));
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8.S"));
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_alt.S"));
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base.S"));
-    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base_alt.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/p256_nistz_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_alt.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/keccak1600_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/keccak1600_avx2_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512_openssl.S"));
-    if (native_crypto and chacha_armv8) mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/chacha20_poly1305_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/chacha20_avx512_x86_64.S"));
-    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/poly1305_avx512_x86_64.S"));
-    if (!native_crypto) {
-        mod.link_libc = true;
-        mod.linkSystemLibrary(crypto_lib.?, .{});
-    }
-
-    const openssl_c: ?*Build.Module = if (native_crypto)
-        null
-    else
-        translate_c.addOpenSslModule(b, .{
-            .target = target,
-            .optimize = optimize,
-            .crypto_lib = crypto_lib.?,
-        });
-    if (openssl_c) |c_mod| mod.addImport("openssl_c", c_mod);
+    wireModule(b, mod, .{
+        .target = target,
+        .build_options = build_options,
+        .include_native_asm = native_crypto,
+        .crypto_lib = crypto_lib,
+        .openssl_c = openssl_c,
+    });
 
     if (b.pkg_hash.len != 0) return;
 
@@ -104,36 +138,14 @@ pub fn build(b: *Build) void {
         .target = target,
         .optimize = optimize,
     });
-    test_mod.addOptions("build_options", build_options);
     // Native differential tests run in every backend lane.
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/sha512_armv8.S"));
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/keccak1600_armv8.S"));
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/p256_nistz_armv8.S"));
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8.S"));
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_alt.S"));
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base.S"));
-    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base_alt.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/p256_nistz_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_alt.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/keccak1600_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/keccak1600_avx2_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512_openssl.S"));
-    if (chacha_armv8) test_mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/chacha20_poly1305_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/chacha20_avx512_x86_64.S"));
-    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/poly1305_avx512_x86_64.S"));
-    if (!native_crypto) {
-        test_mod.link_libc = true;
-        test_mod.linkSystemLibrary(crypto_lib.?, .{});
-    }
-    if (openssl_c) |c_mod| test_mod.addImport("openssl_c", c_mod);
+    wireModule(b, test_mod, .{
+        .target = target,
+        .build_options = build_options,
+        .include_native_asm = true,
+        .crypto_lib = crypto_lib,
+        .openssl_c = openssl_c,
+    });
 
     const fixtures_mod = b.createModule(.{
         .root_source_file = b.path("src/fixtures.zig"),
@@ -159,48 +171,28 @@ pub fn build(b: *Build) void {
 
     if (b.lazyImport(@This(), "testingx")) |testingx| {
         const testingx_dependency = testingx_dep orelse unreachable;
-        // The bench suite gets its own ReleaseFast module. The exported module
-        // follows -Doptimize, so reusing it would measure a Debug build.
+        // The bench suite gets its own fast-mode module. The exported module
+        // follows -Doptimize, so reusing it would measure a debug build.
+        const bench_openssl_c: ?*Build.Module = if (crypto_lib) |lib|
+            translate_c.addOpenSslModule(b, .{
+                .target = target,
+                .optimize = .ReleaseFast,
+                .crypto_lib = lib,
+            })
+        else
+            null;
         const bench_mod = b.createModule(.{
             .root_source_file = b.path("src/root.zig"),
             .target = target,
             .optimize = .ReleaseFast,
         });
-        bench_mod.addOptions("build_options", build_options);
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/sha512_armv8.S"));
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/keccak1600_armv8.S"));
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/p256_nistz_armv8.S"));
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8.S"));
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_alt.S"));
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base.S"));
-        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(
-            b.path("src/x25519_s2n_bignum_armv8_base_alt.S"),
-        );
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/p256_nistz_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_alt.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(
-            b.path("src/x25519_s2n_bignum_x86_64_base.S"),
-        );
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(
-            b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"),
-        );
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/keccak1600_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/keccak1600_avx2_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64_avx512_openssl.S"));
-        if (native_crypto and chacha_armv8) bench_mod.addAssemblyFile(b.path("src/chacha20_poly1305_armv8.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/chacha20_poly1305_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/chacha20_avx512_x86_64.S"));
-        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/poly1305_avx512_x86_64.S"));
-        if (!native_crypto) {
-            bench_mod.link_libc = true;
-            bench_mod.linkSystemLibrary(crypto_lib.?, .{});
-        }
-        if (openssl_c) |c_mod| bench_mod.addImport("openssl_c", c_mod);
+        wireModule(b, bench_mod, .{
+            .target = target,
+            .build_options = build_options,
+            .include_native_asm = native_crypto,
+            .crypto_lib = crypto_lib,
+            .openssl_c = bench_openssl_c,
+        });
 
         const run_bench = testingx.addBench(b, .{
             .module = testingx_dependency.module("testingx"),
