@@ -1,5 +1,77 @@
 # Third-Party Notices
 
+## AWS-LC s2n-bignum X25519 kernels and shim
+
+`src/x25519_s2n_bignum_armv8*.S`, `src/x25519_s2n_bignum_x86_64*.S`,
+and `src/x25519_s2n_bignum.zig` are derived from AWS-LC **v5.14.0**, commit
+**7821a7544c6dce1bb5fc927aa273d4ee7a536988**, and its imported
+**awslabs/s2n-bignum** commit **4d1356a7470663c752660a59375dc3a9ef548428**:
+
+- `crypto/fipsmodule/curve25519/curve25519_s2n_bignum_asm.c` (Amazon,
+  Apache-2.0 OR ISC; clamping and scalar-copy composition translated to Zig)
+- `third_party/s2n-bignum/s2n-bignum_aws-lc.h` (Amazon, Apache-2.0; runtime
+  variant selection translated to Zig)
+- `third_party/s2n-bignum/s2n-bignum-imported/arm/curve25519/curve25519_x25519_byte{,_alt}.S`
+  and `curve25519_x25519base_byte{,_alt}.S` (Amazon, Apache-2.0 OR ISC OR MIT-0)
+- `third_party/s2n-bignum/s2n-bignum-imported/x86_att/curve25519/curve25519_x25519{,_alt}.S`
+  and `curve25519_x25519base{,_alt}.S` (Amazon, Apache-2.0 OR ISC OR MIT-0)
+
+The generated assembly retains its source copyright, SPDX, CFI, arithmetic,
+and fixed-base tables. Symbols and local labels are namespaced and hidden,
+AWS-LC's platform macro headers are reduced to the required ELF definitions,
+and the existing non-executable-stack notes are retained. The all-zero shared
+secret check and secure erasure of the clamped scalar copy are in the Zig shim.
+The aarch64 variable-point kernels retain their Emil Lenngren and SLOTHY
+attribution comments. The AWS-LC notice, s2n-bignum ISC and MIT-0 licenses,
+and Apache License 2.0 are reproduced in this file.
+
+### AWS-LC and s2n-bignum NOTICE
+
+AWS-LC and s2n-bignum
+
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+AWS-LC version: v5.14.0
+
+AWS-LC commit: 7821a7544c6dce1bb5fc927aa273d4ee7a536988
+
+s2n-bignum commit: 4d1356a7470663c752660a59375dc3a9ef548428
+
+### s2n-bignum ISC License
+
+Copyright Amazon.com, Inc. or its affiliates.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+### s2n-bignum MIT-0 License
+
+Copyright 2021-2024 Amazon.com, Inc. or its affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
 ## AWS-LC P-256 nistz kernels and driver
 
 `src/p256_nistz_armv8.S`, `src/p256_nistz_x86_64.S`,

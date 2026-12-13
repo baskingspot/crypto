@@ -24,6 +24,7 @@ const p256_nistz = @import("../p256_nistz.zig");
 const rsa = @import("../rsa.zig");
 const sha256_x86_64 = @import("../sha256_x86_64.zig");
 const sha512_armv8 = @import("../sha512_armv8.zig");
+const x25519_s2n = @import("../x25519_s2n_bignum.zig");
 const MlKem768 = crypto.kem.ml_kem.MLKem768;
 const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
 const P256 = crypto.ecc.P256;
@@ -93,6 +94,9 @@ pub fn publicKeyFromRaw(public_key: *const [32]u8) Error!x25519_pkey {
 
 pub fn rawPublicKeyFromPrivate(key: *const x25519_pkey) Error![32]u8 {
     assert(std.meta.activeTag(key.*) == .private);
+    if (comptime x25519_s2n.compiled) {
+        if (x25519_s2n.available()) return x25519_s2n.publicFromPrivate(&key.private);
+    }
     return crypto.dh.X25519.recoverPublicKey(key.private);
 }
 
@@ -103,6 +107,11 @@ pub fn sharedSecretDerive(
 ) Error!void {
     assert(std.meta.activeTag(ours.*) == .private);
     assert(std.meta.activeTag(peer.*) == .public);
+    if (comptime x25519_s2n.compiled) {
+        if (x25519_s2n.available()) {
+            return x25519_s2n.sharedSecret(out, &ours.private, &peer.public);
+        }
+    }
     out.* = try crypto.dh.X25519.scalarmult(ours.private, peer.public);
 
     // RFC 7748 §6.1 — reject all-zero output from low-order peer public keys.

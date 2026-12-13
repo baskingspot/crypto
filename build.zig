@@ -53,7 +53,15 @@ pub fn build(b: *Build) void {
     if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
     if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/sha512_armv8.S"));
     if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/p256_nistz_armv8.S"));
+    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8.S"));
+    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_alt.S"));
+    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base.S"));
+    if (native_crypto and aarch64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base_alt.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/p256_nistz_x86_64.S"));
+    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64.S"));
+    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_alt.S"));
+    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base.S"));
+    if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
     if (native_crypto and x86_64_linux) mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
@@ -96,7 +104,15 @@ pub fn build(b: *Build) void {
     if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
     if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/sha512_armv8.S"));
     if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/p256_nistz_armv8.S"));
+    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8.S"));
+    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_alt.S"));
+    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base.S"));
+    if (aarch64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base_alt.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/p256_nistz_x86_64.S"));
+    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64.S"));
+    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_alt.S"));
+    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base.S"));
+    if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
     if (x86_64_linux) test_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));
@@ -144,7 +160,21 @@ pub fn build(b: *Build) void {
         if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_armv8.S"));
         if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/sha512_armv8.S"));
         if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/p256_nistz_armv8.S"));
+        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8.S"));
+        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_alt.S"));
+        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_armv8_base.S"));
+        if (native_crypto and aarch64_linux) bench_mod.addAssemblyFile(
+            b.path("src/x25519_s2n_bignum_armv8_base_alt.S"),
+        );
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/p256_nistz_x86_64.S"));
+        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64.S"));
+        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/x25519_s2n_bignum_x86_64_alt.S"));
+        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(
+            b.path("src/x25519_s2n_bignum_x86_64_base.S"),
+        );
+        if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(
+            b.path("src/x25519_s2n_bignum_x86_64_base_alt.S"),
+        );
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha256_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/sha512_x86_64.S"));
         if (native_crypto and x86_64_linux) bench_mod.addAssemblyFile(b.path("src/aes_gcm_x86_64.S"));

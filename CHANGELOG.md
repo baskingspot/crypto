@@ -36,6 +36,9 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- Native X25519 shared-secret and public-key derivation use AWS-LC's s2n-bignum
+  kernels on aarch64 and x86_64 Linux, with runtime BMI2/ADX and aarch64
+  multiplier-throughput selection; other targets retain std (#19).
 - Native P-256 ECDH uses AWS-LC's nistz arbitrary-point multiplication on
   aarch64 and x86_64 Linux, with runtime AVX2 and BMI2/ADX selection on x86_64;
   other targets retain std, as do key validation and ECDSA (#20).
