@@ -25,7 +25,7 @@ const backend_boringssl = if (native_selected) struct {} else @import("backend/b
 const backend_openssl = if (native_selected) struct {} else @import("backend/openssl.zig");
 
 /// Libcrypto uses runtime dispatch (#138). The default native backend uses
-/// std's SHA-256 and runtime-dispatched ARMv8 SHA-384/SHA-512 compression.
+/// std's SHA-256 and runtime-dispatched SHA-384/SHA-512 hardware compression.
 // ziglint-ignore: Z028 — the non-native arm owns the libcrypto SHA import.
 pub const sha2 = if (native_selected) backend_native.sha2 else @import("sha2.zig");
 

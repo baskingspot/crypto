@@ -14,6 +14,23 @@ changes. Only the hardware compression kernel and its round constants are
 included; symbols are namespaced and dispatch/PAC wrappers are removed. The
 AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
 
+## AWS-LC SHA-512 x86_64 kernel
+
+`src/sha512_x86_64.S` and the x86_64 dispatch in `src/sha512_armv8.zig` are
+derived from AWS-LC **v5.14.0**, commit
+**7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
+
+- `crypto/fipsmodule/sha/asm/sha512-x86_64.pl` (OpenSSL Apache-2.0)
+- `generated-src/linux-x86_64/crypto/fipsmodule/sha512-x86_64.S` (OpenSSL
+  Apache-2.0)
+
+The AVX2 kernel is generated from the Perl source with `$avx=2`; the pinned
+checked-in generated file sets `$avx=1` and contains only the nohw and AVX
+entries. Only `sha512_block_data_order_avx2` and its round constants are
+included. Symbols and local labels are namespaced, dispatch/CET/CFI annotations
+are removed, and the compression arithmetic is unchanged. The AWS-LC notice and
+OpenSSL Apache License 2.0 are reproduced below.
+
 ## AWS-LC ChaCha20-Poly1305 x86_64 kernels
 
 `src/chacha20_poly1305_x86_64.S` and `src/chacha20_poly1305_x86_64.zig` are

@@ -1,33 +1,57 @@
-//! Runtime-dispatched SHA-384 and SHA-512 for aarch64 Linux.
+//! Runtime-dispatched SHA-384 and SHA-512 for x86_64 and aarch64 Linux.
 //!
 //! The hardware state is a copyable value with no pointers or allocation. Off
-//! aarch64 Linux, the public types are std's implementations; on aarch64 Linux
-//! without the HWCAP bit, init selects the same std implementation in the
-//! union's software arm.
+//! supported Linux targets, the public types are std's implementations. Linux
+//! targets without the required CPU and OS support select the same std
+//! implementation in the union's software arm.
 const std = @import("std");
 const builtin = @import("builtin");
 const mem = std.mem;
 const assert = std.debug.assert;
 
-pub const compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
+const armv8_compiled = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
+const x86_64_compiled = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+pub const compiled = armv8_compiled or x86_64_compiled;
 
 extern fn baskingspot_sha512_block_data_order_hw(
     state: *[8]u64,
     input: [*]const u8,
     blocks: usize,
 ) callconv(.c) void;
+extern fn baskingspot_sha512_block_data_order_avx2(
+    state: *[8]u64,
+    input: [*]const u8,
+    blocks: usize,
+) callconv(.c) void;
 
-/// Linux reports the ARMv8.2 SHA-512 instructions used by the compression
-/// kernel. The auxv walk runs once; every later init reads an atomic.
-var available_state = std.atomic.Value(u8).init(0);
+const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
 
-pub fn available() bool {
-    if (comptime !compiled) return false;
-    switch (available_state.load(.acquire)) {
-        1 => return false,
-        2 => return true,
-        else => {},
-    }
+fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf {
+    var eax: u32 = undefined;
+    var ebx: u32 = undefined;
+    var ecx: u32 = undefined;
+    var edx: u32 = undefined;
+    asm volatile ("cpuid"
+        : [_] "={eax}" (eax),
+          [_] "={ebx}" (ebx),
+          [_] "={ecx}" (ecx),
+          [_] "={edx}" (edx),
+        : [_] "{eax}" (leaf),
+          [_] "{ecx}" (subleaf),
+    );
+    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
+}
+
+fn xgetbv0() u32 {
+    return asm volatile (
+        \\xor %%ecx, %%ecx
+        \\xgetbv
+        : [_] "={eax}" (-> u32),
+        :
+        : .{ .edx = true, .ecx = true });
+}
+
+fn armv8Available() bool {
     const hwcap = if (builtin.link_libc)
         std.c.getauxval(std.elf.AT.HWCAP)
     else blk: {
@@ -38,7 +62,38 @@ pub fn available() bool {
         }
         break :blk 0;
     };
-    const enabled = hwcap & std.os.linux.HWCAP.SHA512 != 0;
+    return hwcap & std.os.linux.HWCAP.SHA512 != 0;
+}
+
+fn x86Avx2Available() bool {
+    const max_leaf = cpuid(0, 0).eax;
+    const basic = if (max_leaf >= 1) cpuid(1, 0) else mem.zeroes(CpuidLeaf);
+    const osxsave = basic.ecx & (1 << 27) != 0;
+    const avx = basic.ecx & (1 << 28) != 0;
+    const ymm_saved = osxsave and avx and xgetbv0() & 0x6 == 0x6;
+    const extended = if (max_leaf >= 7) cpuid(7, 0) else mem.zeroes(CpuidLeaf);
+    // The kernel uses ANDN (BMI1), RORX (BMI2), and AVX2. AVX2 alone does not
+    // architecturally guarantee either BMI extension or OS YMM state support.
+    const required = (1 << 3) | (1 << 5) | (1 << 8);
+    return ymm_saved and extended.ebx & required == required;
+}
+
+/// CPU feature detection runs once; every later init reads an atomic. Linux
+/// reports ARMv8.2 SHA-512 through HWCAP. x86_64 requires AVX2, BMI1/BMI2, and
+/// OSXSAVE/XGETBV confirmation that the OS saves YMM state.
+var available_state = std.atomic.Value(u8).init(0);
+
+pub fn available() bool {
+    if (comptime !compiled) return false;
+    switch (available_state.load(.acquire)) {
+        1 => return false,
+        2 => return true,
+        else => {},
+    }
+    const enabled = if (comptime armv8_compiled)
+        armv8Available()
+    else
+        x86Avx2Available();
     available_state.store(if (enabled) 2 else 1, .release);
     return enabled;
 }
@@ -91,7 +146,12 @@ fn Sha2(comptime Reference: type, comptime iv: [8]u64) type {
 
             fn compress(d: *Hardware, input: [*]const u8, blocks: usize) void {
                 assert(blocks != 0);
-                baskingspot_sha512_block_data_order_hw(&d.s, input, blocks);
+                if (comptime armv8_compiled) {
+                    baskingspot_sha512_block_data_order_hw(&d.s, input, blocks);
+                } else {
+                    comptime assert(x86_64_compiled);
+                    baskingspot_sha512_block_data_order_avx2(&d.s, input, blocks);
+                }
             }
 
             fn update(d: *Hardware, b: []const u8) void {
