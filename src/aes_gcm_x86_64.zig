@@ -81,19 +81,8 @@ fn cpuid(leaf_id: u32, subid: u32) CpuidLeaf {
     return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
 }
 
-fn xgetbv0() u64 {
-    var eax: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("xgetbv"
-        : [eax] "={eax}" (eax),
-          [edx] "={edx}" (edx),
-        : [ecx] "{ecx}" (@as(u32, 0)),
-    );
-    return @as(u64, edx) << 32 | eax;
-}
-
-/// The stitched kernel uses AES-NI, PCLMULQDQ, MOVBE, SSSE3, and AVX. CPUID
-/// detection also checks that the OS saves AVX state. Other targets retain the
+/// The stitched kernel uses AES-NI, PCLMULQDQ, MOVBE, and SSSE3. It does not
+/// use AVX, so the gate does not require OS YMM state. Other targets retain the
 /// generic native implementation. Detection runs once; later calls read an
 /// atomic.
 var available_state = std.atomic.Value(u8).init(0);
@@ -115,10 +104,8 @@ pub fn available() bool {
     const ssse3 = @as(u32, 1) << 9;
     const movbe = @as(u32, 1) << 22;
     const aes = @as(u32, 1) << 25;
-    const osxsave = @as(u32, 1) << 27;
-    const avx = @as(u32, 1) << 28;
-    const required = pclmul | ssse3 | movbe | aes | osxsave | avx;
-    const enabled = leaf.ecx & required == required and xgetbv0() & 0x6 == 0x6;
+    const required = pclmul | ssse3 | movbe | aes;
+    const enabled = leaf.ecx & required == required;
     available_state.store(if (enabled) 2 else 1, .release);
     return enabled;
 }

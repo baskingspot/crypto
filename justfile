@@ -14,6 +14,11 @@ test: test-native
 test-native:
     zig build test -Dcrypto=native --summary all
 
+[doc("Print the CPU model and flags, for CI diagnostics")]
+[group("test")]
+cpu:
+    @lscpu | grep -E "Model name|Flags"
+
 [doc("Native suite with the baseline CPU: proves the stitched path is optional")]
 [group("test")]
 test-baseline:
