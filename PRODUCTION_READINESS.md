@@ -62,7 +62,7 @@ three 250 ms runs on the development host; the x86_64 column is the CI runner.
 | ML-KEM-1024 encapsulate/decapsulate |    21046 / 29366 vs 14546 / 22445 ns |      33431 / 49500 vs 30303 / 46712 ns |
 | ML-DSA-65 sign/verify               | 272550 / 64372 vs 763411 / 128226 ns | 551524 / 166706 vs 1243590 / 208327 ns |
 
-The aarch64 AEAD paths are at parity. The x86_64 AEAD paths use the SSE 6x
+The aarch64 AEAD and SHA-384 paths are at parity. The x86_64 AEAD paths use the SSE 6x
 kernels and are about 2x behind OpenSSL on the CI runner (#21). P-256,
 X25519, and ML-KEM-1024 are still behind (#20, #19, #23).
 
