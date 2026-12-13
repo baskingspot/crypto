@@ -9,7 +9,6 @@ const mem = std.mem;
 const testing = std.testing;
 const assert = std.debug.assert;
 
-const Certificate = std.crypto.Certificate;
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
@@ -19,6 +18,7 @@ const aes_gcm = @import("../aes_gcm_native.zig");
 const aes_gcm_x86_64 = @import("../aes_gcm_x86_64.zig");
 const chacha20_poly1305_armv8 = @import("../chacha20_poly1305_armv8.zig");
 const chacha20_poly1305_x86_64 = @import("../chacha20_poly1305_x86_64.zig");
+const der_codec = @import("../der.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
 const p256_nistz = @import("../p256_nistz.zig");
@@ -798,98 +798,9 @@ pub const KeyLoadError = SignatureError || error{
 pub const NonceMode = ecdsa.NonceMode;
 pub const KeySchemeError = error{UnsupportedKeyScheme};
 
-const DerElement = Certificate.der.Element;
-const DerTag = Certificate.der.Tag;
-
-const DerReader = struct {
-    bytes: []const u8,
-    index: u32 = 0,
-
-    fn next(self: *DerReader) KeyLoadError!DerElement {
-        const start: usize = self.index;
-        if (start + 2 > self.bytes.len) return error.InvalidDer;
-        const length_byte = self.bytes[start + 1];
-        const long_length: usize = if (length_byte & 0x80 != 0) length_byte & 0x7f else 0;
-        if (length_byte & 0x80 != 0 and long_length == 0) return error.InvalidDer;
-        if (long_length > 4 or start + 2 + long_length > self.bytes.len)
-            return error.InvalidDer;
-
-        var declared: u64 = length_byte;
-        if (long_length != 0) {
-            declared = 0;
-            for (self.bytes[start + 2 .. start + 2 + long_length]) |byte|
-                declared = (declared << 8) | byte;
-            if (declared < 128 or self.bytes[start + 2] == 0) return error.InvalidDer;
-        }
-
-        const content_start = start + 2 + long_length;
-        if (declared > self.bytes.len - content_start) return error.InvalidDer;
-
-        const element = DerElement.parse(self.bytes, self.index) catch
-            return error.InvalidDer;
-        if (element.slice.start != content_start or
-            element.slice.end != content_start + declared)
-            return error.InvalidDer;
-
-        self.index = element.slice.end;
-        return element;
-    }
-
-    fn read(self: *DerReader, tag: DerTag) KeyLoadError!DerElement {
-        const element = try self.next();
-        const expected_pc: Certificate.der.PC = if (tag == .sequence or tag == .set)
-            .constructed
-        else
-            .primitive;
-        if (element.identifier.class != .universal or
-            element.identifier.pc != expected_pc or
-            element.identifier.tag != tag) return error.InvalidDer;
-        return element;
-    }
-
-    fn readContext(self: *DerReader, tag: u5) KeyLoadError!DerElement {
-        const element = try self.next();
-        if (!isContext(element, tag)) return error.InvalidDer;
-        return element;
-    }
-
-    fn content(self: *const DerReader, element: DerElement) []const u8 {
-        return self.bytes[element.slice.start..element.slice.end];
-    }
-
-    fn done(self: *const DerReader) bool {
-        return self.index == self.bytes.len;
-    }
-};
-
-fn isContext(element: DerElement, tag: u5) bool {
-    return element.identifier.class == .context_specific and
-        element.identifier.pc == .constructed and
-        @backingInt(element.identifier.tag) == tag;
-}
-
-fn derBody(der: []const u8) KeyLoadError!DerReader {
-    var reader: DerReader = .{ .bytes = der };
-    const outer = try reader.read(.sequence);
-    if (!reader.done()) return error.InvalidDer;
-    return .{ .bytes = reader.content(outer) };
-}
-
-fn readVersion(reader: *DerReader, expected: u8) KeyLoadError!void {
-    const element = try reader.read(.integer);
-    const version = reader.content(element);
-    if (version.len != 1 or version[0] != expected) return error.InvalidDer;
-}
-
-fn readPositiveInteger(reader: *DerReader) KeyLoadError![]const u8 {
-    const raw = reader.content(try reader.read(.integer));
-    if (raw.len == 0 or raw[0] & 0x80 != 0) return error.InvalidDer;
-    if (raw.len > 1 and raw[0] == 0) {
-        if (raw[1] & 0x80 == 0) return error.InvalidDer;
-        return raw[1..];
-    }
-    return raw;
-}
+const DerElement = der_codec.Element;
+const DerReader = der_codec.Reader;
+const isContext = der_codec.isContext;
 
 const EcCurve = enum { p256, p384 };
 
@@ -913,7 +824,7 @@ const PrivateKeyAlgorithm = union(enum) {
 };
 
 fn parsePrivateKeyAlgorithm(contents: []const u8) KeyLoadError!PrivateKeyAlgorithm {
-    var reader: DerReader = .{ .bytes = contents };
+    var reader = try DerReader.init(contents);
     const algorithm_element = try reader.read(.object_identifier);
     const algorithm = reader.content(algorithm_element);
     if (mem.eql(u8, algorithm, &oid_rsa_encryption)) {
@@ -942,7 +853,7 @@ fn parsePrivateKeyAlgorithm(contents: []const u8) KeyLoadError!PrivateKeyAlgorit
 fn ed25519KeyFromPkcs8(private_key: []const u8) KeyLoadError!pkey {
     // RFC 8410 §7 — the outer OCTET STRING contains a second OCTET STRING,
     // whose 32 bytes are the seed rather than an expanded secret scalar.
-    var reader: DerReader = .{ .bytes = private_key };
+    var reader = try DerReader.init(private_key);
     const seed_element = try reader.read(.octetstring);
     const seed = reader.content(seed_element);
     if (!reader.done() or seed.len != ed25519.seed_length) return error.InvalidDer;
@@ -972,7 +883,7 @@ fn validateSec1PublicKey(
     reader: *const DerReader,
     element: DerElement,
 ) KeyLoadError!void {
-    var public_reader: DerReader = .{ .bytes = reader.content(element) };
+    var public_reader = reader.nested(element);
     const bit_string = public_reader.content(try public_reader.read(.bitstring));
     if (!public_reader.done() or bit_string.len < 2 or bit_string[0] != 0)
         return error.InvalidDer;
@@ -1005,8 +916,8 @@ fn expectSec1Point(
 fn sec1PrivateKeyFromDer(der: []const u8, outer_curve: ?EcCurve) KeyLoadError!pkey {
     // RFC 5915 §3 — version 1, the scalar, optional named-curve parameters,
     // and an optional public key. PKCS#8 supplies the curve when [0] is absent.
-    var reader = try derBody(der);
-    try readVersion(&reader, 1);
+    var reader = try DerReader.sequenceBody(der);
+    try reader.readVersion(1);
     const secret = reader.content(try reader.read(.octetstring));
     var curve = outer_curve;
     var public_element: ?DerElement = null;
@@ -1014,7 +925,7 @@ fn sec1PrivateKeyFromDer(der: []const u8, outer_curve: ?EcCurve) KeyLoadError!pk
     if (!reader.done()) {
         const element = try reader.next();
         if (isContext(element, 0)) {
-            var parameters: DerReader = .{ .bytes = reader.content(element) };
+            var parameters = reader.nested(element);
             const oid = parameters.content(try parameters.read(.object_identifier));
             if (!parameters.done()) return error.InvalidDer;
             const inner_curve = try curveFromOid(oid);
@@ -1041,19 +952,19 @@ fn sec1PrivateKeyFromDer(der: []const u8, outer_curve: ?EcCurve) KeyLoadError!pk
 fn rsaPrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
     // RFC 8017 §A.1.2 — two-prime RSAPrivateKey. CRT values are validated
     // as positive DER integers but the constant-time signer uses n, e, d.
-    var reader = try derBody(der);
+    var reader = try DerReader.sequenceBody(der);
     const version = reader.content(try reader.read(.integer));
     if (version.len != 1) return error.InvalidDer;
     if (version[0] == 1) return error.RsaMultiPrimeUnsupported;
     if (version[0] != 0) return error.InvalidDer;
-    const modulus = try readPositiveInteger(&reader);
-    const exponent = try readPositiveInteger(&reader);
-    const private_exponent = try readPositiveInteger(&reader);
-    const prime1 = try readPositiveInteger(&reader);
-    const prime2 = try readPositiveInteger(&reader);
-    _ = try readPositiveInteger(&reader); // exponent1
-    _ = try readPositiveInteger(&reader); // exponent2
-    _ = try readPositiveInteger(&reader); // coefficient
+    const modulus = try reader.readPositiveInteger();
+    const exponent = try reader.readPositiveInteger();
+    const private_exponent = try reader.readPositiveInteger();
+    const prime1 = try reader.readPositiveInteger();
+    const prime2 = try reader.readPositiveInteger();
+    _ = try reader.readPositiveInteger(); // exponent1
+    _ = try reader.readPositiveInteger(); // exponent2
+    _ = try reader.readPositiveInteger(); // coefficient
     if (!reader.done()) return error.InvalidDer;
 
     const key = rsa.PrivateKey.fromBytes(
@@ -1073,8 +984,8 @@ fn rsaPrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
 fn pkcs8PrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
     // RFC 5208 §5 — PrivateKeyInfo version 0, AlgorithmIdentifier, and an
     // OCTET STRING containing the algorithm-specific private-key structure.
-    var reader = try derBody(der);
-    try readVersion(&reader, 0);
+    var reader = try DerReader.sequenceBody(der);
+    try reader.readVersion(0);
     const algorithm = try parsePrivateKeyAlgorithm(
         reader.content(try reader.read(.sequence)),
     );
@@ -1090,7 +1001,7 @@ fn pkcs8PrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
 }
 
 pub fn privateKeyFromDer(der: []const u8) KeyLoadError!pkey {
-    var reader = try derBody(der);
+    var reader = try DerReader.sequenceBody(der);
     const version = reader.content(try reader.read(.integer));
     if (reader.done()) return error.InvalidDer;
     const second = try reader.next();
@@ -1188,19 +1099,6 @@ const Pbes2 = struct {
     iv: [16]u8,
 };
 
-fn parseU32(bytes: []const u8, element: DerElement) KeyLoadError!u32 {
-    const content = bytes[element.slice.start..element.slice.end];
-    if (content.len == 0 or content.len > 4) return error.InvalidDer;
-    if (content[0] == 0 and content.len > 1) return error.InvalidDer;
-    var value: u32 = 0;
-    for (content) |byte| value = (value << 8) | byte;
-    return value;
-}
-
-fn readU32(reader: *DerReader) KeyLoadError!u32 {
-    return parseU32(reader.bytes, try reader.read(.integer));
-}
-
 fn prfFromOid(oid: []const u8) KeyLoadError!Prf {
     if (mem.eql(u8, oid, &oid_hmac_sha1)) return .sha1;
     if (mem.eql(u8, oid, &oid_hmac_sha224)) return .sha224;
@@ -1218,7 +1116,7 @@ fn cipherFromOid(oid: []const u8) KeyLoadError!Cipher {
 }
 
 fn parsePrf(contents: []const u8) KeyLoadError!Prf {
-    var reader: DerReader = .{ .bytes = contents };
+    var reader = try DerReader.init(contents);
     const oid_element = try reader.read(.object_identifier);
     const prf = try prfFromOid(reader.content(oid_element));
     // The PRF parameters are NULL or absent.
@@ -1228,28 +1126,28 @@ fn parsePrf(contents: []const u8) KeyLoadError!Prf {
 }
 
 fn parsePbes2(contents: []const u8) KeyLoadError!Pbes2 {
-    var reader: DerReader = .{ .bytes = contents };
+    var reader = try DerReader.init(contents);
     const oid_element = try reader.read(.object_identifier);
     if (!mem.eql(u8, reader.content(oid_element), &oid_pbes2))
         return error.EncryptedPrivateKeyUnsupported;
     const params_element = try reader.read(.sequence);
     if (!reader.done()) return error.InvalidDer;
 
-    var params: DerReader = .{ .bytes = reader.content(params_element) };
+    var params = reader.nested(params_element);
     const kdf_element = try params.read(.sequence);
     const enc_element = try params.read(.sequence);
     if (!params.done()) return error.InvalidDer;
 
-    var kdf: DerReader = .{ .bytes = params.content(kdf_element) };
+    var kdf = params.nested(kdf_element);
     const kdf_oid = try kdf.read(.object_identifier);
     if (!mem.eql(u8, kdf.content(kdf_oid), &oid_pbkdf2))
         return error.EncryptedPrivateKeyUnsupported;
     const kdf_params_element = try kdf.read(.sequence);
     if (!kdf.done()) return error.InvalidDer;
 
-    var kdf_params: DerReader = .{ .bytes = kdf.content(kdf_params_element) };
+    var kdf_params = kdf.nested(kdf_params_element);
     const salt = kdf_params.content(try kdf_params.read(.octetstring));
-    const iterations = try readU32(&kdf_params);
+    const iterations = try kdf_params.readU32();
     if (iterations == 0 or iterations > 1_000_000) return error.InvalidDer;
 
     var prf: Prf = .sha1;
@@ -1260,14 +1158,14 @@ fn parsePbes2(contents: []const u8) KeyLoadError!Pbes2 {
         switch (element.identifier.tag) {
             .integer => {
                 if (key_len != null) return error.InvalidDer;
-                key_len = try parseU32(kdf_params.bytes, element);
+                key_len = try kdf_params.parseU32(element);
             },
             .sequence => prf = try parsePrf(kdf_params.content(element)),
             else => return error.InvalidDer,
         }
     }
 
-    var enc: DerReader = .{ .bytes = params.content(enc_element) };
+    var enc = params.nested(enc_element);
     const enc_oid = try enc.read(.object_identifier);
     const cipher = try cipherFromOid(enc.content(enc_oid));
     const iv_element = try enc.read(.octetstring);
@@ -1346,7 +1244,7 @@ fn decryptCbc(
 }
 
 fn encryptedPkcs8PrivateKeyFromDer(der: []const u8, password: []const u8) KeyLoadError!pkey {
-    var reader = try derBody(der);
+    var reader = try DerReader.sequenceBody(der);
     const algorithm = try reader.read(.sequence);
     const ciphertext = reader.content(try reader.read(.octetstring));
     if (!reader.done()) return error.InvalidDer;
@@ -1440,26 +1338,19 @@ fn certificatePublicKey(leaf_cert_der: []const u8) error{InvalidEncoding}!Certif
 }
 
 fn certificatePublicKeyInner(leaf_cert_der: []const u8) KeyLoadError!CertificatePublicKey {
-    // DerReader and Element use 32-bit offsets. Reject larger inputs before
-    // either can narrow one, then keep every nested read inside its parent.
-    if (leaf_cert_der.len > std.math.maxInt(u32)) return error.InvalidDer;
-
     // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
-    var der: DerReader = .{ .bytes = leaf_cert_der };
-    const outer = try der.read(.sequence);
-    if (!der.done()) return error.InvalidDer;
-    var certificate: DerReader = .{ .bytes = der.content(outer) };
+    var certificate = try DerReader.sequenceBody(leaf_cert_der);
     const tbs_element = try certificate.read(.sequence);
     _ = try certificate.read(.sequence);
     const signature = certificate.content(try certificate.read(.bitstring));
     if (signature.len == 0 or signature[0] != 0 or !certificate.done())
         return error.InvalidDer;
 
-    var tbs: DerReader = .{ .bytes = certificate.content(tbs_element) };
+    var tbs = certificate.nested(tbs_element);
     const first = try tbs.next();
     if (isContext(first, 0)) {
         // Version is DEFAULT v1 and, when present, is [0] EXPLICIT INTEGER.
-        var version: DerReader = .{ .bytes = tbs.content(first) };
+        var version = tbs.nested(first);
         const encoded = version.content(try version.read(.integer));
         if (encoded.len != 1 or encoded[0] > 2 or !version.done())
             return error.InvalidDer;
@@ -1477,7 +1368,7 @@ fn certificatePublicKeyInner(leaf_cert_der: []const u8) KeyLoadError!Certificate
     // Optional unique identifiers and extensions do not affect key pairing.
     while (!tbs.done()) _ = try tbs.next();
 
-    var spki: DerReader = .{ .bytes = tbs.content(spki_element) };
+    var spki = tbs.nested(spki_element);
     const algorithm = try parsePrivateKeyAlgorithm(
         spki.content(try spki.read(.sequence)),
     );

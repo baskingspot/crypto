@@ -10,6 +10,7 @@ const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
 
+const der_codec = @import("der.zig");
 const entropy = @import("entropy.zig");
 
 pub const min_modulus_bits = 2048;
@@ -38,75 +39,6 @@ pub const SignError = error{
     SigningFailed,
 };
 
-const DerElement = crypto.Certificate.der.Element;
-const DerTag = crypto.Certificate.der.Tag;
-
-const DerReader = struct {
-    bytes: []const u8,
-    index: u32 = 0,
-
-    fn next(self: *DerReader) KeyError!DerElement {
-        const start: usize = self.index;
-        if (start + 2 > self.bytes.len) return error.InvalidEncoding;
-        const length_byte = self.bytes[start + 1];
-        const long_length: usize = if (length_byte & 0x80 != 0) length_byte & 0x7f else 0;
-        if (length_byte & 0x80 != 0 and long_length == 0) return error.InvalidEncoding;
-        if (long_length > 4 or start + 2 + long_length > self.bytes.len)
-            return error.InvalidEncoding;
-
-        var declared: u64 = length_byte;
-        if (long_length != 0) {
-            declared = 0;
-            for (self.bytes[start + 2 .. start + 2 + long_length]) |byte|
-                declared = (declared << 8) | byte;
-            if (declared < 128 or self.bytes[start + 2] == 0)
-                return error.InvalidEncoding;
-        }
-
-        const content_start = start + 2 + long_length;
-        if (declared > self.bytes.len - content_start) return error.InvalidEncoding;
-
-        const element = DerElement.parse(self.bytes, self.index) catch
-            return error.InvalidEncoding;
-        if (element.slice.start != content_start or
-            element.slice.end != content_start + declared)
-            return error.InvalidEncoding;
-
-        self.index = element.slice.end;
-        return element;
-    }
-
-    fn read(self: *DerReader, tag: DerTag) KeyError!DerElement {
-        const element = try self.next();
-        const expected_pc: crypto.Certificate.der.PC = if (tag == .sequence)
-            .constructed
-        else
-            .primitive;
-        if (element.identifier.class != .universal or
-            element.identifier.pc != expected_pc or
-            element.identifier.tag != tag) return error.InvalidEncoding;
-        return element;
-    }
-
-    fn content(self: *const DerReader, element: DerElement) []const u8 {
-        return self.bytes[element.slice.start..element.slice.end];
-    }
-
-    fn done(self: *const DerReader) bool {
-        return self.index == self.bytes.len;
-    }
-};
-
-fn positiveInteger(reader: *DerReader) KeyError![]const u8 {
-    const raw = reader.content(try reader.read(.integer));
-    if (raw.len == 0 or raw[0] & 0x80 != 0) return error.InvalidEncoding;
-    if (raw.len > 1 and raw[0] == 0) {
-        if (raw[1] & 0x80 == 0) return error.InvalidEncoding;
-        return raw[1..];
-    }
-    return raw;
-}
-
 pub const PublicKey = struct {
     n: Modulus,
     e: Fe,
@@ -115,12 +47,12 @@ pub const PublicKey = struct {
     /// RFC 8017 §A.1.2 RSAPublicKey, as carried in an X.509
     /// SubjectPublicKeyInfo BIT STRING.
     pub fn fromDer(der: []const u8) KeyError!PublicKey {
-        var outer: DerReader = .{ .bytes = der };
-        const sequence = try outer.read(.sequence);
-        if (!outer.done()) return error.InvalidEncoding;
-        var reader: DerReader = .{ .bytes = outer.content(sequence) };
-        const modulus = try positiveInteger(&reader);
-        const exponent = try positiveInteger(&reader);
+        var reader = der_codec.Reader.sequenceBody(der) catch
+            return error.InvalidEncoding;
+        const modulus = reader.readPositiveInteger() catch
+            return error.InvalidEncoding;
+        const exponent = reader.readPositiveInteger() catch
+            return error.InvalidEncoding;
         if (!reader.done()) return error.InvalidEncoding;
         return fromBytes(modulus, exponent);
     }
@@ -543,11 +475,9 @@ fn verifyPssEncoded(
 
 test "RSA public key DER requires positive minimal integers and exact length" {
     const valid = "\x30\x07\x02\x02\x00\x80\x02\x01\x03";
-    var reader: DerReader = .{ .bytes = valid };
-    const sequence = try reader.read(.sequence);
-    var components: DerReader = .{ .bytes = reader.content(sequence) };
-    try testing.expectEqualSlices(u8, "\x80", try positiveInteger(&components));
-    try testing.expectEqualSlices(u8, "\x03", try positiveInteger(&components));
+    var components = try der_codec.Reader.sequenceBody(valid);
+    try testing.expectEqualSlices(u8, "\x80", try components.readPositiveInteger());
+    try testing.expectEqualSlices(u8, "\x03", try components.readPositiveInteger());
     try testing.expect(components.done());
 
     try testing.expectError(error.InvalidEncoding, PublicKey.fromDer(
