@@ -165,12 +165,13 @@ const Poly1305Avx512 = struct {
             baskingspot_poly1305_blocks_avx512(&self.state, data.ptr, full_len, 1);
         }
         if (full_len != data.len) {
-            // RFC 8439 pad16 is also the Poly1305 final-partial-block rule:
-            // zero-fill the block and disable the implicit 2^128 bit.
+            // RFC 8439 pad16 bytes are explicit Poly1305 input, not a final
+            // standalone partial block. The zero-filled block therefore keeps
+            // the usual implicit 2^128 bit before the following input.
             var tail: [tag_length]u8 = @splat(0);
             defer crypto.secureZero(u8, &tail);
             @memcpy(tail[0 .. data.len - full_len], data[full_len..]);
-            baskingspot_poly1305_blocks_avx512(&self.state, &tail, tail.len, 0);
+            baskingspot_poly1305_blocks_avx512(&self.state, &tail, tail.len, 1);
         }
     }
 
