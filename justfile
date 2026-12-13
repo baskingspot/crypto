@@ -72,6 +72,11 @@ ci: test-native test-baseline test-openssl test-openssl-4 test-aws-lc test-borin
 bench *ARGS:
     zig build bench -- {{ ARGS }}
 
+[doc("Run the benchmarks against the OpenSSL backend, for a same-host comparison with `just bench`")]
+[group("bench")]
+bench-openssl *ARGS:
+    PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build bench -Dcrypto=openssl -- {{ ARGS }}
+
 [doc("Run every benchmark once: proves the suite builds and runs, without measuring")]
 [group("bench")]
 bench-smoke:

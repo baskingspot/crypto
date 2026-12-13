@@ -54,8 +54,9 @@ devshell provides all three families.
 
 `nix develop` provides the toolchain. `just ci` runs what CI runs, and
 `just test-aws-lc` and `just test-openssl` run the unit suite against a family.
-`just bench` measures the primitives, and `just fuzz LIMIT` fuzzes the native
-key loaders with the built-in runner.
+`just bench` measures the primitives, `just bench-openssl` measures the same
+rows against OpenSSL, and `just fuzz LIMIT` fuzzes the native key loaders with
+the built-in runner.
 
 ## License
 
