@@ -252,22 +252,24 @@ const Ghash = crypto.onetimeauth.Ghash;
 const modes = crypto.core.modes;
 
 fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key: [Gcm.key_length]u8) !void {
+    const max_message = 4097;
     const lengths = [_]usize{
-        16, 32, 48, 64, 80, 96,  128, 144, 256, 288, 384, 512,
-        1,  15, 17, 63, 65, 143, 145, 287, 289, 511,
+        0,   16,   32,   48,   64, 80, 96, 128, 144, 256, 288, 384, 512,
+        768, 1024, 4096, 1,    15, 17, 63, 65,  143, 145, 287, 289, 511,
+        767, 769,  4095, 4097,
     };
     const nonce: [12]u8 = .{
         0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5,
         0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
     };
-    var plaintext: [512]u8 = undefined;
+    var plaintext: [max_message]u8 = undefined;
     var aad: [37]u8 = undefined;
     for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
     for (&aad, 0..) |*byte, i| byte.* = @truncate(i *% 19 +% 7);
 
     inline for (lengths) |len| {
         const ad = aad[0 .. len % aad.len];
-        var expected_ciphertext: [512]u8 = undefined;
+        var expected_ciphertext: [max_message]u8 = undefined;
         var expected_tag: [16]u8 = undefined;
         Reference.encrypt(
             expected_ciphertext[0..len],
@@ -278,13 +280,13 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
             key,
         );
 
-        var ciphertext: [512]u8 = undefined;
+        var ciphertext: [max_message]u8 = undefined;
         var tag: [16]u8 = undefined;
         Gcm.encrypt(ciphertext[0..len], &tag, plaintext[0..len], ad, nonce, key);
         try std.testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
         try std.testing.expectEqualSlices(u8, &expected_tag, &tag);
 
-        var expected_open: [512]u8 = undefined;
+        var expected_open: [max_message]u8 = undefined;
         try Reference.decrypt(
             expected_open[0..len],
             ciphertext[0..len],
@@ -293,7 +295,7 @@ fn expectStitchedDifferential(comptime Gcm: type, comptime Reference: type, key:
             nonce,
             key,
         );
-        var opened: [512]u8 = undefined;
+        var opened: [max_message]u8 = undefined;
         try Gcm.decrypt(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
         try std.testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
         try std.testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
