@@ -11,6 +11,7 @@ const assert = std.debug.assert;
 const backend = @import("../backend.zig");
 const backend_native = @import("native.zig");
 const types = @import("../types.zig");
+const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const fixtures = @import("fixtures");
 const P256 = std.crypto.ecc.P256;
 const P384 = std.crypto.ecc.P384;
@@ -1132,15 +1133,15 @@ test "backend.mldsa: sign enforces the signatureLen buffer contract" {
 // verification through the facade must agree on the context and reject a
 // different one.
 test "backend.mldsa: context-bound signing verifies" {
-    const set: @import("../mldsa_parameters.zig").ParameterSet = .mldsa44;
+    const set: MldsaParameterSet = .mldsa44;
     if (!backend.mldsa.supportsSign(set)) return error.SkipZigTest;
 
     const seed: [32]u8 = @splat(0x42);
     var out: [4627]u8 = undefined;
     const signature = try backend.mldsa.signWithContext(set, &seed, "message", "ctx", &out);
 
-    const MLDSA = std.crypto.sign.mldsa.MLDSA44;
-    const keypair = try MLDSA.KeyPair.generateDeterministic(seed);
+    const Mldsa = std.crypto.sign.mldsa.MLDSA44;
+    const keypair = try Mldsa.KeyPair.generateDeterministic(seed);
     const public_key = keypair.public_key.toBytes();
 
     try backend.mldsa.verifyWithContext(set, &public_key, "message", signature, "ctx");
