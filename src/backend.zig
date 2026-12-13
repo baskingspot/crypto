@@ -97,7 +97,6 @@ const Impl = switch (active) {
 
 /// The KEM module itself, exported as `crypto.kem`.
 pub const kem = struct {
-    pub const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
     pub const KemKey = Impl.KemKey;
     pub const KemPeerKey = Impl.KemPeerKey;
     pub const kemKeygen = Impl.kemKeygen;
