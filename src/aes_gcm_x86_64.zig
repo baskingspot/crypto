@@ -355,6 +355,9 @@ fn crypt(
         }
         // finalize first reduces a non-zero partial tail, then absorbs the
         // AAD/message bit lengths and XORs E(K,J0), in that order.
+        if (partial_len >= block_length) {
+            std.debug.print("AVX-512 partial_len={} (0x{x}) input_len={} decrypt={}\n", .{ partial_len, partial_len, input.len, is_decrypt });
+        }
         assert(partial_len < block_length);
         baskingspot_aes_gcm_finalize_avx512(&state.context, @intCast(partial_len));
         return state.context.xi;
