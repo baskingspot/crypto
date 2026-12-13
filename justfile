@@ -70,7 +70,7 @@ fuzz LIMIT="10M":
 
 [doc("Every backend's unit suite, then lint")]
 [group("ci")]
-ci: cpu test-native test-baseline test-openssl test-openssl-4 test-aws-lc test-boringssl lint
+ci: cpu test-native test-baseline test-openssl test-openssl-4 test-aws-lc test-boringssl lint bench-compare
 
 [doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=aead")]
 [group("bench")]

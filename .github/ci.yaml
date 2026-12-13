@@ -12,13 +12,3 @@ jobs:
   - recipe: cpu
     runners: [ubuntu-26.04]
     blocking: false
-  - recipe: bench
-    runners: [ubuntu-26.04]
-    blocking: false
-  - recipe: bench-openssl
-    runners: [ubuntu-26.04]
-    blocking: false
-  # One job, one host: the native and OpenSSL rows are directly comparable.
-  - recipe: bench-compare
-    runners: [ubuntu-26.04]
-    blocking: false
