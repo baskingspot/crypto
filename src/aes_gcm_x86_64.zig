@@ -145,6 +145,18 @@ fn kernelPath() u8 {
         available_state.store(kernel_unavailable, .release);
         return kernel_unavailable;
     }
+    // The stitched SSE kernel uses VEX-encoded instructions and vzeroupper,
+    // so it needs the OS AVX state, not just AES-NI and PCLMULQDQ.
+    const osxsave = @as(u32, 1) << 27;
+    const avx = @as(u32, 1) << 28;
+    if (leaf.ecx & (osxsave | avx) != (osxsave | avx)) {
+        available_state.store(kernel_unavailable, .release);
+        return kernel_unavailable;
+    }
+    if (xgetbv0() & 0x6 != 0x6) {
+        available_state.store(kernel_unavailable, .release);
+        return kernel_unavailable;
+    }
 
     var path = kernel_sse;
     if (max_leaf.eax >= 7) {
