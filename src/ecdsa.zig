@@ -265,6 +265,33 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
             key.p.rejectIdentity() catch return error.InvalidEncoding;
             const signature = Scheme.Signature.fromDer(encoded_signature) catch
                 return error.InvalidEncoding;
+
+            if (comptime build_options.crypto == .native and
+                Curve == crypto.ecc.P256 and p256_nistz.compiled)
+            {
+                if (!@inComptime() and p256_nistz.available()) {
+                    if (!isValidScalarBe(&signature.r) or !isValidScalarBe(&signature.s))
+                        return error.SignatureVerificationFailed;
+                    const r = scalarFromCanonicalBe(signature.r);
+                    const s = scalarFromCanonicalBe(signature.s);
+                    const s_inv = s.invert();
+
+                    var digest: [Hash.digest_length]u8 = undefined;
+                    Hash.hash(msg, &digest, .{});
+                    const z = reduce(digest);
+                    // Preserve std's verifier behavior for a zero reduced digest.
+                    if (z.isZero()) return error.SignatureVerificationFailed;
+                    const v1 = z.mul(s_inv).toBytes(.big);
+                    const v2 = r.mul(s_inv).toBytes(.big);
+                    var x: [32]u8 = undefined;
+                    p256_nistz.doubleScalarMulX(&v1, key.p, &v2, &x) catch
+                        return error.SignatureVerificationFailed;
+                    const v = reduce(x).toBytes(.big);
+                    if (!mem.eql(u8, &v, &signature.r))
+                        return error.SignatureVerificationFailed;
+                    return;
+                }
+            }
             signature.verify(msg, key) catch return error.SignatureVerificationFailed;
         }
     };

@@ -317,6 +317,51 @@ test "backend.ecdsa: RFC 6979 A.2.5 P-256/SHA-256 deterministic signature" {
     const signature = try Scheme.Signature.fromDer(der);
     try testing.expectEqualSlices(u8, &expected_r, &signature.r);
     try testing.expectEqualSlices(u8, &expected_s, &signature.s);
+
+    const public_key: [65]u8 = hex(
+        "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6" ++
+            "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+    );
+    try E.verify(&public_key, "sample", der);
+}
+
+test "backend.ecdsa: P-256 verify rejects malformed DER and out-of-range scalars" {
+    const E = @import("../ecdsa.zig").Ecdsa(P256, std.crypto.hash.sha2.Sha256);
+    const Scheme = std.crypto.sign.ecdsa.Ecdsa(P256, std.crypto.hash.sha2.Sha256);
+    const secret: [32]u8 = hex(
+        "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721",
+    );
+    const public_key = (try P256.basePoint.mul(secret, .big)).toUncompressedSec1();
+    try testing.expectError(
+        error.InvalidEncoding,
+        E.verify(&public_key, "sample", "not DER"),
+    );
+
+    const zero_r = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x01 };
+    const zero_s = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x00 };
+    for ([_][]const u8{ &zero_r, &zero_s }) |der| {
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            E.verify(&public_key, "sample", der),
+        );
+    }
+
+    const order: [32]u8 = hex(
+        "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+    );
+    var one: [32]u8 = @splat(0);
+    one[31] = 1;
+    for ([_]Scheme.Signature{
+        .{ .r = order, .s = one },
+        .{ .r = one, .s = order },
+    }) |invalid| {
+        var der_buf: [Scheme.Signature.der_encoded_length_max]u8 = undefined;
+        const der = invalid.toDer(&der_buf);
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            E.verify(&public_key, "sample", der),
+        );
+    }
 }
 
 // Wycheproof v1 (google-wycheproof 0.9rc5) — X25519 tcId 1, normal case,

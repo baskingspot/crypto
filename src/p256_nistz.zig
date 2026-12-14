@@ -235,9 +235,8 @@ fn nextWvalueW7(index: *usize, p_str: *const [33]u8) u64 {
     return boothRecodeW7(wvalue);
 }
 
-/// Fixed-base multiplication is kept for parity with the reference driver and
-/// differential coverage of its precomputed table. ECDH uses windowedMul;
-/// public-key generation and ECDSA deliberately remain on std.
+/// Fixed-base multiplication for public-key generation and ECDSA signing.
+/// ECDH uses windowedMul; verification uses the variable-time public driver.
 fn pointMulBase(scalar: *const [32]u8) Point {
     const little_endian = P256.Fe.orderSwap(scalar.*);
     var p_str: [33]u8 = @splat(0);
@@ -403,6 +402,56 @@ pub fn sharedSecret(point: P256, scalar: *const [32]u8, out: *[32]u8) error{Iden
     return affineX(&result, out);
 }
 
+/// Compute generator_scalar * G + point_scalar * point and return the affine
+/// x coordinate. This is the reference's variable-time points_mul_public
+/// driver: ECDSA verification inputs are public, so skipping zero windows and
+/// indexing the fixed-base table directly is safe.
+pub fn doubleScalarMulX(
+    generator_scalar: *const [32]u8,
+    point: P256,
+    point_scalar: *const [32]u8,
+    out: *[32]u8,
+) error{IdentityElement}!void {
+    assert(std.meta.eql(point.z, P256.Fe.one));
+
+    const little_endian = P256.Fe.orderSwap(generator_scalar.*);
+    var p_str: [33]u8 = @splat(0);
+    @memcpy(p_str[0..32], &little_endian);
+
+    var p: Point align(32) = .{
+        .x = @splat(0),
+        .y = @splat(0),
+        .z = @splat(0),
+    };
+    var index: usize = 0;
+    var wvalue = firstWvalueW7(&index, &p_str);
+    if (wvalue >> 1 != 0) {
+        const t = precomputed.precomputed[0][@as(usize, @intCast(wvalue >> 1)) - 1];
+        p.x = t.x;
+        p.y = t.y;
+        p.z = .{
+            0x0000000000000001,
+            0xffffffff00000000,
+            0xffffffffffffffff,
+            0x00000000fffffffe,
+        };
+    }
+    if (wvalue & 1 != 0) baskingspot_p256_nistz256_neg(&p.y, &p.y);
+
+    for (1..37) |i| {
+        wvalue = nextWvalueW7(&index, &p_str);
+        if (wvalue >> 1 == 0) continue;
+        var t: AffinePoint align(32) =
+            precomputed.precomputed[i][@as(usize, @intCast(wvalue >> 1)) - 1];
+        if (wvalue & 1 != 0) baskingspot_p256_nistz256_neg(&t.y, &t.y);
+        baskingspot_p256_nistz256_point_add_affine(&p, &p, &t);
+    }
+
+    var tmp: Point align(32) = windowedMul(point, point_scalar);
+    baskingspot_p256_nistz256_point_add(&p, &p, &tmp);
+    return affineX(&p, out);
+}
+
 fn randomScalar(random: std.Random) [32]u8 {
     while (true) {
         var scalar: [32]u8 = undefined;
@@ -430,6 +479,50 @@ test "p256-nistz arbitrary-point multiplication matches std over random scalars 
         try sharedSecret(affine_point, &scalar, &actual);
         try testing.expectEqualSlices(u8, &expected, &actual);
     }
+}
+
+test "p256-nistz public double-scalar multiplication matches std" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (!available()) return error.SkipZigTest;
+
+    var prng: std.Random.DefaultPrng = .init(0x20_258);
+    const random = prng.random();
+    for (0..64) |_| {
+        const generator_scalar = randomScalar(random);
+        const point_scalar = randomScalar(random);
+        const point = P256.basePoint.mul(randomScalar(random), .big) catch unreachable;
+        const affine_point = P256.fromAffineCoordinates(point.affineCoordinates()) catch unreachable;
+        const expected_point = P256.mulDoubleBasePublic(
+            P256.basePoint,
+            P256.Fe.orderSwap(generator_scalar),
+            point,
+            P256.Fe.orderSwap(point_scalar),
+            .little,
+        ) catch unreachable;
+        const expected = expected_point.affineCoordinates().x.toBytes(.big);
+
+        var actual: [32]u8 = undefined;
+        try doubleScalarMulX(&generator_scalar, affine_point, &point_scalar, &actual);
+        try testing.expectEqualSlices(u8, &expected, &actual);
+    }
+
+    const zero: [32]u8 = @splat(0);
+    var one: [32]u8 = @splat(0);
+    one[31] = 1;
+    const order_minus_one: [32]u8 = .{
+        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84,
+        0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x50,
+    };
+    var actual: [32]u8 = undefined;
+    try doubleScalarMulX(&zero, P256.basePoint, &one, &actual);
+    const generator_x = P256.basePoint.affineCoordinates().x.toBytes(.big);
+    try testing.expectEqualSlices(u8, &generator_x, &actual);
+    try testing.expectError(
+        error.IdentityElement,
+        doubleScalarMulX(&one, P256.basePoint, &order_minus_one, &actual),
+    );
 }
 
 test "p256-nistz fixed-base table and window match std over random scalars" {
