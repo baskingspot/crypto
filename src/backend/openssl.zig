@@ -167,6 +167,8 @@ pub fn kemEncapsulate(
         secret_out.ptr,
         &secret_len,
     ) != 1) return error.LibcryptoFailed;
+    if (ciphertext_len > ciphertext_out.len or secret_len > secret_out.len)
+        return error.LibcryptoFailed;
     return .{
         .ciphertext = ciphertext_out[0..ciphertext_len],
         .secret = secret_out[0..secret_len],
@@ -197,6 +199,7 @@ pub fn kemDecapsulate(
         ciphertext.ptr,
         ciphertext.len,
     ) != 1) return error.LibcryptoFailed;
+    if (secret_len > secret_out.len) return error.LibcryptoFailed;
     return secret_out[0..secret_len];
 }
 
