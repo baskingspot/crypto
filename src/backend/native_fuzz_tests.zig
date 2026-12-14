@@ -4,9 +4,12 @@
 //! never panic or read out of bounds. Every parser runs inside one fuzz entry
 //! because Zig's built-in `--fuzz` runner executes one fuzz test per
 //! invocation; combining them guarantees `just fuzz` exercises every native
-//! parser on every run. The 4 KiB buffer covers full 2048/3072-bit RSA DER/PEM
-//! keys and X.509 certificates as well as variable-length inputs down to zero
-//! bytes.
+//! parser on every run. The 8192-byte buffer matches the PEM decoder's DER
+//! capacity. Certificate DER has no smaller parser-specific limit than the
+//! reader's u32 offset bound, so 8192 bytes is its documented practical fuzz
+//! bound. A second password-loader call armors the raw bytes as encrypted
+//! PKCS#8, reaching PBES2 nesting and the full decode capacity with PEM inputs
+//! up to 10999 bytes.
 
 const std = @import("std");
 const testing = std.testing;
@@ -14,9 +17,34 @@ const testing = std.testing;
 const fixtures = @import("fixtures");
 
 const rsa = @import("../rsa.zig");
+const encrypted_key = @import("encrypted_key.zig");
+const max_len = encrypted_key.max_private_key_der_len;
 const native = @import("native.zig");
 
-const max_len = 4096;
+const max_input: [max_len]u8 = @splat(0);
+
+const encrypted_pem_prefix = "-----BEGIN ENCRYPTED PRIVATE KEY-----\n";
+const encrypted_pem_suffix = "\n-----END ENCRYPTED PRIVATE KEY-----\n";
+const max_base64_len = std.base64.standard.Encoder.calcSize(max_len);
+const max_pem_len = encrypted_pem_prefix.len + max_base64_len + encrypted_pem_suffix.len;
+
+// Structurally valid PBES2/PBKDF2-HMAC-SHA256/AES-256-CBC parameters with an
+// explicit key length and one iteration. The ciphertext need not decrypt to a
+// key: this seed reaches the nested parser and decrypt path without making the
+// corpus spend thousands of PBKDF2 rounds per execution.
+const fast_pbes2_der = fixtures.hex(
+    "3075306106092a864886f70d01050d3054303306092a864886f70d01050c3026" ++
+        "0410000102030405060708090a0b0c0d0e0f020101020120300c06082a864886" ++
+        "f70d02090500301d060960864801650304012a0410101112131415161718191a1b" ++
+        "1c1d1e1f041000000000000000000000000000000000",
+);
+
+test "fuzz PBES2 seed has valid nested parameters and bounded work" {
+    const pbes2 = try encrypted_key.parseEncryptedPkcs8(&fast_pbes2_der);
+    try testing.expectEqual(1, pbes2.iterations);
+    try testing.expectEqual(.sha256, pbes2.prf);
+    try testing.expectEqual(.aes256, pbes2.cipher);
+}
 
 const FuzzCtx = struct {
     ec: native.pkey,
@@ -42,12 +70,30 @@ fn fuzzParsers(ctx: FuzzCtx, smith: *testing.Smith) anyerror!void {
         native.freeEcKey(&copy);
     } else |_| {}
 
+    // Feed the same attacker-shaped bytes through the raw-DER side of the
+    // password loader by giving them valid encrypted-PKCS#8 PEM armor.
+    var pem: [max_pem_len]u8 = undefined;
+    @memcpy(pem[0..encrypted_pem_prefix.len], encrypted_pem_prefix);
+    const encoded = std.base64.standard.Encoder.encode(
+        pem[encrypted_pem_prefix.len..][0..max_base64_len],
+        input,
+    );
+    const suffix_start = encrypted_pem_prefix.len + encoded.len;
+    @memcpy(pem[suffix_start..][0..encrypted_pem_suffix.len], encrypted_pem_suffix);
+    const wrapped = pem[0 .. suffix_start + encrypted_pem_suffix.len];
+    if (native.privateKeyFromPemWithPassword(wrapped, "fuzz")) |key| {
+        var copy = key;
+        native.freeEcKey(&copy);
+    } else |_| {}
+
+    // Valid fixture keys isolate the hostile input to the certificate and its
+    // nested SPKI walk, including the nested RSA public-key loader.
     if (native.privateKeyPairsWithCertificate(ctx.ec, input)) |_| {} else |_| {}
     if (native.privateKeyPairsWithCertificate(ctx.rsa, input)) |_| {} else |_| {}
     if (rsa.PublicKey.fromDer(input)) |_| {} else |_| {}
 }
 
-test "fuzz: native DER, PEM, cert-pairing, and RSA parsers return or reject, never panic" {
+test "fuzz: native DER, PEM, PBES2, cert-pairing, and RSA parsers return or reject, never panic" {
     var ctx: FuzzCtx = .{
         .ec = try native.privateKeyFromP256Scalar(&fixtures.server_ecdsa_scalar),
         .rsa = try native.privateKeyFromDer(&fixtures.native_rsa_pkcs1_der),
@@ -70,12 +116,14 @@ test "fuzz: native DER, PEM, cert-pairing, and RSA parsers return or reject, nev
             fixtures.rsa_pss_key_pem,
             fixtures.rsa_pss_3072_key_pem,
             fixtures.rsa_pkcs1_key_pem,
-            fixtures.ec_p256_key_encrypted_pem,
-            fixtures.rsa_pss_key_encrypted_pkcs8_pem,
+            fixtures.ec_p256_key_encrypted_high_iteration_pem,
+            fixtures.ec_p256_key_encrypted_malformed_params_pem,
+            &fast_pbes2_der,
             &fixtures.server_cert_der,
             &fixtures.server_ecdsa_cert_der,
             &fixtures.client_ecdsa_cert_der,
             &fixtures.rsa_pss_cert_der,
+            &max_input,
             "\x30\x07\x02\x02\x00\x80\x02\x01\x03",
         },
     });
