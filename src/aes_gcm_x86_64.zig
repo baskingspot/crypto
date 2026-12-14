@@ -114,6 +114,26 @@ extern fn baskingspot_aes_gcm_decrypt_avx512(
     len: usize,
     output: [*]u8,
 ) callconv(.c) void;
+
+// Test-only shims: switch to a private stack, paint it, call the kernel, and
+// report whether the 768-byte H-power frame came back zero. See
+// `src/asm/aes_gcm_scrub_probe_x86_64.S`.
+extern fn baskingspot_aes_gcm_scrub_probe_enc(
+    key: *const AesKey,
+    context: *GcmContext,
+    partial_len: *u64,
+    input: [*]const u8,
+    len: usize,
+    output: [*]u8,
+) callconv(.c) i64;
+extern fn baskingspot_aes_gcm_scrub_probe_dec(
+    key: *const AesKey,
+    context: *GcmContext,
+    partial_len: *u64,
+    input: [*]const u8,
+    len: usize,
+    output: [*]u8,
+) callconv(.c) i64;
 extern fn baskingspot_aesni_gcm_encrypt(
     input: [*]const u8,
     output: [*]u8,
@@ -556,6 +576,44 @@ test "x86_64 batched GHASH matches iterated multiplication" {
         var actual: [block_length]u8 = @splat(0);
         baskingspot_gcm_ghash_x86_64(&actual, &cached.table, input.ptr, input.len);
         try testing.expectEqualSlices(u8, &expected, &actual);
+    }
+}
+
+test "AVX-512 epilogue zeroes the H powers on every exit" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (kernelPath() != kernel_avx512) return error.SkipZigTest;
+
+    var cached: CachedKey = .init(@as([32]u8, @splat(0x5c)));
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    var input: [1024]u8 = undefined;
+    for (&input, 0..) |*byte, i| byte.* = @truncate(i *% 7 +% 3);
+
+    for ([_]usize{ 257, 1024 }) |len| {
+        var output: [1024]u8 = undefined;
+        inline for (.{ true, false }) |is_encrypt| {
+            var state = initAvx512State(&[_]u8{}, @splat(0x11), &cached);
+            defer crypto.secureZero(u8, mem.asBytes(&state));
+            var partial_len: u64 = 0;
+            const result = if (is_encrypt)
+                baskingspot_aes_gcm_scrub_probe_enc(
+                    &cached.key,
+                    &state.context,
+                    &partial_len,
+                    &input,
+                    len,
+                    &output,
+                )
+            else
+                baskingspot_aes_gcm_scrub_probe_dec(
+                    &cached.key,
+                    &state.context,
+                    &partial_len,
+                    &input,
+                    len,
+                    &output,
+                );
+            try testing.expectEqual(@as(i64, -1), result);
+        }
     }
 }
 

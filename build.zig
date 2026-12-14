@@ -165,6 +165,12 @@ pub fn build(b: *Build) void {
     if (testingx_dep) |dep| fixtures_mod.addImport("testingx", dep.module("testingx"));
     test_mod.addImport("fixtures", fixtures_mod);
 
+    // The scrub regression test needs a stack-switching shim around the
+    // AVX-512 kernel. It is test-only, so production builds never link it.
+    if (target.result.cpu.arch == .x86_64 and target.result.os.tag == .linux) {
+        test_mod.addAssemblyFile(b.path("src/asm/aes_gcm_scrub_probe_x86_64.S"));
+    }
+
     const unit_tests = b.addTest(.{
         .root_module = test_mod,
         .test_runner = test_runner,
