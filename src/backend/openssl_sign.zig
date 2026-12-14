@@ -1,0 +1,340 @@
+//! Libcrypto private-key loading, certificate pairing, and signing wrappers.
+//!
+//! Shared across the OpenSSL, AWS-LC, and BoringSSL backends through
+//! `openssl.zig`. Every outermost public entry point brackets its libcrypto
+//! calls with `errqEnter`/`errqExit` (see `openssl.zig` for the error-queue
+//! hygiene contract).
+const std = @import("std");
+const c = @import("../c_openssl.zig").openssl;
+const ecdsa = @import("../ecdsa.zig");
+const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
+const compat = @import("openssl.zig");
+
+const pkey = compat.pkey;
+const errqEnter = compat.errqEnter;
+const errqExit = compat.errqExit;
+
+pub const SignatureError = error{
+    BufferTooShort,
+    InvalidEncoding,
+    LibcryptoFailed,
+    SignatureVerificationFailed,
+    UnsupportedSignatureAlgorithm,
+};
+
+/// `signatureSign`-only extension: verification and key loading can never
+/// fail this way, so the deterministic-nonce error stays out of their error
+/// sets.
+pub const SignError = SignatureError || error{DeterministicNonceUnsupported};
+
+/// ECDSA nonce strategy for the sign seam: `.random` (default) or
+/// `.deterministic` RFC 6979 deterministic-k.
+pub const NonceMode = ecdsa.NonceMode;
+
+pub const KeySchemeError = error{UnsupportedKeyScheme};
+
+fn signatureDigest(scheme: SignatureAlgorithm) SignatureError!*const c.EVP_MD {
+    return switch (scheme) {
+        .ecdsa_p256_sha256, .rsa_pss_sha256 => c.EVP_sha256(),
+        .ecdsa_p384_sha384, .rsa_pss_sha384 => c.EVP_sha384(),
+        .rsa_pss_sha512 => c.EVP_sha512(),
+        else => return error.UnsupportedSignatureAlgorithm,
+    } orelse return error.LibcryptoFailed;
+}
+
+fn configureRsaPss(
+    ctx: ?*c.EVP_PKEY_CTX,
+    scheme: SignatureAlgorithm,
+    md: *const c.EVP_MD,
+) SignatureError!void {
+    switch (scheme) {
+        .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => {
+            if (c.EVP_PKEY_CTX_set_rsa_padding(ctx, c.RSA_PKCS1_PSS_PADDING) != 1)
+                return error.LibcryptoFailed;
+            if (c.EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) != 1)
+                return error.LibcryptoFailed;
+            if (c.EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, c.RSA_PSS_SALTLEN_DIGEST) != 1)
+                return error.LibcryptoFailed;
+        },
+        else => {},
+    }
+}
+
+pub fn privateKeyFromDer(der: []const u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    const der_len: c_long = std.math.cast(c_long, der.len) orelse
+        return error.LibcryptoFailed;
+    var ptr: ?[*]const u8 = der.ptr;
+    return c.d2i_AutoPrivateKey(null, &ptr, der_len) orelse error.LibcryptoFailed;
+}
+
+/// Declining `pem_password_cb` for every unencrypted PEM private-key load. A
+/// NULL callback makes libcrypto fall back to `PEM_def_callback`, which
+/// prompts on the controlling terminal (OpenSSL, AWS-LC) or consumes process
+/// stdin instead of failing — unacceptable for unattended startup. Encrypted
+/// keys use `privateKeyFromPemWithPassword`, so this callback always declines:
+/// -1 is the provider-family convention for "no password available"
+/// (BoringSSL's `openssl/pem.h`: "on error ... it should return -1"), and
+/// all three lanes abort the decrypt without reading input on a non-positive
+/// return (measured; 0 and -1 both decline). The parameter list matches
+/// `pem_password_cb`, and `?[*]u8` accepts the headers' C pointer type, so all
+/// three backends compile against this one implementation.
+fn declinePemPassword(
+    password: ?[*]u8,
+    max_len: c_int,
+    decrypting: c_int,
+    userdata: ?*anyopaque,
+) callconv(.c) c_int {
+    _ = password;
+    _ = max_len;
+    _ = decrypting;
+    _ = userdata;
+    return -1;
+}
+
+pub fn privateKeyFromPem(pem: []const u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    const pem_len: c_int = std.math.cast(c_int, pem.len) orelse
+        return error.LibcryptoFailed;
+    const bio = c.BIO_new_mem_buf(pem.ptr, pem_len) orelse
+        return error.LibcryptoFailed;
+    defer _ = c.BIO_free(bio);
+    return c.PEM_read_bio_PrivateKey(bio, null, declinePemPassword, null) orelse
+        error.LibcryptoFailed;
+}
+
+const PasswordState = struct {
+    password: []const u8,
+};
+
+fn pemPasswordCallback(
+    password: ?[*]u8,
+    max_len: c_int,
+    decrypting: c_int,
+    userdata: ?*anyopaque,
+) callconv(.c) c_int {
+    _ = decrypting;
+    const out = password orelse return -1;
+    const state: *const PasswordState = @ptrCast(@alignCast(userdata orelse return -1));
+    if (max_len <= 0) return -1;
+    if (state.password.len > @as(usize, @intCast(max_len))) return -1;
+    const len = @min(@as(usize, @intCast(max_len)), state.password.len);
+    @memcpy(out[0..len], state.password[0..len]);
+    return @intCast(len);
+}
+
+pub fn privateKeyFromPemWithPassword(
+    pem: []const u8,
+    password: []const u8,
+) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    const pem_len: c_int = std.math.cast(c_int, pem.len) orelse
+        return error.LibcryptoFailed;
+    const bio = c.BIO_new_mem_buf(pem.ptr, pem_len) orelse
+        return error.LibcryptoFailed;
+    defer _ = c.BIO_free(bio);
+    var state: PasswordState = .{ .password = password };
+    return c.PEM_read_bio_PrivateKey(bio, null, pemPasswordCallback, &state) orelse
+        error.LibcryptoFailed;
+}
+
+/// Infer the signature algorithm from a loaded private key. Uses the exact
+/// key type (`EVP_PKEY_id`), not the base type. RFC 8446 §4.2.3 assigns
+/// rsassaPss-OID keys to `rsa_pss_pss_*`, which this package does not
+/// advertise; preserving `EVP_PKEY_RSA_PSS` therefore rejects those keys
+/// instead of mislabeling them `rsa_pss_rsae_*`. Ed25519 and P-521 map to
+/// their schemes here; whether the active backend can sign them is a separate
+/// capability question (`supportsScheme`).
+/// Outermost guarded wrapper: `EVP_PKEY_get0_EC_KEY` can push error-queue
+/// entries on OpenSSL when a provider-held EC key has no legacy export, and
+/// every mapping failure must leave no residue.
+pub fn keyScheme(key: *const pkey) KeySchemeError!SignatureAlgorithm {
+    errqEnter();
+    defer errqExit();
+    return switch (c.EVP_PKEY_id(key)) {
+        c.EVP_PKEY_RSA => .rsa_pss_sha256,
+        c.EVP_PKEY_EC => switch (ecCurveNid(key) orelse return error.UnsupportedKeyScheme) {
+            c.NID_X9_62_prime256v1 => .ecdsa_p256_sha256,
+            c.NID_secp384r1 => .ecdsa_p384_sha384,
+            c.NID_secp521r1 => .ecdsa_p521_sha512,
+            else => error.UnsupportedKeyScheme,
+        },
+        c.EVP_PKEY_ED25519 => .ed25519,
+        else => error.UnsupportedKeyScheme,
+    };
+}
+
+fn ecCurveNid(key: *const pkey) ?c_int {
+    const ec = c.EVP_PKEY_get0_EC_KEY(key) orelse return null;
+    const group = c.EC_KEY_get0_group(ec) orelse return null;
+    return c.EC_GROUP_get_curve_name(group);
+}
+
+/// Check whether a private key matches one exact DER certificate. The X509 is
+/// provider-owned and freed before returning. Trailing bytes are rejected.
+pub fn privateKeyPairsWithCertificate(
+    key: *const pkey,
+    leaf_cert_der: []const u8,
+) error{InvalidEncoding}!bool {
+    errqEnter();
+    defer errqExit();
+    var ptr: ?[*]const u8 = leaf_cert_der.ptr;
+    const x509 = c.d2i_X509(null, &ptr, @intCast(leaf_cert_der.len)) orelse
+        return error.InvalidEncoding;
+    defer c.X509_free(x509);
+    if (ptr.? != leaf_cert_der.ptr + leaf_cert_der.len) return error.InvalidEncoding;
+    return c.X509_check_private_key(x509, key) == 1;
+}
+
+/// Outermost entry point (key load for signing): guards on its own and calls
+/// the unguarded EC impl — a guard in the impl would nest behind this one.
+pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    return compat.p256PrivateKeyFromSecretUnguarded(scalar) catch |err| switch (err) {
+        error.LibcryptoFailed, error.IdentityElement => error.LibcryptoFailed,
+    };
+}
+
+/// RFC 8410 §7 — Ed25519 private keys carry the 32-byte seed, not an expanded
+/// secret scalar. The provider derives and stores the corresponding public key.
+pub fn privateKeyFromEd25519Seed(seed: *const [32]u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    return c.EVP_PKEY_new_raw_private_key(
+        c.EVP_PKEY_ED25519,
+        null,
+        seed,
+        seed.len,
+    ) orelse error.LibcryptoFailed;
+}
+
+pub fn publicKeyFromEd25519Raw(public_key: *const [32]u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    return c.EVP_PKEY_new_raw_public_key(
+        c.EVP_PKEY_ED25519,
+        null,
+        public_key,
+        public_key.len,
+    ) orelse error.LibcryptoFailed;
+}
+
+pub fn ed25519RawPublicKeyFromPrivate(key: *const pkey) SignatureError![32]u8 {
+    errqEnter();
+    defer errqExit();
+    var public_key: [32]u8 = undefined;
+    var len: usize = public_key.len;
+    if (c.EVP_PKEY_get_raw_public_key(key, &public_key, &len) != 1)
+        return error.LibcryptoFailed;
+    if (len != public_key.len) return error.LibcryptoFailed;
+    return public_key;
+}
+
+/// ECDSA uses the in-tree signer on every backend. Libcrypto still owns key
+/// parsing and storage; this call borrows its scalar and checks the curve
+/// before handing fixed-width bytes to the signer. The Zig copy is wiped when
+/// signing returns, while the loaded `EVP_PKEY` retains its existing lifetime
+/// and libcrypto cleanse semantics.
+fn signatureSignEcdsa(
+    comptime Curve: type,
+    comptime Hash: type,
+    expected_nid: c_int,
+    key: *pkey,
+    msg: []const u8,
+    out: []u8,
+    nonce_mode: NonceMode,
+) SignError![]const u8 {
+    const ec = c.EVP_PKEY_get0_EC_KEY(key) orelse return error.LibcryptoFailed;
+    const group = c.EC_KEY_get0_group(ec) orelse return error.LibcryptoFailed;
+    if (c.EC_GROUP_get_curve_name(group) != expected_nid) return error.LibcryptoFailed;
+    const private = c.EC_KEY_get0_private_key(ec) orelse return error.LibcryptoFailed;
+
+    var scalar: [Curve.scalar.encoded_length]u8 = undefined;
+    defer std.crypto.secureZero(u8, &scalar);
+    if (c.BN_bn2binpad(private, &scalar, @intCast(scalar.len)) != scalar.len)
+        return error.LibcryptoFailed;
+    return ecdsa.Ecdsa(Curve, Hash).sign(&scalar, msg, out, nonce_mode) catch |err| switch (err) {
+        error.BufferTooShort => error.BufferTooShort,
+        error.InvalidPrivateKey => error.LibcryptoFailed,
+    };
+}
+
+pub fn signatureSign(
+    key: *pkey,
+    scheme: SignatureAlgorithm,
+    msg: []const u8,
+    out: []u8,
+    nonce_mode: NonceMode,
+) SignError![]const u8 {
+    errqEnter();
+    defer errqExit();
+    switch (scheme) {
+        .ecdsa_p256_sha256 => return signatureSignEcdsa(
+            std.crypto.ecc.P256,
+            std.crypto.hash.sha2.Sha256,
+            c.NID_X9_62_prime256v1,
+            key,
+            msg,
+            out,
+            nonce_mode,
+        ),
+        .ecdsa_p384_sha384 => return signatureSignEcdsa(
+            std.crypto.ecc.P384,
+            std.crypto.hash.sha2.Sha384,
+            c.NID_secp384r1,
+            key,
+            msg,
+            out,
+            nonce_mode,
+        ),
+        .ed25519 => {
+            // RFC 8032 PureEdDSA is deterministic and uses a one-shot NULL-md
+            // EVP operation; DigestSignUpdate/Final are not valid for Ed25519.
+            if (out.len < 64) return error.BufferTooShort;
+            return compat.digestSignOnce(key, msg, "", out);
+        },
+        else => {},
+    }
+
+    const md = try signatureDigest(scheme);
+    if (nonce_mode == .deterministic) return error.DeterministicNonceUnsupported;
+    const ctx = c.EVP_MD_CTX_new() orelse return error.LibcryptoFailed;
+    defer c.EVP_MD_CTX_free(ctx);
+
+    var pctx: ?*c.EVP_PKEY_CTX = null;
+    if (c.EVP_DigestSignInit(ctx, &pctx, md, null, key) != 1) return error.LibcryptoFailed;
+    try configureRsaPss(pctx, scheme, md);
+    if (c.EVP_DigestSignUpdate(ctx, msg.ptr, msg.len) != 1) return error.LibcryptoFailed;
+
+    var required_len: usize = 0;
+    if (c.EVP_DigestSignFinal(ctx, null, &required_len) != 1) return error.LibcryptoFailed;
+    if (out.len < required_len) return error.BufferTooShort;
+
+    var len: usize = out.len;
+    if (c.EVP_DigestSignFinal(ctx, out.ptr, &len) != 1) return error.LibcryptoFailed;
+    return out[0..len];
+}
+
+/// Ed25519 verification shares the one-shot NULL-digest EVP sequence on all
+/// three libcrypto families. Other schemes retain their existing native
+/// verifier and libcrypto test helpers rather than widening this seam here.
+pub fn signatureVerify(
+    key: *pkey,
+    scheme: SignatureAlgorithm,
+    msg: []const u8,
+    signature: []const u8,
+) SignatureError!void {
+    errqEnter();
+    defer errqExit();
+    switch (scheme) {
+        .ed25519 => {
+            if (signature.len != 64) return error.InvalidEncoding;
+            return compat.digestVerifyOnce(key, msg, signature, "");
+        },
+        else => return error.UnsupportedSignatureAlgorithm,
+    }
+}
