@@ -12,11 +12,16 @@ test {
     _ = @import("backend/kem_contract_tests.zig");
     _ = @import("backend/native_fuzz_tests.zig");
     _ = @import("backend/mldsa_acvp_tests.zig");
-    _ = @import("backend/primitive_tests.zig");
+    _ = @import("backend/ec_tests.zig");
+    _ = @import("backend/aead_tests.zig");
+    _ = @import("backend/sha2_tests.zig");
+    _ = @import("backend/mldsa_tests.zig");
     _ = @import("aead_conformance_tests.zig");
     _ = @import("sha2_conformance_tests.zig");
     if (comptime !backend.native_selected) {
-        _ = @import("backend/libcrypto_primitive_tests.zig");
+        _ = @import("backend/libcrypto_ec_tests.zig");
+        _ = @import("backend/libcrypto_sign_tests.zig");
+        _ = @import("backend/libcrypto_errq_tests.zig");
         _ = @import("backend/native_mlkem_tests.zig");
     }
 }
