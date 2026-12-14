@@ -32,6 +32,7 @@ const x86_64_asm = [_][]const u8{
     "src/asm/chacha20_poly1305_x86_64.S",
     "src/asm/chacha20_avx512_x86_64.S",
     "src/asm/poly1305_avx512_x86_64.S",
+    "src/asm/poly1305_ifma_avx512_x86_64.S",
 };
 
 const ModuleWiring = struct {

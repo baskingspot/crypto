@@ -203,8 +203,8 @@ The OpenSSL Apache License 2.0 is reproduced below.
 
 ## OpenSSL ChaCha20 and Poly1305 AVX-512 x86_64 kernels
 
-`src/asm/chacha20_avx512_x86_64.S` and `src/asm/poly1305_avx512_x86_64.S` are derived
-from **OpenSSL 3.5.9**:
+`src/asm/chacha20_avx512_x86_64.S`, `src/asm/poly1305_avx512_x86_64.S`, and
+`src/asm/poly1305_ifma_avx512_x86_64.S` are derived from **OpenSSL 3.5.9**:
 
 - `crypto/chacha/asm/chacha-x86_64.pl` (Apache-2.0), generated for GNU as with
   `perl crypto/chacha/asm/chacha-x86_64.pl elf chacha-x86_64.s`
@@ -212,10 +212,12 @@ from **OpenSSL 3.5.9**:
   with `perl crypto/poly1305/asm/poly1305-x86_64.pl elf poly1305-x86_64.s`
 
 The ChaCha20 file retains `ChaCha20_avx512`, its 16-block loop, constants, and
-CFI. The Poly1305 file retains the base-2^64 initialization, scalar tail,
+CFI. The base Poly1305 file retains the base-2^64 initialization, scalar tail,
 AVX2 setup and conversion, AVX512F block loop, emit routines, constants, and
-CFI. Symbols are namespaced, OpenSSL capability-vector dispatch is replaced by
-Zig CPUID/OSXSAVE/XGETBV detection, and both files have non-executable-stack
+CFI. The IFMA file retains the base-2^44 initialization, 1x/4x/8x VPMADD52
+block loops, emit routine, constants, and CFI. Symbols are namespaced, OpenSSL
+capability-vector and function-pointer dispatch is replaced by Zig
+CPUID/OSXSAVE/XGETBV detection, and all three files have non-executable-stack
 notes. `src/chacha20_poly1305_x86_64.zig` composes the separate primitives with
 the RFC 8439 AAD/ciphertext padding and length block. The OpenSSL Apache
 License 2.0 is reproduced below.

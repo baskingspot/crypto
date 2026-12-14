@@ -81,9 +81,10 @@ All notable changes to crypto are recorded here. The format follows
 - Native x86_64 AES-GCM contexts cache the expanded AES key and GHASH H table,
   removing key-dependent setup from each seal and open without allocation (#21).
 - Native ChaCha20-Poly1305 seal and open use the stitched NEON kernel on
-  aarch64 Linux and prefer OpenSSL's AVX512F kernels on x86_64 Linux when
-  AVX2 and OS ZMM-state detection allow them, then the SSE4.1 or AVX2+BMI2
-  kernel; other targets retain the existing path (#21).
+  aarch64 Linux. On x86_64 Linux they prefer OpenSSL's AVX512-IFMA Poly1305
+  with AVX512F ChaCha20 when AVX2, AVX512F/VL/BW/DQ/IFMA, and OS ZMM-state
+  detection allow it, then the base-2^26 AVX512F Poly1305 path, AVX2+BMI2, or
+  SSE4.1 kernel; other targets retain the existing path (#21).
 
 ### Fixed
 
