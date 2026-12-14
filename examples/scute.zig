@@ -716,6 +716,7 @@ const KeyAlg = enum {
 fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
     var alg: KeyAlg = .ed25519;
     var prefix: ?[]const u8 = null;
+    var pem_out = false;
 
     while (args.next()) |tok| switch (tok) {
         .positional => |raw| {
@@ -725,9 +726,10 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
                     \\usage: scute keygen [--alg x25519|p256|p384|ed25519|ml-dsa-44|ml-dsa-65|ml-dsa-87]
-                    \\                    [--out <prefix>]
+                    \\                    [--pem] [--out <prefix>]
                     \\
-                    \\Prints hex secret and public keys, or writes <prefix>.key and <prefix>.pub.
+                    \\Prints hex secret and public keys (or PKCS#8/SPKI PEM with --pem for
+                    \\p256, p384, and ed25519), or writes <prefix>.key and <prefix>.pub.
                     \\
                 );
                 return 0;
@@ -737,6 +739,8 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
                     err.print("scute keygen: unknown algorithm '{s}'\n", .{raw});
                     return 2;
                 };
+            } else if (opt.isSwitch("pem", null)) {
+                pem_out = true;
             } else if (opt.is("out", 'o')) {
                 prefix = args.takeValue(opt) orelse return 2;
             } else {
@@ -748,6 +752,10 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
 
     switch (alg) {
         .x25519 => {
+            if (pem_out) {
+                err.print("scute keygen: --pem is supported for p256, p384, and ed25519\n", .{});
+                return 2;
+            }
             var secret: crypto.x25519.SecretKey = undefined;
             defer std.crypto.secureZero(u8, &secret);
             crypto.entropy.fill(&secret);
@@ -763,7 +771,16 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
                 crypto.entropy.fill(&secret);
                 break crypto.p256.publicFromSecret(&secret) catch continue;
             };
-            try emitKeypair(io, "p256", &secret, &pub_bytes, prefix);
+            if (pem_out) {
+                var priv_buf: crypto.key_encode.Pkcs8PemBuffer = undefined;
+                defer std.crypto.secureZero(u8, &priv_buf);
+                var pub_buf: crypto.key_encode.SpkiPemBuffer = undefined;
+                const priv_pem = try crypto.key_encode.p256Pkcs8Pem(&secret, &priv_buf);
+                const pub_pem = try crypto.key_encode.p256SpkiPem(&pub_bytes, &pub_buf);
+                try emitPemKeypair(io, priv_pem, pub_pem, prefix);
+            } else {
+                try emitKeypair(io, "p256", &secret, &pub_bytes, prefix);
+            }
         },
         .p384 => {
             var secret: crypto.p384.Scalar = undefined;
@@ -774,7 +791,16 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
             };
             defer crypto.p384.freeKey(&key);
             const pub_bytes = try crypto.p384.rawPublicKeyFromPrivate(key);
-            try emitKeypair(io, "p384", &secret, &pub_bytes, prefix);
+            if (pem_out) {
+                var priv_buf: crypto.key_encode.Pkcs8PemBuffer = undefined;
+                defer std.crypto.secureZero(u8, &priv_buf);
+                var pub_buf: crypto.key_encode.SpkiPemBuffer = undefined;
+                const priv_pem = try crypto.key_encode.p384Pkcs8Pem(&secret, &priv_buf);
+                const pub_pem = try crypto.key_encode.p384SpkiPem(&pub_bytes, &pub_buf);
+                try emitPemKeypair(io, priv_pem, pub_pem, prefix);
+            } else {
+                try emitKeypair(io, "p384", &secret, &pub_bytes, prefix);
+            }
         },
         .ed25519 => {
             var seed: crypto.sign.Ed25519Seed = undefined;
@@ -783,9 +809,22 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
             var key = try crypto.sign.privateKeyFromEd25519Seed(&seed);
             defer crypto.sign.freeKey(&key);
             const pub_bytes = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
-            try emitKeypair(io, "ed25519", &seed, &pub_bytes, prefix);
+            if (pem_out) {
+                var priv_buf: crypto.key_encode.Pkcs8PemBuffer = undefined;
+                defer std.crypto.secureZero(u8, &priv_buf);
+                var pub_buf: crypto.key_encode.SpkiPemBuffer = undefined;
+                const priv_pem = try crypto.key_encode.ed25519Pkcs8Pem(&seed, &priv_buf);
+                const pub_pem = try crypto.key_encode.ed25519SpkiPem(&pub_bytes, &pub_buf);
+                try emitPemKeypair(io, priv_pem, pub_pem, prefix);
+            } else {
+                try emitKeypair(io, "ed25519", &seed, &pub_bytes, prefix);
+            }
         },
         .@"ml-dsa-44", .@"ml-dsa-65", .@"ml-dsa-87" => {
+            if (pem_out) {
+                err.print("scute keygen: --pem is supported for p256, p384, and ed25519\n", .{});
+                return 2;
+            }
             const set: crypto.mldsa.ParameterSet = switch (alg) {
                 .@"ml-dsa-44" => .mldsa44,
                 .@"ml-dsa-65" => .mldsa65,
@@ -801,6 +840,20 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
         },
     }
     return 0;
+}
+
+fn emitPemKeypair(io: Io, priv_pem: []const u8, pub_pem: []const u8, prefix: ?[]const u8) !void {
+    if (prefix) |p| {
+        var path_buf: [512]u8 = undefined;
+        const sec_path = try mem.print(&path_buf, "{s}.key", .{p});
+        try Io.Dir.cwd().writeFile(io, .{ .sub_path = sec_path, .data = priv_pem });
+        const pub_path = try mem.print(&path_buf, "{s}.pub", .{p});
+        try Io.Dir.cwd().writeFile(io, .{ .sub_path = pub_path, .data = pub_pem });
+        out.print("wrote {s}.key and {s}.pub (PEM)\n", .{ p, p });
+        return;
+    }
+    out.writeAll(priv_pem);
+    out.writeAll(pub_pem);
 }
 
 fn emitKeypair(io: Io, name: []const u8, secret: []const u8, public: []const u8, prefix: ?[]const u8) !void {

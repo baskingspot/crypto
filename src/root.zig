@@ -23,4 +23,5 @@ pub const supportsScheme = backend.supportsScheme;
 pub const x25519 = backend.x25519;
 pub const ecdsa = @import("ecdsa.zig");
 pub const entropy = @import("entropy.zig");
+pub const key_encode = @import("key_encode.zig");
 pub const rsa = @import("rsa.zig");
