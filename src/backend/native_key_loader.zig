@@ -347,7 +347,13 @@ fn encryptedPkcs8PrivateKeyFromDer(der: []const u8, password: []const u8) KeyLoa
         .aes128 => try decryptCbc(crypto.core.aes.Aes128, key[0..16], pbes2.iv, ciphertext, &plaintext),
         .aes256 => try decryptCbc(crypto.core.aes.Aes256, key[0..32], pbes2.iv, ciphertext, &plaintext),
     };
-    return pkcs8PrivateKeyFromDer(plaintext[0..plaintext_len]);
+    // One failure category for the whole decrypted path: a distinct
+    // InvalidDer for a well-padded but malformed plaintext would give a
+    // padding oracle to a caller that can vary the ciphertext.
+    return pkcs8PrivateKeyFromDer(plaintext[0..plaintext_len]) catch |err| switch (err) {
+        error.InvalidPassword => error.InvalidPassword,
+        else => error.InvalidPassword,
+    };
 }
 
 pub fn privateKeyFromPem(pem: []const u8) KeyLoadError!pkey {
