@@ -774,3 +774,14 @@ test "backend.sign: Ed25519 rejects the identity public key" {
         backend.sign.verify(public, .ed25519, "msg", &signature),
     );
 }
+
+test "backend.sign: Ed25519 raw public from a public handle" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    var raw_public: backend.sign.Ed25519PublicKey = @splat(0);
+    raw_public[0] = 1;
+    var public = backend.sign.publicKeyFromEd25519Raw(&raw_public) catch return error.SkipZigTest;
+    defer backend.sign.freeKey(&public);
+    const got = backend.sign.ed25519RawPublicKeyFromPrivate(public) catch
+        return error.LibcryptoFailed;
+    try testing.expectEqualSlices(u8, &raw_public, &got);
+}

@@ -795,6 +795,7 @@ pub fn ed25519RawPublicKeyFromPrivate(
 ) SignatureError![ed25519.public_length]u8 {
     return switch (key) {
         .ed25519_private => |pair| pair.public_key.toBytes(),
+        .ed25519_public => |public| public,
         else => error.LibcryptoFailed,
     };
 }
