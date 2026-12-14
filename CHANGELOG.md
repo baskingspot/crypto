@@ -62,7 +62,7 @@ All notable changes to crypto are recorded here. The format follows
 - ML-DSA context strings: `crypto.mldsa.verifyWithContext` and
   `signWithContext` carry the FIPS 204 context up to `max_context_len` (255)
   bytes. The plain `verify` and `sign` calls keep the empty-context form.
-- PBES2-encrypted PKCS#8 PEM loading: `crypto.sign.privateKeyFromPemWithPassword` decrypts PBKDF2 with HMAC-SHA1/224/256/384/512 and constant-time bitsliced AES-128/256-CBC on native and the libcrypto backends, rejecting iteration counts above 1,000,000 or malformed PBES2 parameters with `InvalidDer` before key derivation or libcrypto dispatch (#29).
+- PBES2-encrypted PKCS#8 PEM loading: `crypto.sign.privateKeyFromPemWithPassword` decrypts PBKDF2 with HMAC-SHA1/224/256/384/512 and constant-time bitsliced AES-128/256-CBC on native and the libcrypto backends, rejecting iteration counts above 1,000,000, malformed PBES2 parameters, or scrypt and other non-PBKDF2 KDFs with `InvalidDer` before key derivation or libcrypto dispatch (#29, #43).
 
 ### Changed
 

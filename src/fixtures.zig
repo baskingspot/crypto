@@ -9,6 +9,8 @@ pub const sha2_cavp = testingx.fixtures(@embedFile("fixtures/sha2_cavp.txtar"));
 
 pub const ec_p256_key_pem = @embedFile("fixtures/ec_p256_key_pem");
 pub const ec_p256_key_encrypted_pem = @embedFile("fixtures/ec_p256_key_encrypted_pem");
+pub const ec_p256_key_encrypted_scrypt_pem =
+    @embedFile("fixtures/ec_p256_key_encrypted_scrypt_pem");
 pub const ec_p256_key_encrypted_high_iteration_pem =
     @embedFile("fixtures/ec_p256_key_encrypted_high_iteration_pem");
 pub const ec_p256_key_encrypted_malformed_params_pem =

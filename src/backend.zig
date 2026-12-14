@@ -382,8 +382,9 @@ pub const sign = struct {
 
     /// PBES2/PBKDF2 encrypted PKCS#8 PEM. A wrong password is
     /// `InvalidPassword` on native and `LibcryptoFailed` on the providers.
-    /// A zero or greater-than-1,000,000 PBKDF2 iteration count, and malformed
-    /// PBES2 parameters, return `InvalidDer` before any provider derives a key.
+    /// A zero or greater-than-1,000,000 PBKDF2 iteration count, malformed PBES2
+    /// parameters, and every non-PBKDF2 KDF return `InvalidDer` before any
+    /// provider derives a key.
     pub const PasswordLoadError = LoadError || error{ InvalidPassword, InvalidDer };
 
     pub inline fn privateKeyFromPemWithPassword(

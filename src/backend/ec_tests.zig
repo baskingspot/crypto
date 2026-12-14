@@ -780,10 +780,10 @@ test "backend.sign: decrypts a PBES2 encrypted PKCS#8 PEM" {
     if (rejected) |_| return error.AcceptedWrongPassword else |_| {}
 }
 
-// The facade parses PBES2 before dispatch, so a hostile work factor cannot
-// reach native PBKDF2 or any libcrypto family. These fixtures use the same
-// password as the valid encrypted key above and reject without deriving it.
-test "backend.sign: PBES2 work factor and parameters are bounded on every lane" {
+// The facade parses PBES2 before dispatch, so a hostile work factor or KDF
+// cannot reach native PBKDF2 or any libcrypto family. These fixtures use the
+// same password as the valid encrypted key above and reject without deriving it.
+test "backend.sign: PBES2 work factor, KDF, and parameters are bounded on every lane" {
     try testing.expectError(
         error.InvalidDer,
         backend.sign.privateKeyFromPemWithPassword(
@@ -795,6 +795,13 @@ test "backend.sign: PBES2 work factor and parameters are bounded on every lane" 
         error.InvalidDer,
         backend.sign.privateKeyFromPemWithPassword(
             fixtures.ec_p256_key_encrypted_malformed_params_pem,
+            "crypto-test",
+        ),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        backend.sign.privateKeyFromPemWithPassword(
+            fixtures.ec_p256_key_encrypted_scrypt_pem,
             "crypto-test",
         ),
     );

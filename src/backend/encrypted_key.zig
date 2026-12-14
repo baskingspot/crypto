@@ -142,8 +142,7 @@ pub fn parsePbes2(contents: []const u8) Error!Pbes2 {
 
     var kdf = params.nested(kdf_element);
     const kdf_oid = try kdf.read(.object_identifier);
-    if (!mem.eql(u8, kdf.content(kdf_oid), &oid_pbkdf2))
-        return error.EncryptedPrivateKeyUnsupported;
+    if (!mem.eql(u8, kdf.content(kdf_oid), &oid_pbkdf2)) return error.InvalidDer;
     const kdf_params_element = try kdf.read(.sequence);
     if (!kdf.done()) return error.InvalidDer;
 
