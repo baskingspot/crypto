@@ -79,8 +79,22 @@ pub fn x25519FreeKey(key: *x25519_pkey) void {
 }
 
 pub const AeadError = compat.AeadError;
+
+/// Inline storage is valid only if translate-c preserves the provider's C ABI.
+/// `openssl_c.h` has Clang measure the real `EVP_AEAD_CTX` into enum literals,
+/// independently of the translated field layout. A size or alignment mismatch
+/// therefore fails the build here, before init/seal/open can access mis-sized
+/// storage. Explicit AWS-LC and BoringSSL lanes also link `boringssl_abi.c` and
+/// test the function probes together with an init/seal/open/cleanup round trip.
 pub const AeadContext = struct {
     ctx: c.EVP_AEAD_CTX,
+
+    comptime {
+        if (@sizeOf(c.EVP_AEAD_CTX) != c.BASKINGSPOT_EVP_AEAD_CTX_SIZE)
+            @compileError("EVP_AEAD_CTX size differs between translate-c and the provider C compiler");
+        if (@alignOf(c.EVP_AEAD_CTX) != c.BASKINGSPOT_EVP_AEAD_CTX_ALIGN)
+            @compileError("EVP_AEAD_CTX alignment differs between translate-c and the provider C compiler");
+    }
 };
 pub const aead_tag_len = compat.aead_tag_len;
 pub const aead_nonce_len = compat.aead_nonce_len;

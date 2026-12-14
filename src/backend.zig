@@ -656,6 +656,34 @@ test "aead context shape matches active backend" {
     }
 }
 
+test "boringssl-family aead ABI matches provider and round trips" {
+    // Auto lanes retain the comptime assertion but do not link the explicit
+    // AWS-LC/BoringSSL shim. OpenSSL and native have no EVP_AEAD_CTX storage.
+    if (comptime build_options.crypto != .@"aws-lc" and
+        build_options.crypto != .boringssl) return error.SkipZigTest;
+
+    try testing.expectEqual(
+        c_openssl.openssl.baskingspot_evp_aead_ctx_size(),
+        @sizeOf(aead.Context),
+    );
+    try testing.expectEqual(
+        c_openssl.openssl.baskingspot_evp_aead_ctx_align(),
+        @alignOf(aead.Context),
+    );
+
+    const key: [16]u8 = @splat(0xab);
+    const nonce: aead.Nonce = @splat(0x24);
+    const plaintext = "EVP_AEAD_CTX provider ABI round trip";
+    var ciphertext: [plaintext.len]u8 = undefined;
+    var decrypted: [plaintext.len]u8 = undefined;
+    var tag: aead.Tag = undefined;
+    var ctx = try aead.init(.aes_128_gcm, &key);
+    defer aead.deinit(&ctx);
+    try aead.encrypt(&ctx, &ciphertext, &tag, plaintext, "associated data", &nonce);
+    try aead.decrypt(&ctx, &decrypted, &ciphertext, &tag, "associated data", &nonce);
+    try testing.expectEqualSlices(u8, plaintext, &decrypted);
+}
+
 test "aws-lc aead deinit clears inline context" {
     if (comptime native_selected) return error.SkipZigTest;
     if (active != .@"aws-lc" and active != .@"aws-lc-approved") return error.SkipZigTest;
