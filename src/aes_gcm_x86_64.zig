@@ -161,8 +161,6 @@ fn kernelPath() u8 {
     var path = kernel_sse;
     if (max_leaf.eax >= 7) {
         const extended = cpu.cpuid(7, 0);
-        const osxsave = @as(u32, 1) << 27;
-        const avx = @as(u32, 1) << 28;
         const avx2 = @as(u32, 1) << 5;
         const avx512f = @as(u32, 1) << 16;
         const avx512dq = @as(u32, 1) << 17;
