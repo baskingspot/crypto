@@ -13,6 +13,8 @@ const crypto = std.crypto;
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const common = @import("chacha20_poly1305_native.zig");
 const cpu = @import("cpu.zig");
 
@@ -111,9 +113,9 @@ pub fn decrypt(
         ad.len,
         &data,
     );
-    var valid = crypto.timing_safe.eql([tag_length]u8, data.out.tag, tag);
-    crypto.timing_safe.declassify(&valid);
-    if (!valid) {
+    var valid = ct.eq(&data.out.tag, &tag);
+    ct.declassify(&valid);
+    if (valid == 0) {
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }

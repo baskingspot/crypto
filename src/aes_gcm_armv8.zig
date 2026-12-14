@@ -7,6 +7,8 @@ const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const cpu = @import("cpu.zig");
 
 pub const compiled = cpu.aarch64_linux;
@@ -234,9 +236,9 @@ pub fn decrypt(
 ) crypto.errors.AuthenticationError!void {
     var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, key);
     defer crypto.secureZero(u8, &computed_tag);
-    var valid = crypto.timing_safe.eql([block_length]u8, computed_tag, tag);
-    crypto.timing_safe.declassify(&valid);
-    if (!valid) {
+    var valid = ct.eq(&computed_tag, &tag);
+    ct.declassify(&valid);
+    if (valid == 0) {
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }

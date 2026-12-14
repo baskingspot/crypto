@@ -1,5 +1,7 @@
 //! OpenSSL backend primitive wrappers.
 const std = @import("std");
+const stdx = @import("stdx");
+const ct = stdx.ct;
 
 const build_options = @import("build_options");
 const c_openssl = @import("../c_openssl.zig");
@@ -482,7 +484,9 @@ pub fn sharedSecretDerive(
     if (len != out.len) return error.LibcryptoFailed;
 
     // RFC 7748 §6.1 — all-zero X25519 output is a low-order peer public key.
-    if (std.crypto.timing_safe.eql([32]u8, out.*, @splat(0))) return error.IdentityElement;
+    var is_zero = ct.isZero(out);
+    ct.declassify(&is_zero);
+    if (is_zero != 0) return error.IdentityElement;
 }
 
 const EcCurveSpec = struct {

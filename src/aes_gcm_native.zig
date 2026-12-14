@@ -11,6 +11,8 @@ const mem = std.mem;
 const assert = std.debug.assert;
 const print = std.debug.print;
 const testing = std.testing;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const armv8 = @import("aes_gcm_armv8.zig");
 const x86_64 = @import("aes_gcm_x86_64.zig");
 
@@ -237,9 +239,9 @@ fn AesGcm(comptime Aes: anytype) type {
             mac.final(&computed_tag);
             for (t, 0..) |x, i| computed_tag[i] ^= x;
 
-            var valid = crypto.timing_safe.eql([tag_length]u8, computed_tag, tag);
-            crypto.timing_safe.declassify(&valid);
-            if (!valid) {
+            var valid = ct.eq(&computed_tag, &tag);
+            ct.declassify(&valid);
+            if (valid == 0) {
                 crypto.secureZero(u8, &computed_tag);
                 crypto.secureZero(u8, plaintext);
                 return error.AuthenticationFailed;

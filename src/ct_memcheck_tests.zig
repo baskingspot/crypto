@@ -1,15 +1,16 @@
 //! Constant-time verification under Valgrind memcheck (`just memcheck`).
 //!
-//! `std.crypto.timing_safe.classify` marks secret bytes as undefined in
-//! Valgrind's shadow memory; any conditional branch or secret-indexed memory
-//! load fails the run. Declassify outputs only after the constant-time
-//! operation finishes, before asserting correctness.
+//! `stdx.ct.classify` marks secret bytes as undefined in Valgrind's shadow
+//! memory; any conditional branch or secret-indexed memory load fails the run.
+//! Declassify outputs only after the constant-time operation finishes, before
+//! asserting correctness.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
-const classify = crypto.timing_safe.classify;
-const declassify = crypto.timing_safe.declassify;
+const stdx = @import("stdx");
+const classify = stdx.ct.classify;
+const declassify = stdx.ct.declassify;
 
 const aes_gcm = @import("aes_gcm_native.zig");
 const chacha20_poly1305 = @import("chacha20_poly1305_native.zig");

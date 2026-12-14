@@ -9,6 +9,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const activeTag = std.meta.activeTag;
 const crypto = std.crypto;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const c = @import("../c_openssl.zig").openssl;
 const compat = @import("openssl.zig");
 const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
@@ -59,7 +61,9 @@ pub fn sharedSecretDerive(
     defer compat.errqExit();
     if (c.X25519(out, &ours.*.private, &peer.*.public) != 1) return error.IdentityElement;
     // RFC 7748 §6.1 — reject all-zero output from low-order peer public keys.
-    if (crypto.timing_safe.eql([32]u8, out.*, @splat(0))) return error.IdentityElement;
+    var is_zero = ct.isZero(out);
+    ct.declassify(&is_zero);
+    if (is_zero != 0) return error.IdentityElement;
 }
 
 pub fn x25519FreeKey(key: *x25519_pkey) void {

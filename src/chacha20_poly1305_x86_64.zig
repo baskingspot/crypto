@@ -14,6 +14,8 @@ const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
 const print = std.debug.print;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const common = @import("chacha20_poly1305_native.zig");
 const cpu = @import("cpu.zig");
 
@@ -370,9 +372,9 @@ pub fn decryptKernel(
         // destroy the ciphertext and failed opens never expose plaintext.
         poly.update(ciphertext);
         const expected_tag = poly.final(ad.len, ciphertext.len);
-        var valid = crypto.timing_safe.eql([tag_length]u8, expected_tag, tag);
-        crypto.timing_safe.declassify(&valid);
-        if (!valid) {
+        var valid = ct.eq(&expected_tag, &tag);
+        ct.declassify(&valid);
+        if (valid == 0) {
             crypto.secureZero(u8, plaintext);
             return error.AuthenticationFailed;
         }
@@ -405,9 +407,9 @@ pub fn decryptKernel(
             &data,
         );
     }
-    var valid = crypto.timing_safe.eql([tag_length]u8, data.out.tag, tag);
-    crypto.timing_safe.declassify(&valid);
-    if (!valid) {
+    var valid = ct.eq(&data.out.tag, &tag);
+    ct.declassify(&valid);
+    if (valid == 0) {
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }

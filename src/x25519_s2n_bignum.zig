@@ -12,6 +12,8 @@
 const std = @import("std");
 const crypto = std.crypto;
 const testing = std.testing;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const cpu = @import("cpu.zig");
 
 const aarch64_linux = cpu.aarch64_linux;
@@ -98,9 +100,9 @@ fn sharedSecretVariant(
     }
 
     // RFC 7748 §6.1: the assembly deliberately leaves this check to its caller.
-    var is_zero = crypto.timing_safe.eql([32]u8, out.*, @splat(0));
-    crypto.timing_safe.declassify(&is_zero);
-    if (is_zero) return error.IdentityElement;
+    var is_zero = ct.isZero(out);
+    ct.declassify(&is_zero);
+    if (is_zero != 0) return error.IdentityElement;
 }
 
 pub fn sharedSecret(

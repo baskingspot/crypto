@@ -8,6 +8,8 @@ const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
 const assert = std.debug.assert;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
@@ -123,7 +125,9 @@ pub fn sharedSecretDerive(
     out.* = try crypto.dh.X25519.scalarmult(ours.private, peer.public);
 
     // RFC 7748 §6.1 — reject all-zero output from low-order peer public keys.
-    if (crypto.timing_safe.eql([32]u8, out.*, @splat(0))) return error.IdentityElement;
+    var is_zero = ct.isZero(out);
+    ct.declassify(&is_zero);
+    if (is_zero != 0) return error.IdentityElement;
 }
 
 pub fn x25519FreeKey(key: *x25519_pkey) void {
