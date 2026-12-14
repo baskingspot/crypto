@@ -54,7 +54,7 @@ baskingspot_aes_gcm_scrub_probe_dec:
 
 	leaq	baskingspot_aes_gcm_scrub_stack(%rip), %r12
 	leaq	1664(%r12), %rsp
-	movq	%rsp, %rdi
+	movq	%r12, %rdi
 	movl	$1664, %ecx
 	movl	$0xaa, %eax
 	cld
