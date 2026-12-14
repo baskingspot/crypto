@@ -134,7 +134,7 @@ scute-openssl *ARGS:
 
 [doc("Every backend's unit suite (including safe and approved-only), example build, and lint, without benchmarks")]
 [group("ci")]
-check: test-native test-baseline test-safe test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-example lint
+check: test-native test-baseline test-safe test-entropy-unsupported test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-example lint
 
 [doc("Every backend's unit suite, lint, bounded parser fuzzing, and same-host benchmark comparison")]
 [group("ci")]
