@@ -95,8 +95,10 @@ All notable changes to crypto are recorded here. The format follows
 - Native x86_64 AES-GCM without AVX-512 now keeps the cached H table out of
   per-call state and uses batched GHASH plus a four-block AES-CTR tail, removing
   fixed per-call copies and separate tail-block multiplies (#21).
-- Native ChaCha20-Poly1305 seal and open use the stitched NEON kernel on
-  aarch64 Linux. On x86_64 Linux they prefer OpenSSL's AVX512-IFMA Poly1305
+- Native ChaCha20-Poly1305 seal and open on aarch64 use OpenSSL's 8-block NEON
+  ChaCha20 and separate four-block radix-2^26 NEON Poly1305 passes at 8 KiB and
+  above, while retaining the stitched NEON kernel for smaller messages (#48).
+  On x86_64 Linux they prefer OpenSSL's AVX512-IFMA Poly1305
   with AVX512F ChaCha20 when AVX2, AVX512F/VL/BW/DQ/IFMA, and OS ZMM-state
   detection allow it, then the base-2^26 AVX512F Poly1305 path, AVX2+BMI2, or
   SSE4.1 kernel; other targets retain the existing path (#21).
