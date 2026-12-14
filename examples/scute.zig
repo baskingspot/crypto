@@ -1045,8 +1045,8 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             var scalar: crypto.p384.Scalar = undefined;
             defer std.crypto.secureZero(u8, &scalar);
             try decodeHexFixed(khex, &scalar);
-            var key = try crypto.p384.privateKeyFromSecret(&scalar);
-            defer crypto.p384.freeKey(&key);
+            var key = try crypto.sign.privateKeyFromP384Scalar(&scalar);
+            defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.EcdsaP384SignatureBuffer = undefined;
             const sig = try crypto.sign.sign(key, .ecdsa_p384_sha384, msg, &sig_buf, nonce_mode);
             try emitSig(io, out_path, sig);
@@ -1085,6 +1085,7 @@ fn emitSig(io: Io, out_path: ?[]const u8, sig: []const u8) !void {
 fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var alg: ?SignAlg = null;
     var pub_hex: ?[]const u8 = null;
+    var pub_pem_path: ?[]const u8 = null;
     var sig_hex: ?[]const u8 = null;
     var sig_path: ?[]const u8 = null;
     var context: []const u8 = "";
@@ -1098,8 +1099,10 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute verify --alg <ed25519|p256|p384|ml-dsa-44|ml-dsa-65|ml-dsa-87>
-                    \\                    --pub <hex> (--sig <file> | --sig-hex <hex>)
+                    \\usage: scute verify [--alg ed25519|p256|p384|rsa-pss-sha256|rsa-pss-sha384|
+                    \\                           rsa-pss-sha512|ml-dsa-44|ml-dsa-65|ml-dsa-87]
+                    \\                    (--pub <hex> | --pub-pem <file>)
+                    \\                    (--sig <file> | --sig-hex <hex>)
                     \\                    [--context <str>] [--in <file>]
                     \\
                 );
@@ -1112,6 +1115,8 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 };
             } else if (opt.is("pub", 'p')) {
                 pub_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub-pem", null)) {
+                pub_pem_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("sig", 's')) {
                 sig_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("sig-hex", null)) {
@@ -1127,8 +1132,6 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         },
     };
 
-    const chosen = alg orelse return 2;
-    const phex = pub_hex orelse return 2;
     const sig = if (sig_path) |sp|
         try Io.Dir.cwd().readFileAlloc(io, sp, gpa, .limited(64 * 1024))
     else if (sig_hex) |sh|
@@ -1139,6 +1142,36 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
 
     const msg = try readInput(gpa, io, in_path, max_file_bytes);
     defer gpa.free(msg);
+
+    if (pub_pem_path) |pem_path| {
+        const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
+        defer gpa.free(pem);
+        var key = try crypto.sign.publicKeyFromPem(pem);
+        defer crypto.sign.freeKey(&key);
+
+        const scheme: crypto.SignatureAlgorithm = if (alg) |a| switch (a) {
+            .ed25519 => .ed25519,
+            .p256 => .ecdsa_p256_sha256,
+            .p384 => .ecdsa_p384_sha384,
+            .@"rsa-pss-sha256" => .rsa_pss_sha256,
+            .@"rsa-pss-sha384" => .rsa_pss_sha384,
+            .@"rsa-pss-sha512" => .rsa_pss_sha512,
+            else => {
+                err.print("scute verify: PEM public keys do not support {s}\n", .{@tagName(a)});
+                return 2;
+            },
+        } else try crypto.sign.keyScheme(key);
+
+        crypto.sign.verify(key, scheme, msg, sig) catch {
+            err.writeAll("verification failed\n");
+            return 1;
+        };
+        out.writeAll("verified ok\n");
+        return 0;
+    }
+
+    const chosen = alg orelse return 2;
+    const phex = pub_hex orelse return 2;
 
     const ok: bool = switch (chosen) {
         .ed25519 => blk: {

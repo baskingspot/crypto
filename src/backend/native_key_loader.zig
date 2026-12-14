@@ -401,10 +401,71 @@ fn privateKeyFromPemInner(pem: []const u8, password: ?[]const u8) KeyLoadError!p
     return if (position == 0) error.InvalidPemEncoding else error.UnsupportedPemLabel;
 }
 
-const CertificatePublicKey = struct {
+const SpkiParts = struct {
     algorithm: PrivateKeyAlgorithm,
     bytes: []const u8,
 };
+
+fn parseSpkiParts(spki: *DerReader) KeyLoadError!SpkiParts {
+    const algorithm = try parsePrivateKeyAlgorithm(
+        spki.content(try spki.read(.sequence)),
+    );
+    const bit_string = spki.content(try spki.read(.bitstring));
+    if (!spki.done() or bit_string.len == 0 or bit_string[0] != 0)
+        return error.InvalidDer;
+    return .{ .algorithm = algorithm, .bytes = bit_string[1..] };
+}
+
+pub fn publicKeyFromSpkiDer(der: []const u8) KeyLoadError!pkey {
+    var spki = try DerReader.sequenceBody(der);
+    const parts = try parseSpkiParts(&spki);
+    return switch (parts.algorithm) {
+        .ec => |curve| switch (curve) {
+            .p256 => {
+                if (parts.bytes.len != 65) return error.InvalidDer;
+                return native.p256PublicKeyFromRaw(parts.bytes[0..65]) catch |err| switch (err) {
+                    error.IdentityElement => error.InvalidDer,
+                    error.LibcryptoFailed => error.LibcryptoFailed,
+                };
+            },
+            .p384 => {
+                if (parts.bytes.len != 97) return error.InvalidDer;
+                return native.p384PublicKeyFromRaw(parts.bytes[0..97]) catch |err| switch (err) {
+                    error.IdentityElement => error.InvalidDer,
+                    error.LibcryptoFailed => error.LibcryptoFailed,
+                };
+            },
+        },
+        .ed25519 => {
+            if (parts.bytes.len != 32) return error.InvalidDer;
+            return native.publicKeyFromEd25519Raw(parts.bytes[0..32]);
+        },
+        .rsa => {
+            const public = rsa.PublicKey.fromDer(parts.bytes) catch |err| switch (err) {
+                error.UnsupportedModulusLength => return error.UnsupportedModulusLength,
+                error.InvalidEncoding,
+                error.InvalidPrivateKey,
+                error.InvalidPublicKey,
+                => return error.InvalidDer,
+            };
+            return .{ .rsa_public = public };
+        },
+    };
+}
+
+pub fn publicKeyFromPem(pem: []const u8) KeyLoadError!pkey {
+    var position: usize = 0;
+    while (try parsePemBlock(pem, position)) |block| {
+        position = block.next;
+        if (!mem.eql(u8, block.label, "PUBLIC KEY")) continue;
+        var der: [max_private_key_der_len]u8 = undefined;
+        const der_len = try encrypted_key.decodeBase64(&der, block.body);
+        return publicKeyFromSpkiDer(der[0..der_len]);
+    }
+    return if (position == 0) error.InvalidPemEncoding else error.UnsupportedPemLabel;
+}
+
+const CertificatePublicKey = SpkiParts;
 
 fn certificatePublicKey(leaf_cert_der: []const u8) error{InvalidEncoding}!CertificatePublicKey {
     return certificatePublicKeyInner(leaf_cert_der) catch error.InvalidEncoding;
@@ -442,13 +503,7 @@ fn certificatePublicKeyInner(leaf_cert_der: []const u8) KeyLoadError!Certificate
     while (!tbs.done()) _ = try tbs.next();
 
     var spki = tbs.nested(spki_element);
-    const algorithm = try parsePrivateKeyAlgorithm(
-        spki.content(try spki.read(.sequence)),
-    );
-    const bit_string = spki.content(try spki.read(.bitstring));
-    if (!spki.done() or bit_string.len == 0 or bit_string[0] != 0)
-        return error.InvalidDer;
-    return .{ .algorithm = algorithm, .bytes = bit_string[1..] };
+    return parseSpkiParts(&spki);
 }
 
 pub fn privateKeyPairsWithCertificate(

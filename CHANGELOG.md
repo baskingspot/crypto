@@ -7,6 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `crypto.sign.privateKeyFromP384Scalar`, `crypto.sign.publicKeyFromSpkiDer`, and `crypto.sign.publicKeyFromPem` load raw P-384 private scalars and SPKI DER/PEM public keys (ECDSA P-256/P-384, Ed25519, and RSA) across native and libcrypto backends (#39).
 - `crypto.kem.kemKeyFromSeed` deterministically loads an ML-KEM-768 or ML-KEM-1024 keypair from a 64-byte FIPS 203 `d || z` seed (`crypto.kem.Seed`) across native, OpenSSL 3.5/4.1, AWS-LC, and BoringSSL (#37).
 - `crypto.mldsa.publicFromSeed` derives raw FIPS 204 public-key bytes from a 32-byte seed across native, OpenSSL 3.5/4.1, AWS-LC, and BoringSSL (#38).
 - `crypto.sha2.Sha512` is now exposed on the libcrypto backends (`openssl`, `aws-lc`, `boringssl`) in addition to `native` (#36).

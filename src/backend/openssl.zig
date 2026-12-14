@@ -764,6 +764,11 @@ pub fn p256SharedSecretDerive(ours: *pkey, peer: *pkey, out: *[32]u8) Error!void
     return ecSharedSecretDeriveImpl(p256_spec, ours, peer, out);
 }
 
+/// Unguarded P-384 private-key builder for outermost wrappers in `openssl_sign`.
+pub fn p384PrivateKeyFromSecretUnguarded(secret: *const [48]u8) Error!*pkey {
+    return ecPrivateKeyFromSecretImpl(p384_spec, secret);
+}
+
 // RFC 8446 §4.2.8.2 — secp384r1 (P-384) ECDHE. The uncompressed public key is
 // 0x04 || X(48) || Y(48) = 97 bytes; the shared secret is the 48-byte
 // x-coordinate.
@@ -942,9 +947,12 @@ pub const KeySchemeError = sign_impl.KeySchemeError;
 pub const privateKeyFromDer = sign_impl.privateKeyFromDer;
 pub const privateKeyFromPem = sign_impl.privateKeyFromPem;
 pub const privateKeyFromPemWithPassword = sign_impl.privateKeyFromPemWithPassword;
+pub const publicKeyFromSpkiDer = sign_impl.publicKeyFromSpkiDer;
+pub const publicKeyFromPem = sign_impl.publicKeyFromPem;
 pub const keyScheme = sign_impl.keyScheme;
 pub const privateKeyPairsWithCertificate = sign_impl.privateKeyPairsWithCertificate;
 pub const privateKeyFromP256Scalar = sign_impl.privateKeyFromP256Scalar;
+pub const privateKeyFromP384Scalar = sign_impl.privateKeyFromP384Scalar;
 pub const privateKeyFromEd25519Seed = sign_impl.privateKeyFromEd25519Seed;
 pub const publicKeyFromEd25519Raw = sign_impl.publicKeyFromEd25519Raw;
 pub const ed25519RawPublicKeyFromPrivate = sign_impl.ed25519RawPublicKeyFromPrivate;

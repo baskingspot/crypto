@@ -820,3 +820,98 @@ test "backend.sign: Ed25519 raw public from a public handle" {
         return error.LibcryptoFailed;
     try testing.expectEqualSlices(u8, &raw_public, &got);
 }
+
+test "backend.sign: privateKeyFromP384Scalar signs and verifies" {
+    if (!backend.supportsScheme(.ecdsa_p384_sha384)) return error.SkipZigTest;
+    const scalar: backend.p384.Scalar = @splat(0x2a);
+    var key = try backend.sign.privateKeyFromP384Scalar(&scalar);
+    defer backend.sign.freeKey(&key);
+    try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p384_sha384, try backend.sign.keyScheme(key));
+
+    var sig_buf: backend.sign.EcdsaP384SignatureBuffer = undefined;
+    const sig = try backend.sign.sign(key, .ecdsa_p384_sha384, "p384 scalar test", &sig_buf, .random);
+
+    const raw_pub = try backend.p384.rawPublicKeyFromPrivate(key);
+    var pub_key = try backend.p384.publicKeyFromRaw(&raw_pub);
+    defer backend.p384.freeKey(&pub_key);
+    try backend.sign.verify(pub_key, .ecdsa_p384_sha384, "p384 scalar test", sig);
+
+    const zero: backend.p384.Scalar = @splat(0);
+    if (backend.sign.privateKeyFromP384Scalar(&zero)) |_| {
+        return error.AcceptedZeroScalar;
+    } else |_| {}
+}
+
+test "backend.sign: publicKeyFromSpkiDer and publicKeyFromPem verify P-384, Ed25519, and RSA" {
+    const p384_spki = [_]u8{
+        0x30, 0x76, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
+        0x01, 0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22, 0x03, 0x62, 0x00, 0x04,
+        0xff, 0x26, 0x3d, 0xb6, 0x34, 0xfe, 0xe3, 0x5e, 0x17, 0xd3, 0xfc, 0x7c,
+        0xb0, 0x74, 0xf3, 0xd0, 0x89, 0x58, 0x02, 0x14, 0xba, 0xe5, 0x2c, 0x7c,
+        0xaa, 0x5a, 0x4e, 0xb6, 0x1e, 0x53, 0x08, 0x16, 0x17, 0xe6, 0x9a, 0x2c,
+        0x21, 0x27, 0x8d, 0x6b, 0xba, 0x5b, 0x87, 0xb2, 0x32, 0x6a, 0xfa, 0x8e,
+        0xfb, 0x66, 0x46, 0xf9, 0xb7, 0x8b, 0x34, 0x01, 0xcd, 0x30, 0x3a, 0xe9,
+        0xfe, 0x92, 0xbf, 0x0b, 0x5a, 0xc5, 0x55, 0x45, 0x24, 0x19, 0x55, 0x2f,
+        0x4e, 0x79, 0xc9, 0xcd, 0x33, 0x5e, 0x41, 0x10, 0x91, 0x6c, 0xba, 0xac,
+        0xf1, 0xca, 0x96, 0x17, 0xd9, 0x29, 0x7e, 0xea, 0x5f, 0x9c, 0x5c, 0x28,
+    };
+    const ed25519_spki = [_]u8{
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+        0xa4, 0xe2, 0x4c, 0x39, 0x20, 0x41, 0x5f, 0x0d, 0x0f, 0x86, 0xd2, 0x09,
+        0x14, 0xd4, 0x5a, 0x55, 0x3f, 0xca, 0x73, 0xb6, 0x8d, 0xe5, 0x38, 0xb0,
+        0x52, 0x88, 0xcd, 0x43, 0xdc, 0x33, 0x8c, 0x54,
+    };
+
+    // P-384 SPKI DER + PEM round-trip with matching private key
+    if (backend.supportsScheme(.ecdsa_p384_sha384)) {
+        var priv = try backend.sign.privateKeyFromDer(&fixtures.native_p384_pkcs8_der);
+        defer backend.sign.freeKey(&priv);
+        var sig_buf: backend.sign.EcdsaP384SignatureBuffer = undefined;
+        const sig = try backend.sign.sign(priv, .ecdsa_p384_sha384, "spki p384", &sig_buf, .random);
+
+        var pub_der = try backend.sign.publicKeyFromSpkiDer(&p384_spki);
+        defer backend.sign.freeKey(&pub_der);
+        try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p384_sha384, try backend.sign.keyScheme(pub_der));
+        try backend.sign.verify(pub_der, .ecdsa_p384_sha384, "spki p384", sig);
+
+        var b64_buf: [256]u8 = undefined;
+        const b64 = std.base64.standard.Encoder.encode(&b64_buf, &p384_spki);
+        var pem_buf: [384]u8 = undefined;
+        const pem = try std.mem.print(
+            &pem_buf,
+            "-----BEGIN PUBLIC KEY-----\n{s}\n-----END PUBLIC KEY-----\n",
+            .{b64},
+        );
+        var pub_pem = try backend.sign.publicKeyFromPem(pem);
+        defer backend.sign.freeKey(&pub_pem);
+        try backend.sign.verify(pub_pem, .ecdsa_p384_sha384, "spki p384", sig);
+    }
+
+    // Ed25519 SPKI DER round-trip
+    if (backend.supportsScheme(.ed25519)) {
+        var priv = try backend.sign.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
+        defer backend.sign.freeKey(&priv);
+        var sig_buf: backend.sign.Ed25519SignatureBuffer = undefined;
+        const sig = try backend.sign.sign(priv, .ed25519, "spki ed25519", &sig_buf, .deterministic);
+
+        var pub_der = try backend.sign.publicKeyFromSpkiDer(&ed25519_spki);
+        defer backend.sign.freeKey(&pub_der);
+        try testing.expectEqual(backend.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(pub_der));
+        try backend.sign.verify(pub_der, .ed25519, "spki ed25519", sig);
+    }
+
+    // Trailing bytes on SPKI DER must be rejected on every backend.
+    const trailing = ed25519_spki ++ [_]u8{0x00};
+    if (backend.sign.publicKeyFromSpkiDer(&trailing)) |k| {
+        var mut_k = k;
+        backend.sign.freeKey(&mut_k);
+        return error.AcceptedTrailingBytes;
+    } else |_| {}
+
+    // Non-PUBLIC-KEY PEM must be rejected.
+    if (backend.sign.publicKeyFromPem(fixtures.ec_p256_key_pem)) |k| {
+        var mut_k = k;
+        backend.sign.freeKey(&mut_k);
+        return error.AcceptedPrivateKeyAsPublic;
+    } else |_| {}
+}

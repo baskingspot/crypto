@@ -789,6 +789,8 @@ pub const KeySchemeError = error{UnsupportedKeyScheme};
 pub const privateKeyFromDer = key_loader.privateKeyFromDer;
 pub const privateKeyFromPem = key_loader.privateKeyFromPem;
 pub const privateKeyFromPemWithPassword = key_loader.privateKeyFromPemWithPassword;
+pub const publicKeyFromSpkiDer = key_loader.publicKeyFromSpkiDer;
+pub const publicKeyFromPem = key_loader.publicKeyFromPem;
 pub const privateKeyPairsWithCertificate = key_loader.privateKeyPairsWithCertificate;
 
 pub fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
@@ -804,6 +806,13 @@ pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) ScalarKeyError!pkey {
     return p256PrivateKeyFromSecret(scalar) catch |err| switch (err) {
         // RFC 6979 §2.2 — a scalar of zero or at least the group order is not
         // a private key, and that is not a provider failure.
+        error.IdentityElement => error.InvalidPrivateKey,
+        error.LibcryptoFailed => error.LibcryptoFailed,
+    };
+}
+
+pub fn privateKeyFromP384Scalar(scalar: *const [48]u8) ScalarKeyError!pkey {
+    return p384PrivateKeyFromSecret(scalar) catch |err| switch (err) {
         error.IdentityElement => error.InvalidPrivateKey,
         error.LibcryptoFailed => error.LibcryptoFailed,
     };

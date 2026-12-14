@@ -372,6 +372,14 @@ pub const sign = struct {
         return Impl.privateKeyFromPem(pem);
     }
 
+    pub inline fn publicKeyFromSpkiDer(der: []const u8) LoadError!pkey {
+        return Impl.publicKeyFromSpkiDer(der);
+    }
+
+    pub inline fn publicKeyFromPem(pem: []const u8) LoadError!pkey {
+        return Impl.publicKeyFromPem(pem);
+    }
+
     /// PBES2/PBKDF2 encrypted PKCS#8 PEM. A wrong password is
     /// `InvalidPassword` on native and `LibcryptoFailed` on the providers.
     /// A zero or greater-than-1,000,000 PBKDF2 iteration count, and malformed
@@ -418,6 +426,10 @@ pub const sign = struct {
 
     pub inline fn privateKeyFromP256Scalar(scalar: *const p256.Scalar) ScalarKeyError!pkey {
         return Impl.privateKeyFromP256Scalar(scalar);
+    }
+
+    pub inline fn privateKeyFromP384Scalar(scalar: *const p384.Scalar) ScalarKeyError!pkey {
+        return Impl.privateKeyFromP384Scalar(scalar);
     }
 
     /// RFC 8410 §7 — construct an Ed25519 key directly from its 32-byte seed.

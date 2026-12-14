@@ -142,6 +142,46 @@ pub fn privateKeyFromPemWithPassword(
         error.LibcryptoFailed;
 }
 
+fn validateLoadedPublicKey(key: *pkey) SignatureError!*pkey {
+    errdefer c.EVP_PKEY_free(key);
+    switch (c.EVP_PKEY_id(key)) {
+        c.EVP_PKEY_RSA, c.EVP_PKEY_ED25519 => return key,
+        c.EVP_PKEY_EC => switch (ecCurveNid(key) orelse return error.InvalidEncoding) {
+            c.NID_X9_62_prime256v1, c.NID_secp384r1 => return key,
+            else => return error.InvalidEncoding,
+        },
+        else => return error.InvalidEncoding,
+    }
+}
+
+pub fn publicKeyFromSpkiDer(der: []const u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    const der_len: c_long = std.math.cast(c_long, der.len) orelse
+        return error.InvalidEncoding;
+    var ptr: ?[*]const u8 = der.ptr;
+    const key = c.d2i_PUBKEY(null, &ptr, der_len) orelse
+        return error.InvalidEncoding;
+    if (ptr.? != der.ptr + der.len) {
+        c.EVP_PKEY_free(key);
+        return error.InvalidEncoding;
+    }
+    return validateLoadedPublicKey(key);
+}
+
+pub fn publicKeyFromPem(pem: []const u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    const pem_len: c_int = std.math.cast(c_int, pem.len) orelse
+        return error.InvalidEncoding;
+    const bio = c.BIO_new_mem_buf(pem.ptr, pem_len) orelse
+        return error.LibcryptoFailed;
+    defer _ = c.BIO_free(bio);
+    const key = c.PEM_read_bio_PUBKEY(bio, null, declinePemPassword, null) orelse
+        return error.InvalidEncoding;
+    return validateLoadedPublicKey(key);
+}
+
 /// Infer the signature algorithm from a loaded private key. Uses the exact
 /// key type (`EVP_PKEY_id`), not the base type. RFC 8446 §4.2.3 assigns
 /// rsassaPss-OID keys to `rsa_pss_pss_*`, which this package does not
@@ -196,6 +236,14 @@ pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) SignatureError!*pkey {
     errqEnter();
     defer errqExit();
     return compat.p256PrivateKeyFromSecretUnguarded(scalar) catch |err| switch (err) {
+        error.LibcryptoFailed, error.IdentityElement => error.LibcryptoFailed,
+    };
+}
+
+pub fn privateKeyFromP384Scalar(scalar: *const [48]u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    return compat.p384PrivateKeyFromSecretUnguarded(scalar) catch |err| switch (err) {
         error.LibcryptoFailed, error.IdentityElement => error.LibcryptoFailed,
     };
 }
