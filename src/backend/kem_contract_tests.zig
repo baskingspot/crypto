@@ -19,7 +19,7 @@ test "backend.kem: oversized output buffers are sliced" {
 
     var peer: backend.kem.KemPeerKey = undefined;
     defer backend.kem.freeKey(&peer);
-    try backend.kem.kemLoadPublic(set, public, &peer);
+    peer = try backend.kem.kemLoadPublic(set, public);
 
     var ciphertext_buf: backend.kem.CiphertextBuffer = undefined;
     var secret_buf: [backend.kem.shared_secret_len * 2]u8 = undefined;
@@ -50,10 +50,9 @@ test "backend.kem: rejects a non-canonical encapsulation key" {
         return error.SkipZigTest;
 
     var bad: backend.kem.PublicKeyBuffer = @splat(0xff);
-    var peer: backend.kem.KemPeerKey = undefined;
     try testing.expectError(
         error.LibcryptoFailed,
-        backend.kem.kemLoadPublic(.mlkem768, bad[0..backend.ParameterSet.mlkem768.publicKeyLen()], &peer),
+        backend.kem.kemLoadPublic(.mlkem768, bad[0..backend.ParameterSet.mlkem768.publicKeyLen()]),
     );
-    try testing.expectError(error.LibcryptoFailed, backend.kem.kemLoadPublic(.mlkem1024, &bad, &peer));
+    try testing.expectError(error.LibcryptoFailed, backend.kem.kemLoadPublic(.mlkem1024, &bad));
 }

@@ -25,7 +25,7 @@ fn encapsulate(b: *testingx.B, parameter_set: crypto.ParameterSet) !void {
 
     var peer: crypto.kem.KemPeerKey = undefined;
     defer crypto.kem.freeKey(&peer);
-    try crypto.kem.kemLoadPublic(parameter_set, public, &peer);
+    peer = try crypto.kem.kemLoadPublic(parameter_set, public);
 
     var ciphertext: crypto.kem.CiphertextBuffer = undefined;
     var secret: crypto.kem.SharedSecret = undefined;
@@ -46,7 +46,7 @@ fn decapsulate(b: *testingx.B, parameter_set: crypto.ParameterSet) !void {
 
     var peer: crypto.kem.KemPeerKey = undefined;
     defer crypto.kem.freeKey(&peer);
-    try crypto.kem.kemLoadPublic(parameter_set, public, &peer);
+    peer = try crypto.kem.kemLoadPublic(parameter_set, public);
 
     var ciphertext: crypto.kem.CiphertextBuffer = undefined;
     var encapsulated_secret: crypto.kem.SharedSecret = undefined;

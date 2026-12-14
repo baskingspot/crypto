@@ -49,7 +49,7 @@ fn expectNativeDifferential(
     try testing.expectEqualSlices(u8, native_public, linked_public);
 
     var linked_peer: backend.kem.KemPeerKey = undefined;
-    try backend.kem.kemLoadPublic(set, native_public, &linked_peer);
+    linked_peer = try backend.kem.kemLoadPublic(set, native_public);
     defer backend.kem.freeKey(&linked_peer);
     var linked_ciphertext: [Kem.ciphertext_length]u8 = undefined;
     var linked_server_secret: [Kem.shared_length]u8 = undefined;

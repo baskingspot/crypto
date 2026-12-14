@@ -110,7 +110,21 @@ pub const kem = struct {
     pub const SharedSecret = [shared_secret_len]u8;
     pub const kemKeygen = Impl.kemKeygen;
     pub const kemPublic = Impl.kemPublic;
-    pub const kemLoadPublic = Impl.kemLoadPublic;
+
+    /// Load a peer's public key. Returns the handle by value so a failed load
+    /// cannot leave a caller-held handle uninitialized and then freed.
+    const KemLoadResult = @typeInfo(@TypeOf(Impl.kemLoadPublic)).@"fn".return_type.?;
+    const KemLoadError = @typeInfo(KemLoadResult).error_union.error_set;
+
+    pub inline fn kemLoadPublic(
+        parameter_set: ParameterSet,
+        public_key: []const u8,
+    ) KemLoadError!Impl.KemPeerKey {
+        var key: Impl.KemPeerKey = undefined;
+        try Impl.kemLoadPublic(parameter_set, public_key, &key);
+        return key;
+    }
+
     pub const kemEncapsulate = Impl.kemEncapsulate;
     pub const kemDecapsulate = Impl.kemDecapsulate;
     pub const freeKey = Impl.freeKey;

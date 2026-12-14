@@ -42,14 +42,14 @@ fn fuzzCertPairing(ctx: CertFuzzCtx, smith: *testing.Smith) anyerror!void {
     var bytes: [max_len]u8 = undefined;
     const input = bytes[0..smith.slice(&bytes)];
 
-    _ = native.privateKeyPairsWithCertificate(ctx.ec, input) catch {};
-    _ = native.privateKeyPairsWithCertificate(ctx.rsa, input) catch {};
+    if (native.privateKeyPairsWithCertificate(ctx.ec, input)) |_| {} else |_| {}
+    if (native.privateKeyPairsWithCertificate(ctx.rsa, input)) |_| {} else |_| {}
 }
 
 fn fuzzRsaPublicDer(_: void, smith: *testing.Smith) anyerror!void {
     var bytes: [max_len]u8 = undefined;
     const input = bytes[0..smith.slice(&bytes)];
-    _ = rsa.PublicKey.fromDer(input) catch {};
+    if (rsa.PublicKey.fromDer(input)) |_| {} else |_| {}
 }
 
 test "fuzz: native DER and PEM loaders return or reject, never panic" {
