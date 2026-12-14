@@ -64,3 +64,28 @@ pub fn benchmarkEcdsaP256Sign(b: *testingx.B) !void {
         sink +%= signature[0];
     }
 }
+
+pub fn benchmarkEcdsaP256Verify(b: *testingx.B) !void {
+    var scalar: crypto.p256.Scalar = @splat(0);
+    scalar[31] = 1;
+    var private_key = try crypto.sign.privateKeyFromP256Scalar(&scalar);
+    defer crypto.sign.freeKey(&private_key);
+    const public_bytes = try crypto.p256.publicFromSecret(&scalar);
+    var key = try crypto.p256.publicKeyFromRaw(&public_bytes);
+    defer crypto.p256.freeKey(&key);
+
+    var signature_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
+    const signature = try crypto.sign.sign(
+        private_key,
+        .ecdsa_p256_sha256,
+        message,
+        &signature_buf,
+        .deterministic,
+    );
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    while (try b.loop()) {
+        try crypto.sign.verify(key, .ecdsa_p256_sha256, message, signature);
+        sink +%= signature[0];
+    }
+}
