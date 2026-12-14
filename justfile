@@ -73,8 +73,8 @@ test-boringssl:
 [group("lint")]
 lint:
     ziglint
-    baskingspot-lint src build.zig
-    ziglint fmt --check src build.zig build.zig.zon
+    baskingspot-lint src examples build.zig
+    ziglint fmt --check src examples build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     actionlint
@@ -84,7 +84,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src build.zig build.zig.zon
+    ziglint fmt src examples build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     just --fmt
@@ -99,9 +99,24 @@ memcheck:
 fuzz LIMIT="10M":
     zig build fuzz -Doptimize=safe --fuzz={{ LIMIT }}
 
-[doc("Every backend's unit suite (including safe and approved-only) and lint, without benchmarks")]
+[doc("Build the scute example CLI without running it")]
+[group("example")]
+check-example:
+    zig build example-scute-bin
+
+[doc("Run the scute example CLI on the native backend (fast mode): e.g. `just scute speed` or `just scute info`")]
+[group("example")]
+scute *ARGS:
+    zig build example-scute -Doptimize=fast -- {{ ARGS }}
+
+[doc("Run the scute example CLI on the OpenSSL backend (fast mode): e.g. `just scute-openssl speed`")]
+[group("example")]
+scute-openssl *ARGS:
+    PKG_CONFIG_PATH="$CRYPTO_OPENSSL_PKG_CONFIG_PATH" zig build example-scute -Dcrypto=openssl -Doptimize=fast -- {{ ARGS }}
+
+[doc("Every backend's unit suite (including safe and approved-only), example build, and lint, without benchmarks")]
 [group("ci")]
-check: test-native test-baseline test-safe test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl lint
+check: test-native test-baseline test-safe test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-example lint
 
 [doc("Every backend's unit suite, lint, and same-host benchmark comparison")]
 [group("ci")]

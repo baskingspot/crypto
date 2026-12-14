@@ -9,6 +9,11 @@
             .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
             .lazy = true,
         },
+        .cli = .{
+            .url = "https://baskingspot.dev/cli/v0.4.0.tar.gz",
+            .hash = "cli-0.4.0-nGM5m7AQAQCI1x9m-vfTPk0vwfkSxK2Es2NdViVU0wFS",
+            .lazy = true,
+        },
         .stdx = .{
             .url = "git+https://github.com/baskingspot/stdx#195fa15df98fde3085d5f0458181a3409b857bf6",
             .hash = "stdx-0.8.0-CcWegnDBFwCX5tgP4EZdcQ9sErsDo6qXH96t56fQWUtY",

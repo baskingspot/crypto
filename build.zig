@@ -282,4 +282,30 @@ pub fn build(b: *Build) void {
         run_bench.addPassthruArgs();
         b.step("bench", "Run crypto benchmarks").dependOn(&run_bench.step);
     }
+
+    // `scute`: OpenSSL-inspired example CLI over the active crypto backend.
+    // Lazy `cli` keeps it out of every library consumer's fetch graph.
+    const scute_bin_step = b.step("example-scute-bin", "Build the scute example CLI");
+    const scute_run_step = b.step("example-scute", "Run the scute example CLI");
+    if (b.dependencyLazy("cli", .{ .target = target, .optimize = optimize }) catch null) |cli_dep| {
+        const scute_mod = b.createModule(.{
+            .root_source_file = b.path("examples/scute.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "crypto", .module = mod },
+                .{ .name = "stdx", .module = stdx_mod },
+                .{ .name = "cli", .module = cli_dep.module("cli") },
+            },
+        });
+        const scute = b.addExecutable(.{
+            .name = "scute",
+            .root_module = scute_mod,
+        });
+        scute_bin_step.dependOn(&scute.step);
+
+        const run_scute = b.addRunArtifact(scute);
+        run_scute.addPassthruArgs();
+        scute_run_step.dependOn(&run_scute.step);
+    }
 }
