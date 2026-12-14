@@ -4,11 +4,16 @@
 //! separate path: fixed-width secret exponentiation and multiplicative RSA
 //! blinding protect the private operation. No operation allocates.
 const std = @import("std");
+const build_options = @import("build_options");
 const crypto = std.crypto;
 const sha2_native = @import("sha2_native.zig");
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
+
+const native_selected = build_options.crypto == .native;
+// ziglint-ignore: Z028 — native must not resolve the libcrypto SHA import.
+const libcrypto_sha2 = if (native_selected) struct {} else @import("sha2.zig");
 
 const der_codec = @import("der.zig");
 const entropy = @import("entropy.zig");
@@ -332,18 +337,32 @@ fn applyPrivate(
     signature.toBytes(out, .big) catch return error.SigningFailed;
 }
 
+fn isSha256(comptime Hash: type) bool {
+    if (Hash == crypto.hash.sha2.Sha256 or Hash == sha2_native.Sha256) return true;
+    return !native_selected and Hash == libcrypto_sha2.Sha256;
+}
+
+fn isSha384(comptime Hash: type) bool {
+    if (Hash == crypto.hash.sha2.Sha384 or Hash == sha2_native.Sha384) return true;
+    return !native_selected and Hash == libcrypto_sha2.Sha384;
+}
+
+fn isSha512(comptime Hash: type) bool {
+    return Hash == crypto.hash.sha2.Sha512 or Hash == sha2_native.Sha512;
+}
+
 fn digestInfoPrefix(comptime Hash: type) []const u8 {
-    if (Hash == crypto.hash.sha2.Sha256 or Hash == sha2_native.Sha256) return &[_]u8{
+    if (comptime isSha256(Hash)) return &[_]u8{
         0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86,
         0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05,
         0x00, 0x04, 0x20,
     };
-    if (Hash == crypto.hash.sha2.Sha384 or Hash == sha2_native.Sha384) return &[_]u8{
+    if (comptime isSha384(Hash)) return &[_]u8{
         0x30, 0x41, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86,
         0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05,
         0x00, 0x04, 0x30,
     };
-    if (Hash == crypto.hash.sha2.Sha512 or Hash == sha2_native.Sha512) return &[_]u8{
+    if (comptime isSha512(Hash)) return &[_]u8{
         0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86,
         0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03, 0x05,
         0x00, 0x04, 0x40,
@@ -529,7 +548,7 @@ test "RSA-PSS rejects every non-zero padding-string octet" {
     }
 }
 
-test "RSA PKCS#1 DigestInfo accepts both std and native SHA-2 types" {
+test "RSA PKCS#1 DigestInfo accepts std, native, and libcrypto SHA-2 types" {
     try testing.expectEqualSlices(
         u8,
         digestInfoPrefix(crypto.hash.sha2.Sha256),
@@ -545,4 +564,16 @@ test "RSA PKCS#1 DigestInfo accepts both std and native SHA-2 types" {
         digestInfoPrefix(crypto.hash.sha2.Sha512),
         digestInfoPrefix(sha2_native.Sha512),
     );
+    if (comptime !native_selected) {
+        try testing.expectEqualSlices(
+            u8,
+            digestInfoPrefix(crypto.hash.sha2.Sha256),
+            digestInfoPrefix(libcrypto_sha2.Sha256),
+        );
+        try testing.expectEqualSlices(
+            u8,
+            digestInfoPrefix(crypto.hash.sha2.Sha384),
+            digestInfoPrefix(libcrypto_sha2.Sha384),
+        );
+    }
 }
