@@ -13,6 +13,7 @@ const crypto = std.crypto;
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
+const print = std.debug.print;
 const common = @import("chacha20_poly1305_native.zig");
 const cpu = @import("cpu.zig");
 
@@ -87,6 +88,24 @@ extern fn baskingspot_poly1305_emit_avx512(
     nonce: [*]const u8,
 ) callconv(.c) void;
 
+extern fn baskingspot_poly1305_init_ifma(
+    state: *[192]u8,
+    key: [*]const u8,
+) callconv(.c) void;
+
+extern fn baskingspot_poly1305_blocks_ifma(
+    state: *[192]u8,
+    in: [*]const u8,
+    len: usize,
+    padbit: u32,
+) callconv(.c) void;
+
+extern fn baskingspot_poly1305_emit_ifma(
+    state: *[192]u8,
+    tag: *[tag_length]u8,
+    nonce: [*]const u8,
+) callconv(.c) void;
+
 fn nonceCounter(npub: [nonce_length]u8, initial: u32) [4]u32 {
     return .{
         initial,
@@ -112,62 +131,88 @@ fn chacha20Avx512(
     baskingspot_chacha20_avx512(out.ptr, in.ptr, in.len, &key, &counter);
 }
 
-const Poly1305Avx512 = struct {
-    // OpenSSL's opaque poly1305_context storage is 24 eight-byte words.
-    state: [192]u8 align(64) = undefined,
-    key: [key_length]u8,
+fn Poly1305Avx512(comptime ifma: bool) type {
+    return struct {
+        // OpenSSL's opaque poly1305_context storage is 24 eight-byte words.
+        state: [192]u8 align(64) = undefined,
+        key: [key_length]u8,
 
-    fn init(npub: [nonce_length]u8, key: [key_length]u8) Poly1305Avx512 {
-        const zero_block: [64]u8 = @splat(0);
-        var first_block: [64]u8 = undefined;
-        defer crypto.secureZero(u8, &first_block);
-        chacha20Avx512(&first_block, &zero_block, npub, key, 0);
+        const Self = @This();
 
-        var self: Poly1305Avx512 = .{ .key = first_block[0..key_length].* };
-        baskingspot_poly1305_init_avx512(&self.state, &self.key);
-        return self;
-    }
+        fn init(npub: [nonce_length]u8, key: [key_length]u8) Self {
+            const zero_block: [64]u8 = @splat(0);
+            var first_block: [64]u8 = undefined;
+            defer crypto.secureZero(u8, &first_block);
+            chacha20Avx512(&first_block, &zero_block, npub, key, 0);
 
-    fn update(self: *Poly1305Avx512, data: []const u8) void {
-        const full_len = data.len & ~@as(usize, 15);
-        if (full_len != 0) {
-            baskingspot_poly1305_blocks_avx512(&self.state, data.ptr, full_len, 1);
+            var self: Self = .{ .key = first_block[0..key_length].* };
+            if (comptime ifma) {
+                baskingspot_poly1305_init_ifma(&self.state, &self.key);
+            } else {
+                baskingspot_poly1305_init_avx512(&self.state, &self.key);
+            }
+            return self;
         }
-        if (full_len != data.len) {
-            // RFC 8439 pad16 bytes are explicit Poly1305 input, not a final
-            // standalone partial block. The zero-filled block therefore keeps
-            // the usual implicit 2^128 bit before the following input.
-            var tail: [tag_length]u8 = @splat(0);
-            defer crypto.secureZero(u8, &tail);
-            @memcpy(tail[0 .. data.len - full_len], data[full_len..]);
-            baskingspot_poly1305_blocks_avx512(&self.state, &tail, tail.len, 1);
-        }
-    }
 
-    fn final(self: *Poly1305Avx512, ad_len: usize, text_len: usize) [tag_length]u8 {
-        var lengths: [tag_length]u8 = undefined;
-        defer crypto.secureZero(u8, &lengths);
-        mem.writeInt(u64, lengths[0..8], ad_len, .little);
-        mem.writeInt(u64, lengths[8..16], text_len, .little);
-        baskingspot_poly1305_blocks_avx512(&self.state, &lengths, lengths.len, 1);
-        var tag: [tag_length]u8 = undefined;
-        baskingspot_poly1305_emit_avx512(&self.state, &tag, self.key[tag_length..].ptr);
-        return tag;
-    }
-};
+        fn update(self: *Self, data: []const u8) void {
+            const full_len = data.len & ~@as(usize, 15);
+            if (full_len != 0) {
+                if (comptime ifma) {
+                    baskingspot_poly1305_blocks_ifma(&self.state, data.ptr, full_len, 1);
+                } else {
+                    baskingspot_poly1305_blocks_avx512(&self.state, data.ptr, full_len, 1);
+                }
+            }
+            if (full_len != data.len) {
+                // RFC 8439 pad16 bytes are explicit Poly1305 input, not a final
+                // standalone partial block. The zero-filled block therefore keeps
+                // the usual implicit 2^128 bit before the following input.
+                var tail: [tag_length]u8 = @splat(0);
+                defer crypto.secureZero(u8, &tail);
+                @memcpy(tail[0 .. data.len - full_len], data[full_len..]);
+                if (comptime ifma) {
+                    baskingspot_poly1305_blocks_ifma(&self.state, &tail, tail.len, 1);
+                } else {
+                    baskingspot_poly1305_blocks_avx512(&self.state, &tail, tail.len, 1);
+                }
+            }
+        }
+
+        fn final(self: *Self, ad_len: usize, text_len: usize) [tag_length]u8 {
+            var lengths: [tag_length]u8 = undefined;
+            defer crypto.secureZero(u8, &lengths);
+            mem.writeInt(u64, lengths[0..8], ad_len, .little);
+            mem.writeInt(u64, lengths[8..16], text_len, .little);
+            if (comptime ifma) {
+                baskingspot_poly1305_blocks_ifma(&self.state, &lengths, lengths.len, 1);
+            } else {
+                baskingspot_poly1305_blocks_avx512(&self.state, &lengths, lengths.len, 1);
+            }
+            var tag: [tag_length]u8 = undefined;
+            if (comptime ifma) {
+                baskingspot_poly1305_emit_ifma(&self.state, &tag, self.key[tag_length..].ptr);
+            } else {
+                baskingspot_poly1305_emit_avx512(&self.state, &tag, self.key[tag_length..].ptr);
+            }
+            return tag;
+        }
+    };
+}
 
 pub const Kernel = enum(u8) {
     unavailable = 1,
     sse = 2,
     avx2 = 3,
     avx512 = 4,
+    avx512_ifma = 5,
 };
 
 // CPUID and XGETBV run once; every later call reads an atomic. AVX2 is used
 // only when the OS saves YMM state and BMI2 is present, as required by the
 // stitched kernel. OpenSSL's full-width AVX-512 paths require AVX512F and
-// XCR0 XMM+YMM+ZMM state (0xe6); Poly1305's setup also uses AVX2. They do not
-// use AVX512VL/BW/DQ. Other x86_64 targets retain the std implementation.
+// XCR0 XMM+YMM+ZMM state (0xe6); Poly1305's setup also uses AVX2. The IFMA
+// path additionally requires AVX512IFMA and the common AVX512VL/BW/DQ set.
+// Other x86_64 targets retain the std implementation.
 var kernel_state: std.atomic.Value(u8) = .init(0);
 
 fn detectKernel() Kernel {
@@ -177,6 +222,7 @@ fn detectKernel() Kernel {
         2 => return .sse,
         3 => return .avx2,
         4 => return .avx512,
+        5 => return .avx512_ifma,
         else => {},
     }
     const max_leaf = cpu.cpuid(0, 0).eax;
@@ -190,8 +236,16 @@ fn detectKernel() Kernel {
     const extended = if (max_leaf >= 7) cpu.cpuid(7, 0) else mem.zeroes(cpu.CpuidLeaf);
     const avx2 = extended.ebx & (1 << 5) != 0;
     const bmi2 = extended.ebx & (1 << 8) != 0;
-    const avx512f = extended.ebx & (1 << 16) != 0;
-    const kernel: Kernel = if (zmm_saved and avx2 and avx512f)
+    const avx512f = @as(u32, 1) << 16;
+    const avx512dq = @as(u32, 1) << 17;
+    const avx512ifma = @as(u32, 1) << 21;
+    const avx512bw = @as(u32, 1) << 30;
+    const avx512vl = @as(u32, 1) << 31;
+    const avx512_required = avx512f | avx512dq | avx512bw | avx512vl;
+    const ifma_required = avx512_required | avx512ifma;
+    const kernel: Kernel = if (zmm_saved and avx2 and extended.ebx & ifma_required == ifma_required)
+        .avx512_ifma
+    else if (zmm_saved and avx2 and extended.ebx & avx512f != 0)
         .avx512
     else if (sse4_1 and ymm_saved and avx2 and bmi2)
         .avx2
@@ -208,7 +262,18 @@ pub fn kernelAvailable(kernel: Kernel) bool {
         .unavailable => false,
         .sse => kernel == .sse,
         .avx2 => kernel == .sse or kernel == .avx2,
-        .avx512 => true,
+        .avx512 => kernel == .sse or kernel == .avx2 or kernel == .avx512,
+        .avx512_ifma => true,
+    };
+}
+
+pub fn kernelName() []const u8 {
+    return switch (detectKernel()) {
+        .sse => "sse",
+        .avx2 => "avx2",
+        .avx512 => "avx512",
+        .avx512_ifma => "avx512-ifma",
+        .unavailable => "std",
     };
 }
 
@@ -227,8 +292,8 @@ pub fn encryptKernel(
 ) void {
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
-    if (comptime kernel == .avx512) {
-        var poly = Poly1305Avx512.init(npub, key);
+    if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
+        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         chacha20Avx512(ciphertext, plaintext, npub, key, 1);
@@ -281,6 +346,7 @@ pub fn encrypt(
         .sse => encryptKernel(.sse, ciphertext, tag, plaintext, ad, npub, key),
         .avx2 => encryptKernel(.avx2, ciphertext, tag, plaintext, ad, npub, key),
         .avx512 => encryptKernel(.avx512, ciphertext, tag, plaintext, ad, npub, key),
+        .avx512_ifma => encryptKernel(.avx512_ifma, ciphertext, tag, plaintext, ad, npub, key),
         .unavailable => unreachable,
     }
 }
@@ -296,8 +362,8 @@ pub fn decryptKernel(
 ) crypto.errors.AuthenticationError!void {
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
-    if (comptime kernel == .avx512) {
-        var poly = Poly1305Avx512.init(npub, key);
+    if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
+        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         // Authenticate before decrypting so exact in-place operation cannot
@@ -361,6 +427,7 @@ pub fn decrypt(
         .sse => decryptKernel(.sse, plaintext, ciphertext, tag, ad, npub, key),
         .avx2 => decryptKernel(.avx2, plaintext, ciphertext, tag, ad, npub, key),
         .avx512 => decryptKernel(.avx512, plaintext, ciphertext, tag, ad, npub, key),
+        .avx512_ifma => decryptKernel(.avx512_ifma, plaintext, ciphertext, tag, ad, npub, key),
         .unavailable => unreachable,
     };
 }
@@ -406,7 +473,7 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
     for (&source, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
     for (&aad_bytes, 0..) |*byte, i| byte.* = @truncate(i *% 19 +% 7);
 
-    inline for (.{ Kernel.sse, Kernel.avx2, Kernel.avx512 }) |kernel| {
+    inline for (.{ Kernel.sse, Kernel.avx2, Kernel.avx512, Kernel.avx512_ifma }) |kernel| {
         if (kernelAvailable(kernel)) {
             // Every length crosses the scalar, AVX2, and AVX-512 tail boundaries;
             // 4096 is included and the second pass exercises the 16 KiB main loop.
@@ -463,7 +530,7 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
     var expected: [16 * 1024]u8 = undefined;
     for (&original, 0..) |*byte, i| byte.* = @truncate(i *% 29 +% 3);
 
-    inline for (.{ Kernel.sse, Kernel.avx2, Kernel.avx512 }) |kernel| {
+    inline for (.{ Kernel.sse, Kernel.avx2, Kernel.avx512, Kernel.avx512_ifma }) |kernel| {
         if (kernelAvailable(kernel)) {
             for (lengths) |len| {
                 @memcpy(message[0..len], original[0..len]);
@@ -495,4 +562,5 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
 test "x86_64 ChaCha20-Poly1305 kernel is available on a capable host" {
     if (comptime !compiled) return error.SkipZigTest;
     try testing.expect(available());
+    print("ChaCha20-Poly1305 x86_64 kernel: {s}\n", .{kernelName()});
 }
