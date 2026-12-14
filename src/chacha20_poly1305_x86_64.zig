@@ -514,6 +514,30 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
             try testing.expectEqualSlices(u8, &source, &opened);
             tag[0] ^= 1;
             try expectFailedOpenZero(kernel, &opened, &ciphertext, tag, ad, nonce, key);
+
+            // The IFMA 4x path computes the r powers on the first call and
+            // reloads them on a later call; that only happens with AAD of at
+            // least four blocks followed by a multi-block ciphertext.
+            var large_aad: [1000]u8 = undefined;
+            for (&large_aad, 0..) |*byte, i| byte.* = @truncate(i *% 23 +% 5);
+            for ([_]usize{ 64, 65, 127, 1000 }) |large_ad_len| {
+                const large_ad = large_aad[0..large_ad_len];
+                for ([_]usize{ 32, 33, 4096 }) |len| {
+                    Reference.encrypt(
+                        expected_ciphertext[0..len],
+                        &expected_tag,
+                        source[0..len],
+                        large_ad,
+                        nonce,
+                        key,
+                    );
+                    encryptKernel(kernel, ciphertext[0..len], &tag, source[0..len], large_ad, nonce, key);
+                    try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
+                    try testing.expectEqualSlices(u8, &expected_tag, &tag);
+                    try decryptKernel(kernel, opened[0..len], ciphertext[0..len], tag, large_ad, nonce, key);
+                    try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
+                }
+            }
         }
     }
 }
