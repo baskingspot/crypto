@@ -285,6 +285,52 @@ pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
     return mldsa_supported and @hasDecl(c, "OSSL_PKEY_PARAM_ML_DSA_SEED");
 }
 
+pub fn mldsaPublicFromSeed(
+    parameter_set: MldsaParameterSet,
+    seed: *const [32]u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    errqEnter();
+    defer errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSignSupports(set))
+            mldsaPublicFromSeedSet(set, seed, out)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaPublicFromSeedSet(
+    comptime set: MldsaParameterSet,
+    seed: *const [32]u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    const expected = @as(usize, set.publicKeyLen());
+    if (out.len < expected) return error.BufferTooShort;
+
+    const ctx = c.EVP_PKEY_CTX_new_from_name(null, mldsaName(set), null) orelse
+        return error.LibcryptoFailed;
+    defer c.EVP_PKEY_CTX_free(ctx);
+    if (c.EVP_PKEY_fromdata_init(ctx) != 1) return error.LibcryptoFailed;
+
+    var key: ?*pkey = null;
+    defer c.EVP_PKEY_free(key);
+    var params = [2]c.OSSL_PARAM{
+        c.OSSL_PARAM_construct_octet_string(
+            c.OSSL_PKEY_PARAM_ML_DSA_SEED,
+            @constCast(seed),
+            seed.len,
+        ),
+        c.OSSL_PARAM_construct_end(),
+    };
+    if (c.EVP_PKEY_fromdata(ctx, &key, c.EVP_PKEY_KEYPAIR, &params) != 1 or key == null)
+        return error.LibcryptoFailed;
+    var len: usize = expected;
+    if (c.EVP_PKEY_get_raw_public_key(key.?, out.ptr, &len) != 1 or len != expected)
+        return error.LibcryptoFailed;
+    return out[0..len];
+}
+
 /// FIPS 204 ML-DSA.Sign, pure mode with the empty context string. `seed` is
 /// the 32-byte FIPS 204 private seed, loaded through the provider API; the
 /// provider RNG hedges each signature, so the output is not deterministic.

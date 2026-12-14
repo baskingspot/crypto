@@ -3,6 +3,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const backend = @import("../backend.zig");
+const backend_native = @import("native.zig");
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const fixtures = @import("fixtures");
 
@@ -296,13 +297,32 @@ test "backend.mldsa: context-bound signing verifies" {
     var out: [4627]u8 = undefined;
     const signature = try backend.mldsa.signWithContext(set, &seed, "message", "ctx", &out);
 
-    const Mldsa = std.crypto.sign.mldsa.MLDSA44;
-    const keypair = try Mldsa.KeyPair.generateDeterministic(seed);
-    const public_key = keypair.public_key.toBytes();
+    var pk_buf: backend.mldsa.PublicKeyBuffer = undefined;
+    const public_key = try backend.mldsa.publicFromSeed(set, &seed, &pk_buf);
 
-    try backend.mldsa.verifyWithContext(set, &public_key, "message", signature, "ctx");
+    try backend.mldsa.verifyWithContext(set, public_key, "message", signature, "ctx");
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.mldsa.verifyWithContext(set, &public_key, "message", signature, "other"),
+        backend.mldsa.verifyWithContext(set, public_key, "message", signature, "other"),
     );
+}
+
+test "backend.mldsa: publicFromSeed matches fixtures and native across all sets" {
+    inline for (std.enums.values(backend.mldsa.ParameterSet)) |set| {
+        if (comptime !backend.mldsa.supportsSign(set)) return error.SkipZigTest;
+        const fixture = mldsaSignFixture(set);
+        const expected_len = @as(usize, set.publicKeyLen());
+
+        var buf: backend.mldsa.PublicKeyBuffer = undefined;
+        try testing.expectError(
+            error.BufferTooShort,
+            backend.mldsa.publicFromSeed(set, fixture.seed, buf[0 .. expected_len - 1]),
+        );
+        const derived = try backend.mldsa.publicFromSeed(set, fixture.seed, buf[0..expected_len]);
+        try testing.expectEqualSlices(u8, fixture.public_key, derived);
+
+        var native_buf: backend.mldsa.PublicKeyBuffer = undefined;
+        const native_pk = try backend_native.mldsaPublicFromSeed(set, fixture.seed, &native_buf);
+        try testing.expectEqualSlices(u8, native_pk, derived);
+    }
 }

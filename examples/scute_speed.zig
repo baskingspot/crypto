@@ -563,14 +563,13 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
 
     // ML-DSA-44, ML-DSA-65, ML-DSA-87
     inline for (.{
-        .{ crypto.mldsa.ParameterSet.mldsa44, std.crypto.sign.mldsa.MLDSA44, "ml-dsa-44 sign", "ml-dsa-44 verify" },
-        .{ crypto.mldsa.ParameterSet.mldsa65, std.crypto.sign.mldsa.MLDSA65, "ml-dsa-65 sign", "ml-dsa-65 verify" },
-        .{ crypto.mldsa.ParameterSet.mldsa87, std.crypto.sign.mldsa.MLDSA87, "ml-dsa-87 sign", "ml-dsa-87 verify" },
+        .{ crypto.mldsa.ParameterSet.mldsa44, "ml-dsa-44 sign", "ml-dsa-44 verify" },
+        .{ crypto.mldsa.ParameterSet.mldsa65, "ml-dsa-65 sign", "ml-dsa-65 verify" },
+        .{ crypto.mldsa.ParameterSet.mldsa87, "ml-dsa-87 sign", "ml-dsa-87 verify" },
     }) |case| {
         const set = case[0];
-        const std_mldsa = case[1];
-        const sign_name = case[2];
-        const verify_name = case[3];
+        const sign_name = case[1];
+        const verify_name = case[2];
         const seed: crypto.mldsa.Seed = @splat(0x42);
 
         if (crypto.mldsa.supportsSign(set) and matchesFilter(sign_name, filters)) {
@@ -587,9 +586,8 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         }
 
         if (crypto.mldsa.supports(set) and crypto.mldsa.supportsSign(set) and matchesFilter(verify_name, filters)) {
-            // Dogfood gap: crypto.mldsa exposes sign + verify but no publicFromSeed yet.
-            const kp = try std_mldsa.KeyPair.generateDeterministic(seed);
-            const pk = kp.public_key.toBytes();
+            var pk_buf: crypto.mldsa.PublicKeyBuffer = undefined;
+            const pk = try crypto.mldsa.publicFromSeed(set, &seed, &pk_buf);
             var sig_buf: crypto.mldsa.SignatureBuffer = undefined;
             const sample_sig = try crypto.mldsa.sign(set, &seed, msg, &sig_buf);
 
@@ -599,7 +597,7 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 msg: []const u8,
                 sig: []const u8,
             };
-            var state: State = .{ .set = set, .pk = &pk, .msg = msg, .sig = sample_sig };
+            var state: State = .{ .set = set, .pk = pk, .msg = msg, .sig = sample_sig };
             const t = measure(struct {
                 fn f(s: *State) u8 {
                     crypto.mldsa.verify(s.set, s.pk, s.msg, s.sig) catch unreachable;

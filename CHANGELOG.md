@@ -7,6 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `crypto.mldsa.publicFromSeed` derives raw FIPS 204 public-key bytes from a 32-byte seed across native, OpenSSL 3.5/4.1, AWS-LC, and BoringSSL (#38).
 - `crypto.sha2.Sha512` is now exposed on the libcrypto backends (`openssl`, `aws-lc`, `boringssl`) in addition to `native` (#36).
 - `crypto.sign` supports Ed25519 on native, OpenSSL 3.5/4.1, AWS-LC, and
   BoringSSL: raw-seed and raw-public key construction, public-key extraction,

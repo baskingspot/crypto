@@ -170,6 +170,40 @@ pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
     return mldsa_supported and @hasDecl(c, "EVP_PKEY_from_private_seed");
 }
 
+pub fn mldsaPublicFromSeed(
+    parameter_set: MldsaParameterSet,
+    seed: *const [32]u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    compat.errqEnter();
+    defer compat.errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSignSupports(set))
+            mldsaPublicFromSeedSet(set, seed, out)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaPublicFromSeedSet(
+    comptime set: MldsaParameterSet,
+    seed: *const [32]u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    const expected = @as(usize, set.publicKeyLen());
+    if (out.len < expected) return error.BufferTooShort;
+    const key = c.EVP_PKEY_from_private_seed(
+        mldsaAlgorithm(set),
+        seed,
+        seed.len,
+    ) orelse return error.LibcryptoFailed;
+    defer c.EVP_PKEY_free(key);
+    var len: usize = expected;
+    if (c.EVP_PKEY_get_raw_public_key(key, out.ptr, &len) != 1 or len != expected)
+        return error.LibcryptoFailed;
+    return out[0..len];
+}
+
 /// FIPS 204 ML-DSA.Sign, pure mode, with the caller's context string.
 /// BoringSSL loads the 32-byte seed through the `EVP_PKEY_ALG` constructor and
 /// signs through the same one-shot EVP sequence as OpenSSL. The library RNG

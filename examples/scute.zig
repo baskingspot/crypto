@@ -786,28 +786,18 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
             try emitKeypair(io, "ed25519", &seed, &pub_bytes, prefix);
         },
         .@"ml-dsa-44", .@"ml-dsa-65", .@"ml-dsa-87" => {
+            const set: crypto.mldsa.ParameterSet = switch (alg) {
+                .@"ml-dsa-44" => .mldsa44,
+                .@"ml-dsa-65" => .mldsa65,
+                .@"ml-dsa-87" => .mldsa87,
+                else => unreachable,
+            };
             var seed: crypto.mldsa.Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
             crypto.entropy.fill(&seed);
-            // Dogfood gap: crypto.mldsa does not yet expose publicFromSeed.
-            switch (alg) {
-                .@"ml-dsa-44" => {
-                    const kp = try std.crypto.sign.mldsa.MLDSA44.KeyPair.generateDeterministic(seed);
-                    const pk = kp.public_key.toBytes();
-                    try emitKeypair(io, "ml-dsa-44", &seed, &pk, prefix);
-                },
-                .@"ml-dsa-65" => {
-                    const kp = try std.crypto.sign.mldsa.MLDSA65.KeyPair.generateDeterministic(seed);
-                    const pk = kp.public_key.toBytes();
-                    try emitKeypair(io, "ml-dsa-65", &seed, &pk, prefix);
-                },
-                .@"ml-dsa-87" => {
-                    const kp = try std.crypto.sign.mldsa.MLDSA87.KeyPair.generateDeterministic(seed);
-                    const pk = kp.public_key.toBytes();
-                    try emitKeypair(io, "ml-dsa-87", &seed, &pk, prefix);
-                },
-                else => unreachable,
-            }
+            var pk_buf: crypto.mldsa.PublicKeyBuffer = undefined;
+            const pk = try crypto.mldsa.publicFromSeed(set, &seed, &pk_buf);
+            try emitKeypair(io, @tagName(alg), &seed, pk, prefix);
         },
     }
     return 0;

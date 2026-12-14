@@ -379,6 +379,25 @@ pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
     return true;
 }
 
+pub fn mldsaPublicFromSeed(
+    parameter_set: MldsaParameterSet,
+    seed: *const [32]u8,
+    out: []u8,
+) MldsaSignError![]const u8 {
+    switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| {
+            const M = switch (set) {
+                .mldsa44 => mldsa_native.MLDSA44,
+                .mldsa65 => mldsa_native.MLDSA65,
+                .mldsa87 => mldsa_native.MLDSA87,
+            };
+            if (out.len < M.public_key_length) return error.BufferTooShort;
+            out[0..M.public_key_length].* = M.publicKeyFromSeed(seed);
+            return out[0..M.public_key_length];
+        },
+    }
+}
+
 /// FIPS 204 ML-DSA.Sign, pure mode, with the caller's context string. `seed`
 /// is the 32-byte FIPS 204 private seed. Every backend hedges: the libcrypto
 /// provider draws its own randomness, and native draws 32 bytes from the

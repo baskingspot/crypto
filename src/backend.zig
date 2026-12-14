@@ -504,6 +504,23 @@ pub const mldsa = struct {
         return Impl.mldsaSignSupports(parameter_set);
     }
 
+    pub const PublicKeyError = error{
+        BufferTooShort,
+        LibcryptoFailed,
+    };
+
+    /// FIPS 204 ML-DSA.KeyGen_internal public key derivation from a 32-byte seed.
+    /// Deterministic across every backend.
+    pub fn publicFromSeed(
+        parameter_set: MldsaParameterSet,
+        seed: *const Seed,
+        out: []u8,
+    ) PublicKeyError![]const u8 {
+        const pub_len = @as(usize, parameter_set.publicKeyLen());
+        if (out.len < pub_len) return error.BufferTooShort;
+        return Impl.mldsaPublicFromSeed(parameter_set, seed, out[0..pub_len]);
+    }
+
     /// FIPS 204 ML-DSA.Sign, pure mode, empty context string.
     pub fn sign(
         parameter_set: MldsaParameterSet,
