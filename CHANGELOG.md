@@ -104,6 +104,7 @@ All notable changes to crypto are recorded here. The format follows
 ### Fixed
 
 - Native aarch64 AES-GCM carries the kernel bit length in 64 bits, preventing overflow for messages of 512 MiB or more on ILP32 targets (#45).
+- Native RSA private-key loading rejects composite or equal factors and an inconsistent `e*d`, and RSA-PSS signing performs at most two blinding-inverse exponentiations instead of 128 (#46).
 - Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - The native DER reader rejects an element whose declared length overruns the
   buffer, and a dispatch element after the version is checked for presence.
