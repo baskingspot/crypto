@@ -9,8 +9,10 @@ nothing automatically.
 
 ## The claim
 
-The libcrypto backends are the production path. `native` is for development and
-iteration: no independent security review exists. AES-128-GCM, AES-256-GCM,
+The libcrypto backends are the reference implementation. `native` is the
+production target, not a development shim: it is held to the same conformance,
+constant-time, fuzzing, and security-review standard, and the independent
+security review is the remaining gate to graduation. AES-128-GCM, AES-256-GCM,
 and ChaCha20-Poly1305 on aarch64 (Linux, macOS) and x86_64 Linux use hardware
 kernels, including OpenSSL's AVX512F ChaCha20 and AVX512-IFMA/base-2^26 Poly1305
 paths on capable x86_64 CPUs (#12, #17, #21, #27). Native SHA-256 uses SHA-NI
