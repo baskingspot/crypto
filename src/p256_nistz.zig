@@ -337,9 +337,7 @@ fn inverseSquareMont(r: *FieldElement, in: *const FieldElement) void {
 }
 
 fn affineX(result: *const Point, out: *[32]u8) error{IdentityElement}!void {
-    var is_zero = ct.isZero(&result.z);
-    ct.declassify(&is_zero);
-    if (is_zero != 0) return error.IdentityElement;
+    if (ct.declassifyValue(ct.isZero(&result.z) != 0)) return error.IdentityElement;
 
     var z_inv2: FieldElement = undefined;
     inverseSquareMont(&z_inv2, &result.z);
@@ -354,9 +352,7 @@ fn affineX(result: *const Point, out: *[32]u8) error{IdentityElement}!void {
 }
 
 fn affineSec1(result: *const Point) error{IdentityElement}![65]u8 {
-    var is_zero = ct.isZero(&result.z);
-    ct.declassify(&is_zero);
-    if (is_zero != 0) return error.IdentityElement;
+    if (ct.declassifyValue(ct.isZero(&result.z) != 0)) return error.IdentityElement;
 
     var z_inv2: FieldElement = undefined;
     inverseSquareMont(&z_inv2, &result.z);

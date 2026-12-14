@@ -333,12 +333,8 @@ fn applyPrivate(
         // A non-coprime candidate has no inverse and Euler's theorem yields
         // zero. Check the inverse as well, then retry with a fresh factor;
         // the attempt bound is explicit.
-        var inv_zero = inverse.isZero();
-        ct.declassify(&inv_zero);
-        if (inv_zero) continue;
-        var inv_ok = key.n.mul(candidate, inverse).eql(key.n.one());
-        ct.declassify(&inv_ok);
-        if (!inv_ok) continue;
+        if (ct.declassifyValue(inverse.isZero())) continue;
+        if (!ct.declassifyValue(key.n.mul(candidate, inverse).eql(key.n.one()))) continue;
         r = candidate;
         r_inverse = inverse;
         found_inverse = true;

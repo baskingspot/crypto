@@ -139,9 +139,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                     // RFC 6979 rejection bit (probability ~2^-32 for P-256)
                     // reveals only whether the DRBG candidate fell outside
                     // [1, q-1], not its value.
-                    var valid = isValidScalarBe(&self.v);
-                    ct.declassify(&valid);
-                    if (!valid) {
+                    if (!ct.declassifyValue(isValidScalarBe(&self.v))) {
                         self.reject();
                         continue;
                     }
@@ -174,9 +172,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
             nonce_mode: NonceMode,
         ) Error![]const u8 {
             // RFC 6979 §2.2 — x is non-zero and below the group order.
-            var key_valid = isValidScalarBe(secret_key);
-            ct.declassify(&key_valid);
-            if (!key_valid) return error.InvalidPrivateKey;
+            if (!ct.declassifyValue(isValidScalarBe(secret_key))) return error.InvalidPrivateKey;
             var x = scalarFromCanonicalBe(secret_key.*);
             defer wipe(&x);
 
@@ -218,9 +214,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 // `R = k*G` whose reduction mod q is emitted directly as `r`.
                 ct.declassify(&xs);
                 const r = reduce(xs);
-                var r_zero = r.isZero();
-                ct.declassify(&r_zero);
-                if (r_zero) {
+                if (ct.declassifyValue(r.isZero())) {
                     generator.reject();
                     continue;
                 }
@@ -229,9 +223,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 var zrs = h.add(r.mul(x));
                 defer wipe(&zrs);
                 const s = k_inv.mul(zrs);
-                var s_zero = s.isZero();
-                ct.declassify(&s_zero);
-                if (s_zero) {
+                if (ct.declassifyValue(s.isZero())) {
                     generator.reject();
                     continue;
                 }

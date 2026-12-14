@@ -15,8 +15,8 @@
             .lazy = true,
         },
         .stdx = .{
-            .url = "git+https://github.com/baskingspot/stdx#195fa15df98fde3085d5f0458181a3409b857bf6",
-            .hash = "stdx-0.8.0-CcWegnDBFwCX5tgP4EZdcQ9sErsDo6qXH96t56fQWUtY",
+            .url = "https://baskingspot.dev/stdx/v0.9.0.tar.gz",
+            .hash = "stdx-0.9.0-CcWegtThFwARvox8LunoU1ss7b8GUI_gb_ci1qrwTxyJ",
         },
     },
     .paths = .{

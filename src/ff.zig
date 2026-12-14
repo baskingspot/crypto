@@ -1148,7 +1148,7 @@ const ct = struct {
         for (x.limbsConst(), y.limbsConst()) |x_limb, y_limb| {
             c = @truncate((x_limb -% y_limb -% c) >> t_bits);
         }
-        return stdx.ct.valueBarrier(@as(Limb, 0) -% @as(Limb, c));
+        return stdx.ct.mask(Limb, c != 0);
     }
 
     // All ones when `x >= y`, zero otherwise, behind a compiler value barrier.

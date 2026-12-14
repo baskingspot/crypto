@@ -100,31 +100,7 @@ const Params = struct {
     ctilde_size: usize,
 };
 
-inline fn maskFromBit(comptime T: type, bit: u1) T {
-    return @as(T, 0) -% @as(T, bit);
-}
-
-inline fn u32LtMask(a: u32, b: u32) u32 {
-    return ct.lt(a, b);
-}
-
-inline fn u32LeMask(a: u32, b: u32) u32 {
-    return ~ct.lt(b, a);
-}
-
-inline fn u32GeMask(a: u32, b: u32) u32 {
-    return ~ct.lt(a, b);
-}
-
-inline fn u32GtMask(a: u32, b: u32) u32 {
-    return ct.lt(b, a);
-}
-
-inline fn u32EqMask(a: u32, b: u32) u32 {
-    return ct.eq(a, b);
-}
-
-inline fn signMask(val: u32) u32 {
+inline fn rawSignMask(val: u32) u32 {
     return @bitCast(@as(i32, @bitCast(val)) >> 31);
 }
 
@@ -136,7 +112,7 @@ inline fn le2Q(x: u32) u32 {
 
 inline fn le2qModQ(x: u32) u32 {
     const r = x -% Q;
-    return r +% (signMask(r) & Q);
+    return r +% (rawSignMask(r) & Q);
 }
 
 inline fn modQ(x: u32) u32 {
@@ -197,7 +173,7 @@ fn computeInvZetas() [N]u32 {
 inline fn power2Round(a: u32) struct { a0_plus_q: u32, a1: u32 } {
     var a0 = a & ((1 << D) - 1);
     a0 -%= (1 << (D - 1)) + 1;
-    a0 +%= signMask(a0) & (1 << D);
+    a0 +%= rawSignMask(a0) & (1 << D);
     a0 -%= (1 << (D - 1)) - 1;
     return .{
         .a0_plus_q = Q +% a0,
@@ -213,19 +189,19 @@ inline fn decompose(a: u32, comptime gamma2: u32) struct { a0_plus_q: u32, a1: u
         a1 &= 15;
     } else if (alpha == 190464) {
         a1 = (a1 * 11275 + (1 << 23)) >> 24;
-        a1 ^= ct.valueBarrier(signMask(43 -% a1)) & a1;
+        a1 ^= ct.signMask(43 -% a1) & a1;
     } else {
         @compileError("unsupported gamma2/alpha value");
     }
     var a0_plus_q = a -% a1 * alpha;
-    a0_plus_q +%= ct.valueBarrier(signMask(a0_plus_q -% (Q - 1) / 2)) & Q;
+    a0_plus_q +%= ct.signMask(a0_plus_q -% (Q - 1) / 2) & Q;
     return .{ .a0_plus_q = a0_plus_q, .a1 = a1 };
 }
 
 inline fn makeHint(z0: u32, r1: u32, comptime gamma2: u32) u32 {
-    const cond1 = u32LeMask(z0, gamma2);
-    const cond2 = u32GtMask(z0, Q - gamma2);
-    const cond3 = u32EqMask(z0, Q - gamma2) & u32EqMask(r1, 0);
+    const cond1 = ct.le(z0, gamma2);
+    const cond2 = ct.gt(z0, Q - gamma2);
+    const cond3 = ct.eq(z0, Q - gamma2) & ct.eq(r1, @as(u32, 0));
     return (~(cond1 | cond2 | cond3)) & 1;
 }
 
@@ -249,7 +225,7 @@ fn useHint(rp: u32, hint: u32, comptime gamma2: u32) u32 {
 
 inline fn centeredToPositive(val: u32, comptime gamma1: u32) u32 {
     var result = gamma1 -% val;
-    result +%= signMask(result) & Q;
+    result +%= rawSignMask(result) & Q;
     return result;
 }
 
@@ -364,7 +340,7 @@ const Poly = struct {
             const x: i32 = half_q - @as(i32, @intCast(p.cs[i]));
             const abs_x = x ^ (x >> 31);
             const norm: u32 = @intCast(half_q - abs_x);
-            acc |= u32GeMask(norm, bound);
+            acc |= ct.ge(norm, bound);
         }
         return acc;
     }
@@ -775,9 +751,9 @@ fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
             const idx = j * 2 + half;
             const t = nibbles[half];
             const ok: u16 = if (eta == 2)
-                @truncate(u32LeMask(t, 14) & 1)
+                @truncate(ct.le(t, @as(u32, 14)) & 1)
             else
-                @truncate(u32LeMask(t, 8) & 1);
+                @truncate(ct.le(t, @as(u32, 8)) & 1);
             const val: u16 = if (eta == 2)
                 @truncate(t -% ((205 * t) >> 10) * 5)
             else
@@ -828,14 +804,11 @@ fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
     for (0..N) |i| p.cs[i] = Q + eta - @as(u32, entries[i] & 0xf);
 
     const total_valid: u32 = @intCast(batch_nibbles - invalid_count);
-    var enough = ct.valueBarrier(u32GeMask(total_valid, N)) != 0;
-    ct.declassify(&enough);
-    if (!enough) {
+    if (!ct.declassifyValue(ct.valueBarrier(ct.ge(total_valid, @as(u32, N))) != 0)) {
         @branchHint(.unlikely);
         // Probability < 10^-20; finish any remaining tail coefficients if
         // an astronomically biased stream ever occurred.
-        var pos: usize = total_valid;
-        ct.declassify(&pos);
+        var pos: usize = ct.declassifyValue(total_valid);
         var extra: [keccak.Shake256.block_length]u8 = undefined;
         defer crypto.secureZero(u8, &extra);
         while (pos < N) {
@@ -843,9 +816,7 @@ fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
             for (extra) |byte| {
                 const nibs = [2]u32{ @as(u32, byte) & 15, @as(u32, byte) >> 4 };
                 inline for (nibs) |t| {
-                    var ok = if (eta == 2) t <= 14 else t <= 8;
-                    ct.declassify(&ok);
-                    if (ok and pos < N) {
+                    if (ct.declassifyValue(if (eta == 2) t <= 14 else t <= 8) and pos < N) {
                         p.cs[pos] = if (eta == 2)
                             Q + eta - (t -% ((205 * t) >> 10) * 5)
                         else
@@ -916,7 +887,7 @@ fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
         const byte: u32 = raw;
         const step_v = ct.valueBarrier(step);
         const i_cur: u32 = @as(u32, N - tau) + step_v;
-        const accept_mask: u32 = ct.valueBarrier(u32LtMask(step_v, tau) & u32LeMask(byte, i_cur));
+        const accept_mask: u32 = ct.valueBarrier(ct.lt(step_v, @as(u32, tau)) & ct.le(byte, i_cur));
         const accept_v: V8 = @splat(accept_mask);
         const step_splat: V8 = @splat(step_v);
         const byte_v: V8 = @splat(byte);
@@ -926,26 +897,21 @@ fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
             const eq_mask: V8 = @select(u32, idx_v == step_splat, @as(V8, @splat(0xffffffff)), @as(V8, @splat(0)));
             const m = accept_v & eq_mask;
             const cur: V8 = chosen[k..][0..8].*;
-            chosen[k..][0..8].* = (byte_v & m) | (cur & ~m);
+            chosen[k..][0..8].* = ct.select(m, byte_v, cur);
         }
         step = step_v + (accept_mask & 1);
     }
 
-    var enough = ct.valueBarrier(u32EqMask(step, tau)) != 0;
-    ct.declassify(&enough);
-    if (!enough) {
+    if (!ct.declassifyValue(ct.valueBarrier(ct.eq(step, @as(u32, tau))) != 0)) {
         @branchHint(.unlikely);
-        var cur: usize = step;
-        ct.declassify(&cur);
+        var cur: usize = ct.declassifyValue(step);
         var extra: [keccak.Shake256.block_length]u8 = undefined;
         defer crypto.secureZero(u8, &extra);
         while (cur < tau) {
             h.squeeze(&extra);
             for (extra) |raw| {
                 const i_cur: u32 = @intCast((N - tau) + cur);
-                var ok = @as(u32, raw) <= i_cur;
-                ct.declassify(&ok);
-                if (ok and cur < tau) {
+                if (ct.declassifyValue(@as(u32, raw) <= i_cur) and cur < tau) {
                     chosen[cur] = raw;
                     cur += 1;
                 }
@@ -960,7 +926,7 @@ fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
         const i: usize = (N - tau) + k;
         const b = ct.valueBarrier(chosen[k]);
         const sign_bit: u1 = @truncate(signs >> @intCast(k));
-        const new_val: u32 = ct.select(ct.valueBarrier(maskFromBit(u32, sign_bit)), Q - 1, 1);
+        const new_val: u32 = ct.select(ct.mask(u32, sign_bit != 0), Q - 1, 1);
 
         const b_v: V8 = @splat(b);
         const new_v: V8 = @splat(new_val);
@@ -971,10 +937,10 @@ fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
             const m: V8 = @select(u32, idx_v == b_v, all_ones, zero_v);
             const cur: V8 = p.cs[pos..][0..8].*;
             acc_v |= cur & m;
-            p.cs[pos..][0..8].* = (new_v & m) | (cur & ~m);
+            p.cs[pos..][0..8].* = ct.select(m, new_v, cur);
         }
         const val_b = @reduce(.Or, acc_v);
-        const eq_i = ct.valueBarrier(u32EqMask(b, @intCast(i)));
+        const eq_i = ct.valueBarrier(ct.eq(b, @as(u32, @intCast(i))));
         p.cs[i] = ct.select(eq_i, new_val, val_b);
     }
     return p;
@@ -1185,10 +1151,8 @@ fn MldsaImpl(comptime p: Params) type {
                     w0mcs2.exceedsMask(p.gamma2 - beta) |
                     z.exceedsMask(gamma1 - beta) |
                     ct0.exceedsMask(p.gamma2) |
-                    u32GtMask(hint_res.pop, p.omega);
-                var rejected = ct.valueBarrier(reject_mask) != 0;
-                ct.declassify(&rejected);
-                if (rejected) continue;
+                    ct.gt(hint_res.pop, @as(u32, p.omega));
+                if (ct.declassifyValue(ct.valueBarrier(reject_mask) != 0)) continue;
 
                 // Accepted signature components are public output.
                 ct.declassify(&c_tilde);
