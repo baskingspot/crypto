@@ -114,4 +114,4 @@ All notable changes to crypto are recorded here. The format follows
   `Proc-Type` probe are scoped to the correct elements and blocks.
 - Native aarch64 AES-128 key expansion now uses hardware instructions instead
   of secret-indexed S-box lookups (#15).
-- Native Linux builds without libc use the kernel `getrandom` syscall for entropy.
+- Entropy uses libc `arc4random_buf` where available and Linux `getrandom` otherwise; targets without either now fail at compile time instead of emitting a Linux syscall for the wrong kernel (#44).

@@ -29,6 +29,24 @@ test-qemu-sse:
 test-baseline:
     zig build test -Dcrypto=native -Dcpu=baseline --summary all
 
+[doc("Prove entropy rejects Windows instead of emitting a Linux syscall")]
+[group("test")]
+test-entropy-unsupported:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    expected='crypto entropy: unsupported target; requires libc arc4random_buf or Linux getrandom'
+    tmpdir="$(mktemp -d)"
+    trap 'rm -rf "$tmpdir"' EXIT
+    if output="$(zig build-obj src/entropy.zig -target x86_64-windows -femit-bin="$tmpdir/entropy.obj" 2>&1)"; then
+        printf 'error: x86_64-windows entropy build unexpectedly succeeded\n' >&2
+        exit 1
+    fi
+    printf '%s\n' "$output"
+    if ! grep -Fq "$expected" <<<"$output"; then
+        printf 'error: expected compile error not found: %s\n' "$expected" >&2
+        exit 1
+    fi
+
 [doc("Native suite in safe mode: exercises optimized codegen and ABI layouts")]
 [group("test")]
 test-safe:
