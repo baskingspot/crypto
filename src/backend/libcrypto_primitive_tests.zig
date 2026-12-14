@@ -562,6 +562,47 @@ test "backend.sign: ECDSA P-384 signatures verify natively and through libcrypto
     sig_buf[0] ^= 0xff;
 }
 
+// RFC 8032 §5 — both implementations produce the same deterministic bytes,
+// and each verifies the other's output through its own public-key handle.
+test "backend.sign: Ed25519 native/libcrypto differential" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    const seed: backend.sign.Ed25519Seed = hex(
+        "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    );
+    const message = "native/libcrypto Ed25519 differential";
+
+    var linked_private = try backend.sign.privateKeyFromEd25519Seed(&seed);
+    defer backend.sign.freeKey(&linked_private);
+    var native_private = try backend_native.privateKeyFromEd25519Seed(&seed);
+    defer backend_native.freeEcKey(&native_private);
+
+    var linked_buf: backend.sign.Ed25519SignatureBuffer = undefined;
+    var native_buf: backend.sign.Ed25519SignatureBuffer = undefined;
+    const linked_signature = try backend.sign.sign(
+        linked_private,
+        .ed25519,
+        message,
+        &linked_buf,
+        .random,
+    );
+    const native_signature = try backend_native.signatureSign(
+        native_private,
+        .ed25519,
+        message,
+        &native_buf,
+        .random,
+    );
+    try testing.expectEqualSlices(u8, native_signature, linked_signature);
+
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(linked_private);
+    var linked_public = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
+    defer backend.sign.freeKey(&linked_public);
+    var native_public = try backend_native.publicKeyFromEd25519Raw(&public_bytes);
+    defer backend_native.freeEcKey(&native_public);
+    try backend.sign.verify(linked_public, .ed25519, message, native_signature);
+    try backend_native.signatureVerify(native_public, .ed25519, message, linked_signature);
+}
+
 fn signEcdsaDigestWithLibcrypto(
     key: backend.sign.pkey,
     digest: []const u8,

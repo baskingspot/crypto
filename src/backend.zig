@@ -327,9 +327,15 @@ pub const sign = struct {
         std.crypto.sign.ecdsa.EcdsaP256Sha256.Signature.der_encoded_length_max;
     pub const max_ecdsa_p384_signature_len =
         std.crypto.sign.ecdsa.EcdsaP384Sha384.Signature.der_encoded_length_max;
+    pub const ed25519_seed_len = 32;
+    pub const ed25519_public_key_len = 32;
+    pub const ed25519_signature_len = 64;
     pub const max_signature_len = @max(max_ecdsa_p384_signature_len, rsa.max_modulus_len);
     pub const EcdsaP256SignatureBuffer = [max_ecdsa_p256_signature_len]u8;
     pub const EcdsaP384SignatureBuffer = [max_ecdsa_p384_signature_len]u8;
+    pub const Ed25519Seed = [ed25519_seed_len]u8;
+    pub const Ed25519PublicKey = [ed25519_public_key_len]u8;
+    pub const Ed25519SignatureBuffer = [ed25519_signature_len]u8;
     pub const SignatureBuffer = [max_signature_len]u8;
     /// A private key loaded from a file or from raw scalar bytes, minus what
     /// only one backend can name.
@@ -384,6 +390,20 @@ pub const sign = struct {
         return Impl.privateKeyFromP256Scalar(scalar);
     }
 
+    /// RFC 8410 §7 — construct an Ed25519 key directly from its 32-byte seed.
+    pub inline fn privateKeyFromEd25519Seed(seed: *const Ed25519Seed) Error!pkey {
+        return Impl.privateKeyFromEd25519Seed(seed);
+    }
+
+    /// Construct a verification key from the RFC 8032 raw public encoding.
+    pub inline fn publicKeyFromEd25519Raw(public_key: *const Ed25519PublicKey) Error!pkey {
+        return Impl.publicKeyFromEd25519Raw(public_key);
+    }
+
+    pub inline fn ed25519RawPublicKeyFromPrivate(key: pkey) Error!Ed25519PublicKey {
+        return Impl.ed25519RawPublicKeyFromPrivate(key);
+    }
+
     pub inline fn freeKey(key: *pkey) void {
         Impl.freeEcKey(key);
     }
@@ -396,6 +416,18 @@ pub const sign = struct {
         nonce_mode: NonceMode,
     ) SignError![]const u8 {
         return Impl.signatureSign(key, scheme, msg, out, nonce_mode);
+    }
+
+    /// Verify an Ed25519 signature with either a private or raw-public key.
+    /// Native also exposes its existing ECDSA and RSA verification through
+    /// this seam; the libcrypto lanes currently accept Ed25519 here.
+    pub inline fn verify(
+        key: pkey,
+        scheme: SignatureAlgorithm,
+        msg: []const u8,
+        signature: []const u8,
+    ) Error!void {
+        return Impl.signatureVerify(key, scheme, msg, signature);
     }
 };
 
@@ -590,6 +622,7 @@ test "primitive availability follows the active provider" {
         const expected = switch (scheme) {
             .ecdsa_p256_sha256, .ecdsa_p384_sha384 => true,
             .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => true,
+            .ed25519 => !approved_only,
             else => false,
         };
         try testing.expectEqual(expected, supportsScheme(scheme));

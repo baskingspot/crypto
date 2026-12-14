@@ -87,6 +87,116 @@ test "backend.x25519: RFC 7748 §6.1 mutual key agreement" {
     try testing.expectEqualSlices(u8, &expected_shared, &bob_shared);
 }
 
+// ---------------------------------------------------------------------------
+// Ed25519 — direct backend.sign facade
+// ---------------------------------------------------------------------------
+
+// RFC 8032 §7.1 TEST 1 — empty-message PureEdDSA known-answer vector.
+test "backend.sign: Ed25519 matches RFC 8032 TEST 1" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    const seed: backend.sign.Ed25519Seed = hex(
+        "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    );
+    const expected_public: backend.sign.Ed25519PublicKey = hex(
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    );
+    const expected_signature: backend.sign.Ed25519SignatureBuffer = hex(
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155" ++
+            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+    );
+
+    var private_key = try backend.sign.privateKeyFromEd25519Seed(&seed);
+    defer backend.sign.freeKey(&private_key);
+    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(private_key));
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(private_key);
+    try testing.expectEqualSlices(u8, &expected_public, &public_bytes);
+
+    var public_key = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
+    defer backend.sign.freeKey(&public_key);
+    // The general-purpose buffer is larger than Ed25519's fixed 64 bytes.
+    var signature: backend.sign.SignatureBuffer = undefined;
+    const signed = try backend.sign.sign(private_key, .ed25519, "", &signature, .random);
+    try testing.expectEqualSlices(u8, &expected_signature, signed);
+    try backend.sign.verify(private_key, .ed25519, "", signed);
+    try backend.sign.verify(public_key, .ed25519, "", signed);
+
+    var short: [backend.sign.ed25519_signature_len - 1]u8 = undefined;
+    try testing.expectError(
+        error.BufferTooShort,
+        backend.sign.sign(private_key, .ed25519, "", &short, .random),
+    );
+    try testing.expectError(
+        error.InvalidEncoding,
+        backend.sign.verify(public_key, .ed25519, "", &short),
+    );
+}
+
+// PureEdDSA is deterministic regardless of the ECDSA nonce-mode argument.
+// Verification rejects both a changed message and a different valid key.
+test "backend.sign: Ed25519 deterministic round-trip and rejection" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    const seed: backend.sign.Ed25519Seed = @splat(0x42);
+    const other_seed: backend.sign.Ed25519Seed = @splat(0x24);
+    const message = "deterministic Ed25519 facade round-trip";
+
+    var private_key = try backend.sign.privateKeyFromEd25519Seed(&seed);
+    defer backend.sign.freeKey(&private_key);
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(private_key);
+    var public_key = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
+    defer backend.sign.freeKey(&public_key);
+
+    var first_buf: backend.sign.Ed25519SignatureBuffer = undefined;
+    var second_buf: backend.sign.Ed25519SignatureBuffer = undefined;
+    const first = try backend.sign.sign(private_key, .ed25519, message, &first_buf, .random);
+    const second = try backend.sign.sign(
+        private_key,
+        .ed25519,
+        message,
+        &second_buf,
+        .deterministic,
+    );
+    try testing.expectEqualSlices(u8, first, second);
+    try backend.sign.verify(public_key, .ed25519, message, first);
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(public_key, .ed25519, "wrong message", first),
+    );
+
+    var other_private = try backend.sign.privateKeyFromEd25519Seed(&other_seed);
+    defer backend.sign.freeKey(&other_private);
+    const other_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(other_private);
+    var other_public = try backend.sign.publicKeyFromEd25519Raw(&other_bytes);
+    defer backend.sign.freeKey(&other_public);
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(other_public, .ed25519, message, first),
+    );
+}
+
+// RFC 8410 §3 and §7 — the existing PKCS#8 loaders remain valid signing-key
+// entry points, and PEM and DER produce the same raw public key.
+test "backend.sign: Ed25519 PKCS8 PEM and DER sign and verify" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    var pem_key = try backend.sign.privateKeyFromPem(fixtures.ed25519_key_pem);
+    defer backend.sign.freeKey(&pem_key);
+    var der_key = try backend.sign.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
+    defer backend.sign.freeKey(&der_key);
+    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(pem_key));
+    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(der_key));
+
+    const pem_public = try backend.sign.ed25519RawPublicKeyFromPrivate(pem_key);
+    const der_public = try backend.sign.ed25519RawPublicKeyFromPrivate(der_key);
+    try testing.expectEqualSlices(u8, &pem_public, &der_public);
+    var public_key = try backend.sign.publicKeyFromEd25519Raw(&der_public);
+    defer backend.sign.freeKey(&public_key);
+
+    const message = "Ed25519 PKCS8 loader";
+    var signature: backend.sign.Ed25519SignatureBuffer = undefined;
+    const signed = try backend.sign.sign(pem_key, .ed25519, message, &signature, .random);
+    try backend.sign.verify(der_key, .ed25519, message, signed);
+    try backend.sign.verify(public_key, .ed25519, message, signed);
+}
+
 // RFC 6979 A.2.5 — P-256/SHA-256, message "sample". The in-tree
 // deterministic signer must reproduce the RFC's r and s.
 test "backend.ecdsa: RFC 6979 A.2.5 P-256/SHA-256 deterministic signature" {
