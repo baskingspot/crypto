@@ -153,7 +153,7 @@ fn kernelPath() u8 {
         available_state.store(kernel_unavailable, .release);
         return kernel_unavailable;
     }
-    if (xgetbv0() & 0x6 != 0x6) {
+    if (cpu.xgetbv0() & 0x6 != 0x6) {
         available_state.store(kernel_unavailable, .release);
         return kernel_unavailable;
     }
