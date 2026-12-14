@@ -44,6 +44,20 @@ pub fn benchmarkP256Ecdh(b: *testingx.B) !void {
     }
 }
 
+pub fn benchmarkEd25519Sign(b: *testingx.B) !void {
+    const seed: crypto.sign.Ed25519Seed = @splat(0x42);
+    var key = try crypto.sign.privateKeyFromEd25519Seed(&seed);
+    defer crypto.sign.freeKey(&key);
+
+    var out: crypto.sign.Ed25519SignatureBuffer = undefined;
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    while (try b.loop()) {
+        const signature = try crypto.sign.sign(key, .ed25519, message, &out, .deterministic);
+        sink +%= signature[0];
+    }
+}
+
 pub fn benchmarkEcdsaP256Sign(b: *testingx.B) !void {
     var scalar: crypto.p256.Scalar = @splat(0);
     scalar[31] = 1;

@@ -130,6 +130,28 @@ test "ct memcheck: native X25519 public recovery and shared secret" {
     try testing.expectEqualSlices(u8, &expected_shared, &actual_shared);
 }
 
+test "ct memcheck: native Ed25519 key generation and signing" {
+    var seed: [32]u8 = @splat(0x42);
+    const msg = "memcheck ed25519";
+    const expected_kp = try crypto.sign.Ed25519.KeyPair.generateDeterministic(seed);
+    const expected_sig = try expected_kp.sign(msg, null);
+
+    classify(&seed);
+    var kp = try native.ed25519.keyPairFromSeed(&seed);
+    // The public key is stored in both halves of std's key pair. Signing
+    // compares those public copies before deriving the nonce.
+    declassify(&kp.public_key.bytes);
+    declassify(kp.secret_key.bytes[32..]);
+    var sig: [64]u8 = undefined;
+    _ = try native.ed25519.sign(&kp, msg, &sig);
+    // R is a public output point; S is public signature data as well.
+    declassify(sig[0..32]);
+    declassify(sig[32..]);
+
+    try testing.expectEqualSlices(u8, &expected_kp.public_key.toBytes(), &kp.public_key.toBytes());
+    try testing.expectEqualSlices(u8, &expected_sig.toBytes(), &sig);
+}
+
 test "ct memcheck: native ML-KEM-768 and ML-KEM-1024 decapsulation" {
     inline for (.{ mlkem_native.nist.MLKem768, mlkem_native.nist.MLKem1024 }) |Kem| {
         const seed: [64]u8 = @splat(0x31);

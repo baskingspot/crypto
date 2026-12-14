@@ -305,6 +305,52 @@ test "backend.sign: Ed25519 native/libcrypto differential" {
     try backend_native.signatureVerify(native_public, .ed25519, message, linked_signature);
 }
 
+test "backend.sign: Ed25519 native/libcrypto PKCS8 differential and rejection" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    const message = "native/libcrypto Ed25519 PKCS8 differential";
+
+    var linked_private = try backend.sign.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
+    defer backend.sign.freeKey(&linked_private);
+    var native_private = try backend_native.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
+    defer backend_native.freeEcKey(&native_private);
+
+    var linked_buf: backend.sign.Ed25519SignatureBuffer = undefined;
+    var native_buf: backend.sign.Ed25519SignatureBuffer = undefined;
+    const linked_signature = try backend.sign.sign(
+        linked_private,
+        .ed25519,
+        message,
+        &linked_buf,
+        .deterministic,
+    );
+    const native_signature = try backend_native.signatureSign(
+        native_private,
+        .ed25519,
+        message,
+        &native_buf,
+        .deterministic,
+    );
+    try testing.expectEqualSlices(u8, native_signature, linked_signature);
+
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(linked_private);
+    var linked_public = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
+    defer backend.sign.freeKey(&linked_public);
+    var native_public = try backend_native.publicKeyFromEd25519Raw(&public_bytes);
+    defer backend_native.freeEcKey(&native_public);
+    try backend.sign.verify(linked_public, .ed25519, message, native_signature);
+    try backend_native.signatureVerify(native_public, .ed25519, message, linked_signature);
+
+    native_buf[0] ^= 1;
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(linked_public, .ed25519, message, &native_buf),
+    );
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend_native.signatureVerify(native_public, .ed25519, message, &native_buf),
+    );
+}
+
 fn signEcdsaDigestWithLibcrypto(
     key: backend.sign.pkey,
     digest: []const u8,

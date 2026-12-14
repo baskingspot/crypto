@@ -17,6 +17,7 @@ const aes_gcm = @import("../aes_gcm_native.zig");
 const aes_gcm_x86_64 = @import("../aes_gcm_x86_64.zig");
 const chacha20_poly1305 = @import("../chacha20_poly1305_native.zig");
 const ecdsa = @import("../ecdsa.zig");
+const ed25519_native = @import("../ed25519.zig");
 const entropy = @import("../entropy.zig");
 const mldsa_native = @import("../mldsa_native.zig");
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
@@ -298,14 +299,13 @@ pub const ed25519 = struct {
     pub const VerifyError = error{ InvalidEncoding, SignatureVerificationFailed };
 
     pub fn keyPairFromSeed(seed: *const [seed_length]u8) GenerateError!KeyPair {
-        return KeyPair.generateDeterministic(seed.*);
+        return ed25519_native.keyPairFromSeed(seed.*);
     }
 
     /// RFC 8032 §5.1.6 — deterministic PureEdDSA over the complete message.
     pub fn sign(key: *const KeyPair, msg: []const u8, out: []u8) ed25519.SignError![]const u8 {
         if (out.len < signature_length) return error.BufferTooShort;
-        const signature = key.sign(msg, null) catch return error.SigningFailed;
-        out[0..signature_length].* = signature.toBytes();
+        ed25519_native.sign(key, msg, out[0..signature_length]) catch return error.SigningFailed;
         return out[0..signature_length];
     }
 
