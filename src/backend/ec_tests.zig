@@ -655,7 +655,6 @@ test "backend.sign: Ed25519 scheme rejects a non-Ed25519 key" {
     );
 }
 
-
 test "backend.sign: Ed25519 rejects the identity public key" {
     if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
     var raw_public: backend.sign.Ed25519PublicKey = @splat(0);
