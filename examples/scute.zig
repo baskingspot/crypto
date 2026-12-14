@@ -335,7 +335,7 @@ fn cmdDgst(gpa: Allocator, arena: Allocator, io: Io, args: *cli.Args) !u8 {
                 out.writeAll(
                     \\usage: scute dgst [--sha256|--sha384|--sha512] [--hmac <hex-key>] [file ...]
                     \\
-                    \\Reads stdin when no files are given. `--sha512` is available on native.
+                    \\Reads stdin when no files are given.
                     \\
                 );
                 return 0;
@@ -353,11 +353,6 @@ fn cmdDgst(gpa: Allocator, arena: Allocator, io: Io, args: *cli.Args) !u8 {
             }
         },
     };
-
-    if (alg == .sha512 and crypto.active != .native) {
-        err.print("scute dgst: --sha512 is only exposed by crypto.sha2 on the native backend\n", .{});
-        return 1;
-    }
 
     var key_buf: ?[]u8 = null;
     defer if (key_buf) |k| {
@@ -403,11 +398,7 @@ fn digestStream(
     switch (alg) {
         .sha256 => try digestWith(crypto.sha2.Sha256, reader, chunk, hmac_key, label),
         .sha384 => try digestWith(crypto.sha2.Sha384, reader, chunk, hmac_key, label),
-        .sha512 => {
-            if (comptime crypto.active == .native) {
-                try digestWith(crypto.sha2.Sha512, reader, chunk, hmac_key, label);
-            } else unreachable;
-        },
+        .sha512 => try digestWith(crypto.sha2.Sha512, reader, chunk, hmac_key, label),
     }
 }
 

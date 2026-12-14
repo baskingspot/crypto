@@ -4,16 +4,15 @@ const assert = std.debug.assert;
 const testing = std.testing;
 
 const backend = @import("../backend.zig");
-const backend_native = @import("native.zig");
 
 // ---------------------------------------------------------------------------
-// SHA-2 — backend.sha2 against std.crypto.hash.sha2 (#138)
+// SHA-2 — backend.sha2 against std.crypto.hash.sha2 (#138, #36)
 // ---------------------------------------------------------------------------
 
 const sha2_pairs = .{
     .{ backend.sha2.Sha256, std.crypto.hash.sha2.Sha256 },
     .{ backend.sha2.Sha384, std.crypto.hash.sha2.Sha384 },
-    .{ backend_native.sha2.Sha512, std.crypto.hash.sha2.Sha512 },
+    .{ backend.sha2.Sha512, std.crypto.hash.sha2.Sha512 },
 };
 
 fn sha2Input(buf: []u8, seed: u64) []u8 {

@@ -1,4 +1,4 @@
-//! SHA-256 and SHA-384 over the linked libcrypto.
+//! SHA-256, SHA-384, and SHA-512 over the linked libcrypto.
 //!
 //! `std.crypto.hash.sha2` picks its compression code at compile time from the
 //! target CPU features, so a `-Dcpu=baseline` build runs the software path on
@@ -52,6 +52,15 @@ pub const Sha384 = Sha2(.{
     .init = c.SHA384_Init,
     .update = c.SHA384_Update,
     .final = c.SHA384_Final,
+});
+
+pub const Sha512 = Sha2(.{
+    .Context = c.SHA512_CTX,
+    .digest_length = 64,
+    .block_length = 128,
+    .init = c.SHA512_Init,
+    .update = c.SHA512_Update,
+    .final = c.SHA512_Final,
 });
 
 fn Sha2(comptime f: anytype) type {

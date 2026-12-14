@@ -221,6 +221,7 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
     inline for (.{
         .{ "sha256", crypto.sha2.Sha256 },
         .{ "sha384", crypto.sha2.Sha384 },
+        .{ "sha512", crypto.sha2.Sha512 },
     }) |pair| {
         const name = pair[0];
         const hash_type = pair[1];
@@ -238,32 +239,6 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
                         var h = hash_type.init(.{});
                         h.update(s.data);
                         var digest: [hash_type.digest_length]u8 = undefined;
-                        h.final(&digest);
-                        return digest[0];
-                    }
-                }.f, io, duration_ns, &state);
-                out.print(" {d:>10.1}", .{t.mbPerSec(sz)});
-            }
-            out.print("\n", .{});
-            out.flush();
-        }
-    }
-
-    if (comptime crypto.active == .native) {
-        if (matchesFilter("sha512", filters)) {
-            if (!printed_header) {
-                printSizeHeader();
-                printed_header = true;
-            }
-            out.print("{s:<24}", .{"sha512"});
-            for (block_sizes) |sz| {
-                const HashState = struct { data: []const u8 };
-                var state: HashState = .{ .data = plain[0..sz] };
-                const t = measure(struct {
-                    fn f(s: *HashState) u8 {
-                        var h = crypto.sha2.Sha512.init(.{});
-                        h.update(s.data);
-                        var digest: [crypto.sha2.Sha512.digest_length]u8 = undefined;
                         h.final(&digest);
                         return digest[0];
                     }
