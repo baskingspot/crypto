@@ -120,6 +120,29 @@ pub fn kemKeygen(parameter_set: ParameterSet) Error!KemKey {
         error.LibcryptoFailed;
 }
 
+/// Deterministic FIPS 203 ML-KEM keypair from a 64-byte `d || z` seed.
+pub fn kemKeyFromSeed(parameter_set: ParameterSet, seed: *const [64]u8) Error!KemKey {
+    if (comptime !@hasDecl(c, "OSSL_PKEY_PARAM_ML_KEM_SEED")) return error.LibcryptoFailed;
+    errqEnter();
+    defer errqExit();
+    const ctx = c.EVP_PKEY_CTX_new_from_name(null, kemName(parameter_set), null) orelse
+        return error.LibcryptoFailed;
+    defer c.EVP_PKEY_CTX_free(ctx);
+    if (c.EVP_PKEY_fromdata_init(ctx) != 1) return error.LibcryptoFailed;
+    var key: ?*pkey = null;
+    var params = [2]c.OSSL_PARAM{
+        c.OSSL_PARAM_construct_octet_string(
+            c.OSSL_PKEY_PARAM_ML_KEM_SEED,
+            @constCast(seed),
+            seed.len,
+        ),
+        c.OSSL_PARAM_construct_end(),
+    };
+    if (c.EVP_PKEY_fromdata(ctx, &key, c.EVP_PKEY_KEYPAIR, &params) != 1 or key == null)
+        return error.LibcryptoFailed;
+    return key.?;
+}
+
 /// Extract the raw ML-KEM encapsulation key.
 pub fn kemPublic(key: *const KemKey, out: []u8) Error![]u8 {
     errqEnter();

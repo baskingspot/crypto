@@ -116,7 +116,7 @@ fn run(init: std.process.Init) !u8 {
         .sign => cmdSign(gpa, io, &args),
         .verify => cmdVerify(gpa, io, &args),
         .@"key-inspect" => cmdKeyInspect(gpa, io, &args),
-        .kem => cmdKem(&args),
+        .kem => cmdKem(io, &args),
     };
 }
 
@@ -1244,23 +1244,32 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     return 0;
 }
 
-fn cmdKem(args: *cli.Args) !u8 {
+fn cmdKem(io: Io, args: *cli.Args) !u8 {
     var set: crypto.ParameterSet = .mlkem768;
-    var mode: enum { roundtrip, encap } = .roundtrip;
+    var mode: enum { roundtrip, keygen, encap, decap } = .roundtrip;
     var pub_hex: ?[]const u8 = null;
+    var secret_hex: ?[]const u8 = null;
+    var ct_hex: ?[]const u8 = null;
+    var prefix: ?[]const u8 = null;
 
     while (args.next()) |tok| switch (tok) {
         .positional => |p| {
             if (mem.eql(u8, p, "roundtrip")) {
                 mode = .roundtrip;
+            } else if (mem.eql(u8, p, "keygen")) {
+                mode = .keygen;
             } else if (mem.eql(u8, p, "encap")) {
                 mode = .encap;
+            } else if (mem.eql(u8, p, "decap")) {
+                mode = .decap;
             } else return 2;
         },
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute kem [--alg ml-kem-768|ml-kem-1024] [roundtrip | encap --pub <hex>]
+                    \\usage: scute kem [--alg ml-kem-768|ml-kem-1024]
+                    \\                 (roundtrip | keygen [--out <prefix>] |
+                    \\                  encap --pub <hex> | decap --secret <128-hex> --ct <hex>)
                     \\
                 );
                 return 0;
@@ -1273,6 +1282,12 @@ fn cmdKem(args: *cli.Args) !u8 {
                 } else return 2;
             } else if (opt.is("pub", 'p')) {
                 pub_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("secret", 'k')) {
+                secret_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("ct", 'c')) {
+                ct_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("out", 'o')) {
+                prefix = args.takeValue(opt) orelse return 2;
             } else {
                 err.print("scute kem: unknown option\n", .{});
                 return 2;
@@ -1312,6 +1327,16 @@ fn cmdKem(args: *cli.Args) !u8 {
             writeHex(&ss_dec);
             out.writeByte('\n');
         },
+        .keygen => {
+            var seed: crypto.kem.Seed = undefined;
+            defer std.crypto.secureZero(u8, &seed);
+            crypto.entropy.fill(&seed);
+            var key = try crypto.kem.kemKeyFromSeed(set, &seed);
+            defer crypto.kem.freeKey(&key);
+            var pub_buf: crypto.kem.PublicKeyBuffer = undefined;
+            const pub_bytes = try crypto.kem.kemPublic(&key, &pub_buf);
+            try emitKeypair(io, @tagName(set), &seed, pub_bytes, prefix);
+        },
         .encap => {
             const phex = pub_hex orelse {
                 err.print("scute kem encap: --pub <hex> is required\n", .{});
@@ -1331,6 +1356,29 @@ fn cmdKem(args: *cli.Args) !u8 {
             writeHex(enc.ciphertext);
             out.writeAll("\nshared_secret: ");
             writeHex(enc.secret);
+            out.writeByte('\n');
+        },
+        .decap => {
+            const shex = secret_hex orelse {
+                err.print("scute kem decap: --secret <128-hex> is required\n", .{});
+                return 2;
+            };
+            const chex = ct_hex orelse {
+                err.print("scute kem decap: --ct <hex> is required\n", .{});
+                return 2;
+            };
+            var seed: crypto.kem.Seed = undefined;
+            defer std.crypto.secureZero(u8, &seed);
+            try decodeHexFixed(shex, &seed);
+            var ct_buf: crypto.kem.CiphertextBuffer = undefined;
+            const ct_len = set.ciphertextLen();
+            try decodeHexFixed(chex, ct_buf[0..ct_len]);
+            var key = try crypto.kem.kemKeyFromSeed(set, &seed);
+            defer crypto.kem.freeKey(&key);
+            var ss: crypto.kem.SharedSecret = undefined;
+            defer std.crypto.secureZero(u8, &ss);
+            const secret = try crypto.kem.kemDecapsulate(set, &key, ct_buf[0..ct_len], &ss);
+            writeHex(secret);
             out.writeByte('\n');
         },
     }
@@ -1369,7 +1417,7 @@ fn writeHex(bytes: []const u8) void {
     var chunk: [256]u8 = undefined;
     var pos: usize = 0;
     while (pos < bytes.len) {
-        const take = @min(bytes.len - pos, chunk.len / 2);
+        const take: usize = @min(bytes.len - pos, chunk.len / 2);
         for (bytes[pos .. pos + take], 0..) |b, i| {
             chunk[i * 2] = hex_chars[b >> 4];
             chunk[i * 2 + 1] = hex_chars[b & 0x0f];

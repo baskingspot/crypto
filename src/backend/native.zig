@@ -593,7 +593,7 @@ fn MlKem(comptime parameter_set: ParameterSet) type {
     };
 }
 
-fn kemKeyFromSeed(comptime set: ParameterSet, seed: *const [64]u8) KemError!KemKey {
+fn kemKeyFromSeedSet(comptime set: ParameterSet, seed: *const [64]u8) KemError!KemKey {
     comptime assert(MlKem(set).seed_length == 64);
     const pair = MlKem(set).KeyPair.generateDeterministic(seed.*) catch
         return error.LibcryptoFailed;
@@ -608,22 +608,24 @@ pub fn kemKeygen(parameter_set: ParameterSet) KemError!KemKey {
     defer crypto.secureZero(u8, &seed);
     entropy.fill(&seed);
     return switch (parameter_set) {
-        .mlkem768 => kemKeyFromSeed(.mlkem768, &seed),
-        .mlkem1024 => kemKeyFromSeed(.mlkem1024, &seed),
+        .mlkem768 => kemKeyFromSeedSet(.mlkem768, &seed),
+        .mlkem1024 => kemKeyFromSeedSet(.mlkem1024, &seed),
     };
 }
 
-/// Deterministic key generation for differential vectors and caller tests.
-pub fn kemKeygenFromSeed(
+/// Deterministic FIPS 203 key generation from a 64-byte `d || z` seed.
+pub fn kemKeyFromSeed(
     parameter_set: ParameterSet,
     seed: *const [MlKem768.seed_length]u8,
 ) KemError!KemKey {
     comptime assert(MlKem768.seed_length == MlKem1024.seed_length);
     return switch (parameter_set) {
-        .mlkem768 => kemKeyFromSeed(.mlkem768, seed),
-        .mlkem1024 => kemKeyFromSeed(.mlkem1024, seed),
+        .mlkem768 => kemKeyFromSeedSet(.mlkem768, seed),
+        .mlkem1024 => kemKeyFromSeedSet(.mlkem1024, seed),
     };
 }
+
+pub const kemKeygenFromSeed = kemKeyFromSeed;
 
 fn kemPublicSet(
     comptime set: ParameterSet,

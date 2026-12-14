@@ -45,6 +45,17 @@ pub fn kemKeygen(parameter_set: ParameterSet) Error!KemKey {
         error.LibcryptoFailed;
 }
 
+/// Deterministic FIPS 203 ML-KEM keypair from a 64-byte `d || z` seed.
+pub fn kemKeyFromSeed(parameter_set: ParameterSet, seed: *const [64]u8) Error!KemKey {
+    compat.errqEnter();
+    defer compat.errqExit();
+    return c.EVP_PKEY_from_private_seed(
+        kemAlgorithm(parameter_set),
+        seed,
+        seed.len,
+    ) orelse error.LibcryptoFailed;
+}
+
 pub fn kemLoadPublic(
     parameter_set: ParameterSet,
     public_key: []const u8,

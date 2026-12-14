@@ -108,10 +108,13 @@ pub const kem = struct {
     pub const max_public_key_len = ParameterSet.max_public_key_len;
     pub const max_ciphertext_len = ParameterSet.max_ciphertext_len;
     pub const shared_secret_len = ParameterSet.shared_secret_len;
+    pub const seed_len = ParameterSet.seed_len;
     pub const PublicKeyBuffer = [max_public_key_len]u8;
     pub const CiphertextBuffer = [max_ciphertext_len]u8;
     pub const SharedSecret = [shared_secret_len]u8;
+    pub const Seed = [seed_len]u8;
     pub const kemKeygen = Impl.kemKeygen;
+    pub const kemKeyFromSeed = Impl.kemKeyFromSeed;
     pub const kemPublic = Impl.kemPublic;
 
     pub const Error = if (native_selected) backend_native.KemError else Impl.Error;

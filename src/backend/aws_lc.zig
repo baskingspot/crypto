@@ -6,6 +6,10 @@
 //! expose OpenSSL 3.x provider APIs (`EVP_PKEY_fromdata`, `OSSL_PARAM`). ECDSA
 //! signs in-tree.
 
+const std = @import("std");
+const crypto = std.crypto;
+const mem = std.mem;
+
 const c = @import("../c_openssl.zig").openssl;
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
@@ -42,6 +46,35 @@ pub fn kemKeygen(parameter_set: ParameterSet) Error!KemKey {
     var key: ?*c.EVP_PKEY = null;
     if (c.EVP_PKEY_keygen(ctx, &key) != 1) return error.LibcryptoFailed;
     return key.?;
+}
+
+/// Deterministic FIPS 203 ML-KEM keypair from a 64-byte `d || z` seed.
+/// AWS-LC 5.14 takes expanded `(ek, dk)` rather than a raw 64-byte seed, so
+/// this expands the seed via FIPS 203 KeyGen_internal and imports both halves.
+pub fn kemKeyFromSeed(parameter_set: ParameterSet, seed: *const [64]u8) Error!KemKey {
+    compat.errqEnter();
+    defer compat.errqExit();
+    switch (parameter_set) {
+        inline .mlkem768, .mlkem1024 => |set| {
+            const Kem = switch (set) {
+                .mlkem768 => crypto.kem.ml_kem.MLKem768,
+                .mlkem1024 => crypto.kem.ml_kem.MLKem1024,
+            };
+            var pair = Kem.KeyPair.generateDeterministic(seed.*) catch
+                return error.LibcryptoFailed;
+            defer crypto.secureZero(u8, mem.asBytes(&pair));
+            const ek = pair.public_key.toBytes();
+            var dk = pair.secret_key.toBytes();
+            defer crypto.secureZero(u8, &dk);
+            return c.EVP_PKEY_kem_new_raw_key(
+                kemNid(set),
+                &ek,
+                ek.len,
+                &dk,
+                dk.len,
+            ) orelse error.LibcryptoFailed;
+        },
+    }
 }
 
 pub fn kemLoadPublic(

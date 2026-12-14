@@ -8,6 +8,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const backend = @import("../backend.zig");
+const backend_native = @import("native.zig");
 
 test "backend.kem: oversized output buffers are sliced" {
     const set = backend.ParameterSet.mlkem768;
@@ -56,4 +57,37 @@ test "backend.kem: rejects a non-canonical encapsulation key" {
         backend.kem.kemLoadPublic(.mlkem768, bad[0..backend.ParameterSet.mlkem768.publicKeyLen()]),
     );
     try testing.expectError(error.LibcryptoFailed, backend.kem.kemLoadPublic(.mlkem1024, &bad));
+}
+
+test "backend.kem: kemKeyFromSeed matches native public key and decapsulates across all sets" {
+    var seed: backend.kem.Seed = undefined;
+    for (&seed, 0..) |*byte, i| byte.* = @truncate(0xa0 +% i);
+
+    inline for (.{ backend.ParameterSet.mlkem768, backend.ParameterSet.mlkem1024 }) |set| {
+        var key = try backend.kem.kemKeyFromSeed(set, &seed);
+        defer backend.kem.freeKey(&key);
+
+        var native_key = try backend_native.kemKeyFromSeed(set, &seed);
+        defer backend_native.freeKey(&native_key);
+
+        var pub_buf: backend.kem.PublicKeyBuffer = undefined;
+        var native_pub_buf: backend.kem.PublicKeyBuffer = undefined;
+        const pub_bytes = try backend.kem.kemPublic(&key, &pub_buf);
+        const native_pub_bytes = try backend_native.kemPublic(&native_key, &native_pub_buf);
+        try testing.expectEqualSlices(u8, native_pub_bytes, pub_bytes);
+
+        var peer = try backend.kem.kemLoadPublic(set, pub_bytes);
+        defer backend.kem.freeKey(&peer);
+        var ct_buf: backend.kem.CiphertextBuffer = undefined;
+        var ss_enc: backend.kem.SharedSecret = undefined;
+        const enc = try backend.kem.kemEncapsulate(set, &peer, &ct_buf, &ss_enc);
+
+        var ss_dec: backend.kem.SharedSecret = undefined;
+        const dec = try backend.kem.kemDecapsulate(set, &key, enc.ciphertext, &ss_dec);
+        try testing.expectEqualSlices(u8, enc.secret, dec);
+
+        var native_dec: backend.kem.SharedSecret = undefined;
+        const native_ss = try backend_native.kemDecapsulate(set, &native_key, enc.ciphertext, &native_dec);
+        try testing.expectEqualSlices(u8, enc.secret, native_ss);
+    }
 }
