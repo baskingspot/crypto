@@ -1,17 +1,18 @@
 //! Native DER, PEM, Ed25519, and RSA key-loader tests using committed fixtures.
+
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
 
+const fixtures = @import("fixtures");
+const hex = fixtures.hex;
 const stdx = @import("stdx");
 const buffer = stdx.buffer;
+
 const rsa = @import("../rsa.zig");
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
-const fixtures = @import("fixtures");
 const native = @import("native.zig");
-
-const hex = fixtures.hex;
 
 /// Concatenated PEM blocks with no separator, the shape `cat` and
 /// `openssl ecparam -genkey` produce.

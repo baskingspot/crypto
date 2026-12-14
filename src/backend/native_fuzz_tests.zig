@@ -10,7 +10,9 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const fixtures = @import("fixtures");
+
 const rsa = @import("../rsa.zig");
 const native = @import("native.zig");
 

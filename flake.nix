@@ -79,7 +79,6 @@
               packages =
                 packages
                 ++ [
-                  config.packages."ziglint-0-17"
                   pkgs.pkg-config
                 ]
                 ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.valgrind ];

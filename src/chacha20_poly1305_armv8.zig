@@ -7,14 +7,17 @@
 //!
 //! The assembly authenticates AAD and ciphertext while running ChaCha20. The
 //! AEAD API and authentication check stay here, as in AWS-LC's C composition.
+
 const std = @import("std");
-const builtin = @import("builtin");
 const crypto = std.crypto;
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
+const builtin = @import("builtin");
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
+
 const common = @import("chacha20_poly1305_native.zig");
 const cpu = @import("cpu.zig");
 

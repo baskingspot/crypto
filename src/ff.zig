@@ -11,12 +11,13 @@
 //! from BearSSL.
 
 const std = @import("std");
-const builtin = @import("builtin");
+const Endian = std.builtin.Endian;
+const assert = std.debug.assert;
 const math = std.math;
 const mem = std.mem;
 const testing = std.testing;
-const assert = std.debug.assert;
-const Endian = std.builtin.Endian;
+const builtin = @import("builtin");
+
 const stdx = @import("stdx");
 
 // A Limb is a single digit in a big integer.

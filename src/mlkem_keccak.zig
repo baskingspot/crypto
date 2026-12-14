@@ -3,14 +3,16 @@
 //! The sponge arithmetic and portable permutation are Zig's std implementation.
 //! Supported Linux targets dispatch once per permutation; other targets use the
 //! same portable permutation. The assembly has no allocation or hidden state.
+
 const std = @import("std");
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
-const cpu = @import("cpu.zig");
 
+const cpu = @import("cpu.zig");
 const armv8_compiled = cpu.aarch64_linux;
 const x86_64_compiled = cpu.x86_64_linux;
+
 pub const compiled = armv8_compiled or x86_64_compiled;
 
 extern fn baskingspot_keccak1600_permute_armv8(state: *[25]u64) callconv(.c) void;

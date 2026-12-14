@@ -4,15 +4,16 @@
 //! `openssl.zig`. Every outermost public entry point brackets its libcrypto
 //! calls with `errqEnter`/`errqExit` (see `openssl.zig` for the error-queue
 //! hygiene contract).
+
 const std = @import("std");
+
 const c = @import("../c_openssl.zig").openssl;
 const ecdsa = @import("../ecdsa.zig");
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const compat = @import("openssl.zig");
-
-const pkey = compat.pkey;
 const errqEnter = compat.errqEnter;
 const errqExit = compat.errqExit;
+const pkey = compat.pkey;
 
 pub const SignatureError = error{
     BufferTooShort,

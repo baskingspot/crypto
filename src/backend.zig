@@ -2,24 +2,26 @@
 //!
 //! The default `native` backend selects pure-Zig primitives and does not import
 //! the facade. `auto` detects the libcrypto family from its headers.
+
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
 const mem = std.mem;
+const testing = std.testing;
 const build_options = @import("build_options");
+
+const encrypted_key = @import("backend/encrypted_key.zig");
+const backend_native = @import("backend/native.zig");
+const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
+const rsa = @import("rsa.zig");
+
+pub const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
+pub const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
+pub const CurveId = @import("types.zig").CurveId;
+pub const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
 
 pub const native_selected = build_options.crypto == .native;
 // ziglint-ignore: Z028 — native must not resolve the libcrypto module import.
 const c_openssl = if (native_selected) struct {} else @import("c_openssl.zig");
-
-pub const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
-const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
-const rsa = @import("rsa.zig");
-pub const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
-pub const CurveId = @import("types.zig").CurveId;
-pub const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
-const backend_native = @import("backend/native.zig");
-const encrypted_key = @import("backend/encrypted_key.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
 const backend_aws_lc = if (native_selected) struct {} else @import("backend/aws_lc.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
@@ -207,11 +209,13 @@ pub const p256 = struct {
     }
 
     /// One fixed-base multiplication, SEC1-encoded.
+    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn publicFromSecret(secret: *const Scalar) Error!PublicKey {
         return Impl.p256PublicFromSecret(secret);
     }
 
     /// The scalar alone, for ECDH.
+    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn ecdhKeyFromSecret(secret: *const Scalar) Error!pkey {
         return Impl.p256EcdhKeyFromSecret(secret);
     }
@@ -288,6 +292,7 @@ pub const aead = struct {
         ctx.* = undefined;
     }
 
+    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn encrypt(
         ctx: *Context,
         ciphertext: []u8,
@@ -305,6 +310,7 @@ pub const aead = struct {
         return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
     }
 
+    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn decrypt(
         ctx: *Context,
         plaintext: []u8,
@@ -443,6 +449,7 @@ pub const sign = struct {
     /// ECDSA P-256/P-384, RSA-PSS SHA-256, and Ed25519 verify on every lane.
     /// Every lane uses the strict std Ed25519 verifier, including its rejection
     /// of identity and small-order results.
+    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn verify(
         key: pkey,
         scheme: SignatureAlgorithm,
@@ -485,12 +492,14 @@ pub const mldsa = struct {
     };
 
     /// Comptime-known. False when the selected headers lack the symbols.
+    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn supports(parameter_set: MldsaParameterSet) bool {
         return Impl.mldsaSupports(parameter_set);
     }
 
     /// Comptime-known. False when the selected headers lack the signing
     /// loader or its seed parameter.
+    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn supportsSign(parameter_set: MldsaParameterSet) bool {
         return Impl.mldsaSignSupports(parameter_set);
     }

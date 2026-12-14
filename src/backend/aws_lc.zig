@@ -5,23 +5,23 @@
 //! the OpenSSL-compatible legacy API in `openssl.zig`, because AWS-LC does not
 //! expose OpenSSL 3.x provider APIs (`EVP_PKEY_fromdata`, `OSSL_PARAM`). ECDSA
 //! signs in-tree.
+
 const c = @import("../c_openssl.zig").openssl;
+const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
+const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const common = @import("boringssl_common.zig");
 const compat = @import("openssl.zig");
-const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
-const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 
-pub const supportsAlg = compat.supportsAlg;
-pub const supportsCurve = compat.supportsCurve;
-pub const supportsScheme = compat.supportsScheme;
-pub const supportsParameterSet = compat.supportsParameterSet;
-
-pub const Error = compat.Error;
-pub const pkey = compat.pkey;
-pub const EcKey = compat.EcKey;
 pub const KemKey = common.KemKey;
 pub const KemPeerKey = common.KemPeerKey;
 pub const kemPublic = common.kemPublic;
+pub const EcKey = compat.EcKey;
+pub const Error = compat.Error;
+pub const pkey = compat.pkey;
+pub const supportsAlg = compat.supportsAlg;
+pub const supportsCurve = compat.supportsCurve;
+pub const supportsParameterSet = compat.supportsParameterSet;
+pub const supportsScheme = compat.supportsScheme;
 
 fn kemNid(parameter_set: ParameterSet) c_int {
     return switch (parameter_set) {

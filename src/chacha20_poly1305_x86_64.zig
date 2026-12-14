@@ -8,25 +8,26 @@
 //! The SSE and AVX2 assembly authenticates while running ChaCha20. AVX-512
 //! uses OpenSSL's separate ChaCha20 and Poly1305 entry points, composed here
 //! with RFC 8439 padding. The AEAD API and authentication check stay in Zig.
+
 const std = @import("std");
 const crypto = std.crypto;
-const mem = std.mem;
 const assert = std.debug.assert;
-const testing = std.testing;
 const print = std.debug.print;
+const mem = std.mem;
+const testing = std.testing;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
+
 const common = @import("chacha20_poly1305_native.zig");
-const cpu = @import("cpu.zig");
-
-pub const compiled = cpu.x86_64_linux;
-
-pub const tag_length = common.tag_length;
-pub const nonce_length = common.nonce_length;
-pub const key_length = common.key_length;
-
 const OpenData = common.OpenData;
 const SealData = common.SealData;
+const cpu = @import("cpu.zig");
+
+pub const key_length = common.key_length;
+pub const nonce_length = common.nonce_length;
+pub const tag_length = common.tag_length;
+pub const compiled = cpu.x86_64_linux;
 
 extern fn baskingspot_chacha20_poly1305_open_sse(
     out_plaintext: [*]u8,

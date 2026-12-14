@@ -1,8 +1,8 @@
 //! ML-KEM key generation, encapsulation, and decapsulation. The key handles
 //! are created once; the loop measures the primitive operation.
 
-const testingx = @import("testingx");
 const crypto = @import("crypto");
+const testingx = @import("testingx");
 
 fn keygen(b: *testingx.B, parameter_set: crypto.ParameterSet) !void {
     var public_buf: crypto.kem.PublicKeyBuffer = undefined;

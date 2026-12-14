@@ -8,9 +8,10 @@
 //! bit position 0..7 across all 16 bytes (column-major: byte `4*col + row` is
 //! bit `4*col + row` of each plane). Every S-box evaluation computes `x^254` in
 //! `GF(2^8) / (x^8 + x^4 + x^3 + x + 1)` with pure bitwise arithmetic.
+
 const std = @import("std");
-const assert = std.debug.assert;
 const crypto = std.crypto;
+const assert = std.debug.assert;
 const math = std.math;
 const mem = std.mem;
 const testing = std.testing;

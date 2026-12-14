@@ -7,14 +7,16 @@
 //! selection rule are in the archive comment in `fixtures/aead.txtar`.
 
 const std = @import("std");
-const testing = std.testing;
-const mem = std.mem;
 const assert = std.debug.assert;
-const crypto = @import("root.zig");
-const acvp = @import("acvp.zig");
+const mem = std.mem;
+const testing = std.testing;
+
+const fixtures = @import("fixtures");
 const stdx = @import("stdx");
 const buffer = stdx.buffer;
-const fixtures = @import("fixtures");
+
+const acvp = @import("acvp.zig");
+const crypto = @import("root.zig");
 
 const max_plaintext = 408;
 const max_aad = 720;

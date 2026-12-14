@@ -604,8 +604,6 @@ fn modQ32(x: i32) i16 {
 const q_inv = invertMod(@as(i32, Q), R);
 const I16x8 = @Vector(8, i16);
 const I32x8 = @Vector(8, i32);
-const U16x8 = @Vector(8, u16);
-const U32x8 = @Vector(8, u32);
 
 fn montReduceVec(comptime lanes: usize, x: @Vector(lanes, i32)) @Vector(lanes, i16) {
     const Wide = @Vector(lanes, i32);
@@ -1690,31 +1688,6 @@ fn extendedEuclidean(comptime T: type, comptime a_: T, comptime b_: T) struct { 
     return .{ .gcd = a, .x = x0, .y = y0 };
 }
 
-/// Modular inversion: computes a^(-1) mod p
-/// Requires gcd(a,p) = 1. The result is normalized to the range [0, p).
-fn modularInverse(comptime T: type, comptime a: T, comptime p: T) T {
-    // Use a signed type for EEA computation
-    const type_info = @typeInfo(T);
-    const SignedT = if (type_info == .int and type_info.int.signedness == .unsigned)
-        @Int(.signed, type_info.int.bits)
-    else
-        T;
-
-    const a_signed = @as(SignedT, @intCast(a));
-    const p_signed = @as(SignedT, @intCast(p));
-
-    const r = extendedEuclidean(SignedT, a_signed, p_signed);
-    assert(r.gcd == 1);
-
-    // Normalize result to [0, p)
-    var result = r.x;
-    while (result < 0) {
-        result += p_signed;
-    }
-
-    return @intCast(result);
-}
-
 /// Modular exponentiation: computes a^s mod p using square-and-multiply algorithm.
 fn modularPow(comptime T: type, comptime a: T, s: T, comptime p: T) T {
     const type_info = @typeInfo(T);
@@ -1779,30 +1752,6 @@ test "bitMask and signMask helpers" {
 
     try testing.expectEqual(@as(u32, 0xFFFFFFFF), signMask(u32, 0x80000000)); // MSB set
     try testing.expectEqual(@as(u32, 0x00000000), signMask(u32, 0x7FFFFFFF)); // MSB clear
-}
-
-/// Montgomery reduction: for input x, returns y where y ≡ x*R^(-1) (mod q).
-/// This is a generic implementation parameterized by the modulus q, its inverse qInv,
-/// the Montgomery constant R, and the result bound.
-///
-/// For ML-DSA: R = 2^32, returns y < 2q
-/// For ML-KEM: R = 2^16, returns y in range (-q, q)
-fn montgomeryReduce(
-    comptime InT: type,
-    comptime OutT: type,
-    comptime q: comptime_int,
-    comptime qInv: comptime_int,
-    comptime r_bits: comptime_int,
-    x: InT,
-) OutT {
-    const mask = (@as(InT, 1) << r_bits) - 1;
-    const m_full = (x *% qInv) & mask;
-    const m: OutT = @truncate(m_full);
-
-    // ziglint-ignore: Z006 — retain the derived std implementation.
-    const yR = x -% @as(InT, m) * @as(InT, q);
-    const y_shifted = @as(@Int(.unsigned, @typeInfo(InT).Int.bits), @bitCast(yR)) >> r_bits;
-    return @bitCast(@as(@Int(.unsigned, @typeInfo(OutT).Int.bits), @truncate(y_shifted)));
 }
 
 /// Uniform sampling using SHAKE-128 with rejection sampling.

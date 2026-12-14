@@ -69,12 +69,12 @@ test-aws-lc-approved:
 test-boringssl:
     PKG_CONFIG_PATH="$CRYPTO_BORINGSSL_PKG_CONFIG_PATH" zig build test -Dcrypto=boringssl --summary all
 
-[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
+[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
     baskingspot-lint src build.zig
-    zig fmt --check src build.zig build.zig.zon
+    ziglint fmt --check src build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     actionlint
@@ -84,7 +84,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    zig fmt src build.zig build.zig.zon
+    ziglint fmt src build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     just --fmt

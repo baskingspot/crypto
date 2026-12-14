@@ -4,6 +4,7 @@
 //! rejects inputs larger than `std.math.maxInt(u32)` before any offset can
 //! narrow, and `next` validates definite minimal-length encoding and buffer
 //! bounds before delegating to `Element.parse`.
+
 const std = @import("std");
 const Certificate = std.crypto.Certificate;
 

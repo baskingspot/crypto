@@ -5,18 +5,21 @@
 //! x86_64 Linux when CPU and OS feature detection reports support. Every
 //! hardware state is a copyable value with no pointers or allocation; targets
 //! and CPUs without the required instructions retain `std.crypto.hash.sha2`.
+
 const std = @import("std");
-const mem = std.mem;
 const assert = std.debug.assert;
+const mem = std.mem;
 const testing = std.testing;
+
 const stdx = @import("stdx");
 const buffer = stdx.buffer;
-const cpu = @import("cpu.zig");
 
+const cpu = @import("cpu.zig");
 const armv8_compiled = cpu.aarch64_linux;
 const x86_64_compiled = cpu.x86_64_linux;
 
 pub const sha256_compiled = x86_64_compiled;
+
 pub const sha512_compiled = armv8_compiled or x86_64_compiled;
 
 extern fn baskingspot_sha256_block_data_order_shaext(

@@ -1,15 +1,16 @@
 //! Independent native/OpenSSL ML-KEM differential.
+
 const std = @import("std");
 const crypto = std.crypto;
+const MlKem768 = crypto.kem.ml_kem.MLKem768;
+const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
 const mem = std.mem;
 const testing = std.testing;
 
 const backend = @import("../backend.zig");
-const backend_native = @import("native.zig");
 const c_openssl = @import("../c_openssl.zig");
 const c = c_openssl.openssl;
-const MlKem768 = crypto.kem.ml_kem.MLKem768;
-const MlKem1024 = crypto.kem.ml_kem.MLKem1024;
+const backend_native = @import("native.zig");
 
 /// OpenSSL imports the exact expanded FIPS 203 decapsulation key that std
 /// derives from the native seed. The comparison therefore shares one key pair.

@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const backend = @import("../backend.zig");
 
 test "backend.kem: oversized output buffers are sliced" {

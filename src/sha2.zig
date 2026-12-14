@@ -33,6 +33,7 @@
 //!
 //! These types do not run at comptime. Comptime-constant digests (for
 //! example `Hash("")` in hkdf.zig) stay on std.
+
 const c = @import("c_openssl.zig").openssl;
 
 pub const Sha256 = Sha2(.{

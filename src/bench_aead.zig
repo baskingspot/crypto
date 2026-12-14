@@ -1,8 +1,8 @@
 //! AEAD seal and open at record sizes. The context is built once, outside the
 //! loop, which is how a record layer holds it for a key epoch.
 
-const testingx = @import("testingx");
 const crypto = @import("crypto");
+const testingx = @import("testingx");
 
 const max_len = 16 * 1024;
 const aad = "crypto bench aad";

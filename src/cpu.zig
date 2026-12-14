@@ -2,11 +2,12 @@
 //!
 //! Each hardware wrapper queries features lazily on first use and caches the
 //! result in an atomic so the hot path only performs an acquire load.
+
 const std = @import("std");
-const builtin = @import("builtin");
 const atomic = std.atomic;
 const elf = std.elf;
 const linux = std.os.linux;
+const builtin = @import("builtin");
 
 pub const aarch64_linux = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
 pub const x86_64_linux = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;

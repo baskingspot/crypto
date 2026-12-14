@@ -3,25 +3,24 @@
 //! Separated from `native.zig` so the key-parsing, PBES2/PBKDF2 decryption, and
 //! certificate key-pairing logic stays isolated from the primitive dispatch
 //! surface.
+
 const std = @import("std");
 const crypto = std.crypto;
+const P256 = crypto.ecc.P256;
+const P384 = crypto.ecc.P384;
 const mem = std.mem;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
 const aes_ct = @import("../aes_ct.zig");
 const der_codec = @import("../der.zig");
+const DerElement = der_codec.Element;
+const isContext = der_codec.isContext;
+const DerReader = der_codec.Reader;
 const rsa = @import("../rsa.zig");
 const encrypted_key = @import("encrypted_key.zig");
 const native = @import("native.zig");
-
-const P256 = crypto.ecc.P256;
-const P384 = crypto.ecc.P384;
-
-const DerElement = der_codec.Element;
-const DerReader = der_codec.Reader;
-const isContext = der_codec.isContext;
-
 const KeyLoadError = native.KeyLoadError;
 const pkey = native.pkey;
 

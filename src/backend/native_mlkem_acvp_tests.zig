@@ -8,13 +8,15 @@
 
 const std = @import("std");
 const crypto = std.crypto;
-const testing = std.testing;
 const mem = std.mem;
-const acvp = @import("../acvp.zig");
+const testing = std.testing;
+
 const fixtures = @import("fixtures");
-const backend_native = @import("native.zig");
-const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
+
+const acvp = @import("../acvp.zig");
 const ml_kem = @import("../mlkem_native.zig").nist;
+const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
+const backend_native = @import("native.zig");
 
 fn expectStdDifferential(comptime Native: type, comptime Reference: type, seed: [64]u8, m: [32]u8) !void {
     var native = try Native.KeyPair.generateDeterministic(seed);

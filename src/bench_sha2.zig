@@ -1,8 +1,8 @@
 //! SHA-2 over a full record and over a 4 KiB record. The backend's type
 //! follows `std.crypto.hash`, so the same calls compile on every lane.
 
-const testingx = @import("testingx");
 const crypto = @import("crypto");
+const testingx = @import("testingx");
 
 const max_len = 16 * 1024;
 

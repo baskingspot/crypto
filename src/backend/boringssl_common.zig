@@ -5,17 +5,21 @@
 //! to the OpenSSL-compatible legacy API in `openssl.zig`. ML-KEM and ML-DSA
 //! loaders diverge between the two forks and live in `aws_lc.zig` and
 //! `boringssl.zig`.
+
 const std = @import("std");
+const crypto = std.crypto;
 const assert = std.debug.assert;
 const activeTag = std.meta.activeTag;
-const crypto = std.crypto;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
+
 const c = @import("../c_openssl.zig").openssl;
-const compat = @import("openssl.zig");
 const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
+const compat = @import("openssl.zig");
 
 pub const Error = compat.Error;
+
 pub const KemKey = *c.EVP_PKEY;
 pub const KemPeerKey = *c.EVP_PKEY;
 

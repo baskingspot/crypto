@@ -9,15 +9,18 @@
 //! Derived from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988),
 //! crypto/fipsmodule/curve25519/curve25519_s2n_bignum_asm.c and
 //! third_party/s2n-bignum/s2n-bignum_aws-lc.h.
+
 const std = @import("std");
 const crypto = std.crypto;
 const testing = std.testing;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
-const cpu = @import("cpu.zig");
 
+const cpu = @import("cpu.zig");
 const aarch64_linux = cpu.aarch64_linux;
 const x86_64_linux = cpu.x86_64_linux;
+
 pub const compiled = aarch64_linux or x86_64_linux;
 
 const Variant = enum { generic, alt };

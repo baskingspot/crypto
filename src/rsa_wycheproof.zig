@@ -2,11 +2,13 @@
 //!
 //! Each case cites its upstream JSON file and tcId. Valid signatures must
 //! verify; invalid and acceptable-with-strict-DER cases must all reject.
+
 const std = @import("std");
 const print = std.debug.print;
 const testing = std.testing;
 
 const fixtures = @import("fixtures");
+
 const rsa = @import("rsa.zig");
 
 const Algorithm = enum { pkcs1, pss };

@@ -1,8 +1,8 @@
 //! X25519, P-256 ECDH, and ECDSA P-256. Keys are created once; the loop
 //! measures the scalar operation.
 
-const testingx = @import("testingx");
 const crypto = @import("crypto");
+const testingx = @import("testingx");
 
 const alice_secret: crypto.x25519.SecretKey = @splat(0x11);
 const bob_secret: crypto.x25519.SecretKey = @splat(0x22);

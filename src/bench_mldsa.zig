@@ -2,8 +2,9 @@
 //! seed; verification uses the public key derived from the same seed.
 
 const std = @import("std");
-const testingx = @import("testingx");
+
 const crypto = @import("crypto");
+const testingx = @import("testingx");
 
 const seed: crypto.mldsa.Seed = @splat(0x42);
 const message = "crypto bench ML-DSA";

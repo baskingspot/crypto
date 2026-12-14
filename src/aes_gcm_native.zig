@@ -5,14 +5,17 @@
 //! unused input blocks are undefined. Encrypting a zero-filled full batch here
 //! preserves the requested block's output without reading undefined memory.
 //! The GCM composition follows std.crypto's aes_gcm.zig.
+
 const std = @import("std");
 const crypto = std.crypto;
-const mem = std.mem;
 const assert = std.debug.assert;
 const print = std.debug.print;
+const mem = std.mem;
 const testing = std.testing;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
+
 const armv8 = @import("aes_gcm_armv8.zig");
 const x86_64 = @import("aes_gcm_x86_64.zig");
 

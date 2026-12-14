@@ -3,10 +3,12 @@
 //! Supported aarch64 and x86_64 Linux targets dispatch to hardware kernels
 //! when runtime feature detection allows them. Every other target retains
 //! `std.crypto.aead.chacha_poly.ChaCha20Poly1305`.
+
 const std = @import("std");
 const crypto = std.crypto;
 const assert = std.debug.assert;
 const testing = std.testing;
+
 const armv8 = @import("chacha20_poly1305_armv8.zig");
 const x86_64 = @import("chacha20_poly1305_x86_64.zig");
 

@@ -2,13 +2,14 @@
 //!
 //! This stays intentionally narrower than `std.Io`: callers stay Sans-I/O,
 //! while key generation needs only the local OS CSPRNG syscall.
+
 const std = @import("std");
+const c = std.c;
+const panic = std.debug.panic;
+const linux = std.os.linux;
+const posix = std.posix;
 const testing = std.testing;
 const builtin = @import("builtin");
-const c = std.c;
-const posix = std.posix;
-const linux = std.os.linux;
-const panic = std.debug.panic;
 
 /// Fill `buf` from the OS CSPRNG. Aborts the process if the OS CSPRNG is
 /// unavailable — an unrecoverable condition (arc4random_buf cannot fail;

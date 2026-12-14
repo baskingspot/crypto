@@ -3,23 +3,25 @@
 //! Verification uses the variable-time public exponent operation. Signing is a
 //! separate path: fixed-width secret exponentiation and multiplicative RSA
 //! blinding protect the private operation. No operation allocates.
+
 const std = @import("std");
-const build_options = @import("build_options");
 const crypto = std.crypto;
-const sha2_native = @import("sha2_native.zig");
-const mem = std.mem;
 const assert = std.debug.assert;
+const mem = std.mem;
 const testing = std.testing;
+const build_options = @import("build_options");
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
-
-const native_selected = build_options.crypto == .native;
-// ziglint-ignore: Z028 — native must not resolve the libcrypto SHA import.
-const libcrypto_sha2 = if (native_selected) struct {} else @import("sha2.zig");
 
 const der_codec = @import("der.zig");
 const entropy = @import("entropy.zig");
 const ff = @import("ff.zig");
+const sha2_native = @import("sha2_native.zig");
+
+const native_selected = build_options.crypto == .native;
+// ziglint-ignore: Z028 — native must not resolve the libcrypto SHA import.
+const libcrypto_sha2 = if (native_selected) struct {} else @import("sha2.zig");
 
 pub const min_modulus_bits = 2048;
 pub const max_modulus_bits = 4096;

@@ -3,12 +3,15 @@
 //! AAD, partial blocks, the length block, and authentication stay here, outside
 //! the assembly kernel, as in AWS-LC. The only payload loop is the checked-in
 //! translation in `src/asm/aes_gcm_armv8.S`.
+
 const std = @import("std");
 const crypto = std.crypto;
-const mem = std.mem;
 const assert = std.debug.assert;
+const mem = std.mem;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
+
 const cpu = @import("cpu.zig");
 
 pub const compiled = cpu.aarch64_linux;

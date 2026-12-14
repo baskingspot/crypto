@@ -4,10 +4,12 @@
 //! SHA-384. `Len` is in bits, as in the CAVP file; the message text is hex.
 
 const std = @import("std");
-const testing = std.testing;
 const mem = std.mem;
-const acvp = @import("acvp.zig");
+const testing = std.testing;
+
 const fixtures = @import("fixtures");
+
+const acvp = @import("acvp.zig");
 const backend = @import("backend.zig");
 
 const max_message = 16 * 1024;

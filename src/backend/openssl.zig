@@ -1,17 +1,19 @@
 //! OpenSSL backend primitive wrappers.
+
 const std = @import("std");
+const build_options = @import("build_options");
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
-const build_options = @import("build_options");
 const c_openssl = @import("../c_openssl.zig");
 const c = c_openssl.openssl;
-const sign_impl = @import("openssl_sign.zig");
-const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
+const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
 const CurveId = @import("../types.zig").CurveId;
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
+const sign_impl = @import("openssl_sign.zig");
 
 pub fn supportsAlg(algorithm: AeadAlgorithm) bool {
     if (build_options.crypto_approved_only) return algorithm != .chacha20_poly1305;

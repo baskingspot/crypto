@@ -1,9 +1,3 @@
-pub const Family = enum {
-    openssl,
-    @"aws-lc",
-    boringssl,
-};
-
 // The translated decls come from the openssl_c module (wrapper header
 // `src/openssl_c.h`, `b.addTranslateC` in `src/build/translate_c.zig`).
 // The wrapper's family dispatch happens in the C preprocessor over the same
@@ -14,6 +8,12 @@ pub const Family = enum {
 // branch. translate-c renders a valueless #define as an empty-string const,
 // so @hasDecl keeps working as the Zig-side mirror of that dispatch.
 const translated = @import("openssl_c");
+
+pub const Family = enum {
+    openssl,
+    @"aws-lc",
+    boringssl,
+};
 
 pub const family: Family = if (@hasDecl(translated, "OPENSSL_IS_AWSLC"))
     .@"aws-lc"

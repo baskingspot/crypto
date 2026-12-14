@@ -10,21 +10,23 @@
 //! crypto/fipsmodule/ec/p256-nistz.c. The variable-point driver uses a signed
 //! five-bit window and a sixteen-entry table of Jacobian points. Its affine
 //! conversion uses the same P-256 inversion addition chain as the reference.
+
 const std = @import("std");
-const assert = std.debug.assert;
 const crypto = std.crypto;
+const P256 = crypto.ecc.P256;
+const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
-const cpu = @import("cpu.zig");
 
-const P256 = crypto.ecc.P256;
+const cpu = @import("cpu.zig");
+const aarch64_linux = cpu.aarch64_linux;
+const x86_64_linux = cpu.x86_64_linux;
 const precomputed = @import("p256_nistz_table.zig");
 const AffinePoint = precomputed.AffinePoint;
 
-const aarch64_linux = cpu.aarch64_linux;
-const x86_64_linux = cpu.x86_64_linux;
 pub const compiled = aarch64_linux or x86_64_linux;
 
 pub const FieldElement = [4]u64;

@@ -11,13 +11,16 @@
 //! payload, and finalizes the partial multiply, length block, and tag. The
 //! AWS-LC SSE 6x path uses OpenSSL's batched GHASH and a four-block CTR tail;
 //! std remains the fallback on unsupported targets.
+
 const std = @import("std");
 const crypto = std.crypto;
-const mem = std.mem;
 const assert = std.debug.assert;
+const mem = std.mem;
 const testing = std.testing;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
+
 const cpu = @import("cpu.zig");
 
 pub const compiled = cpu.x86_64_linux;
@@ -512,7 +515,7 @@ pub fn encrypt(
     npub: [12]u8,
     key: anytype,
 ) void {
-    var cached = CachedKey.init(key);
+    var cached: CachedKey = .init(key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     encryptCached(ciphertext, tag, plaintext, ad, npub, &cached);
 }
@@ -525,7 +528,7 @@ pub fn decrypt(
     npub: [12]u8,
     key: anytype,
 ) crypto.errors.AuthenticationError!void {
-    var cached = CachedKey.init(key);
+    var cached: CachedKey = .init(key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     return decryptCached(plaintext, ciphertext, tag, ad, npub, &cached);
 }
@@ -538,7 +541,7 @@ test "x86_64 AES-GCM kernel is available on a capable host" {
 test "x86_64 batched GHASH matches iterated multiplication" {
     if (comptime !compiled) return error.SkipZigTest;
     if (kernelPath() != kernel_sse) return error.SkipZigTest;
-    var cached = CachedKey.init(@as([16]u8, @splat(0x42)));
+    var cached: CachedKey = .init(@as([16]u8, @splat(0x42)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var blocks: [16 * block_length]u8 = undefined;
     for (&blocks, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
@@ -559,7 +562,7 @@ test "x86_64 batched GHASH matches iterated multiplication" {
 test "x86_64 four-block CTR matches block encryption across wrap" {
     if (comptime !compiled) return error.SkipZigTest;
     if (kernelPath() != kernel_sse) return error.SkipZigTest;
-    var cached = CachedKey.init(@as([16]u8, @splat(0x24)));
+    var cached: CachedKey = .init(@as([16]u8, @splat(0x24)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     const input: [4 * block_length]u8 = @splat(0xa5);
     var counter: [block_length]u8 = @splat(0x5a);

@@ -9,11 +9,13 @@
 //! `expected = false` must be rejected.
 
 const std = @import("std");
-const testing = std.testing;
 const mem = std.mem;
+const testing = std.testing;
+
+const fixtures = @import("fixtures");
+
 const acvp = @import("../acvp.zig");
 const backend = @import("../backend.zig");
-const fixtures = @import("fixtures");
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 
 const max_message = 8192;
