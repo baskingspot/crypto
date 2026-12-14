@@ -97,7 +97,7 @@ memcheck:
 [doc("Fuzz the native key loaders with an iteration budget, for example `just fuzz 10M`. Uses the built-in test runner, which testingx does not replace in fuzz mode")]
 [group("test")]
 fuzz LIMIT="10M":
-    zig build fuzz -Doptimize=safe --fuzz={{ LIMIT }}
+    zig build fuzz -Doptimize=safe --fuzz={{ uppercase(LIMIT) }}
 
 [doc("Build the scute example CLI without running it")]
 [group("example")]
@@ -118,9 +118,11 @@ scute-openssl *ARGS:
 [group("ci")]
 check: test-native test-baseline test-safe test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-example lint
 
-[doc("Every backend's unit suite, lint, and same-host benchmark comparison")]
+[doc("Every backend's unit suite, lint, bounded parser fuzzing, and same-host benchmark comparison")]
 [group("ci")]
 ci: cpu check bench-compare
+    # 100k safe-mode iterations per CI lane bound the parser fuzz budget; use `just fuzz LIMIT` for longer local runs.
+    just fuzz 100k
 
 [doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=aead")]
 [group("bench")]
