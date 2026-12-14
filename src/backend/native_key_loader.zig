@@ -6,6 +6,8 @@
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 
 const der_codec = @import("../der.zig");
 const rsa = @import("../rsa.zig");
@@ -276,20 +278,19 @@ fn deriveKey(
 /// Returns the unpadded length when padding is valid, or `InvalidPassword`.
 pub fn unpadPkcs7(block: *const [16]u8, total_len: usize) KeyLoadError!usize {
     const pad = block[15];
-    const valid_low: u8 = (pad | (@as(u8, 0) -% pad)) >> 7;
-    const valid_high: u8 = 1 ^ @as(u8, @truncate((@as(u16, 16) -% pad) >> 15));
+    const valid_low = ct.isNonZero(pad);
+    const valid_high = ~ct.lt(@as(u8, 16), pad);
     var diff: u8 = 0;
     for (block, 0..) |byte, i| {
         const from_end: u8 = @intCast(16 - i);
-        const in_pad: u8 = @as(u8, @truncate((@as(u16, pad) -% from_end) >> 15)) -% 1;
+        const in_pad = ct.valueBarrier(~ct.lt(pad, from_end));
         diff |= (byte ^ pad) & in_pad;
     }
-    const diff_zero: u8 = 1 ^ ((diff | (@as(u8, 0) -% diff)) >> 7);
-    var valid: u8 = valid_low & valid_high & diff_zero;
-    crypto.timing_safe.declassify(&valid);
+    var valid = ct.valueBarrier(valid_low & valid_high & ct.isZero(diff));
+    ct.declassify(&valid);
     if (valid == 0) return error.InvalidPassword;
     var length: usize = total_len - pad;
-    crypto.timing_safe.declassify(&length);
+    ct.declassify(&length);
     return length;
 }
 

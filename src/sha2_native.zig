@@ -9,7 +9,8 @@ const std = @import("std");
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
-const buffer = @import("buffer.zig");
+const stdx = @import("stdx");
+const buffer = stdx.buffer;
 const cpu = @import("cpu.zig");
 
 const armv8_compiled = cpu.aarch64_linux;
@@ -143,7 +144,7 @@ fn HardwareSha2(
 
         const Hardware = struct {
             s: [8]Word align(16),
-            buf: buffer.BlockAccumulator(block_length) = .empty,
+            buf: buffer.Array(u8, block_length) = .empty,
             total_len: LengthInt = 0,
 
             fn init() Hardware {
@@ -158,12 +159,12 @@ fn HardwareSha2(
             fn update(d: *Hardware, b: []const u8) void {
                 var off: usize = 0;
 
-                if (!d.buf.isEmpty()) {
-                    const fill = d.buf.remaining();
+                if (d.buf.len != 0) {
+                    const fill = d.buf.remainingCapacity();
                     if (b.len >= fill) {
-                        d.buf.append(b[0..fill]);
-                        d.compress(&d.buf.bytes, 1);
-                        d.buf.reset();
+                        d.buf.appendSliceAssumeCapacity(b[0..fill]);
+                        d.compress(&d.buf.buffer, 1);
+                        d.buf.clear();
                         off = fill;
                     }
                 }
@@ -174,27 +175,26 @@ fn HardwareSha2(
                     off += blocks * block_length;
                 }
 
-                d.buf.append(b[off..]);
+                d.buf.appendSliceAssumeCapacity(b[off..]);
                 d.total_len += b.len;
             }
 
             fn final(d: *Hardware, out: *[digest_length]u8) void {
                 assert(d.buf.len < block_length);
-                @memset(d.buf.bytes[d.buf.len..], 0);
-                d.buf.bytes[d.buf.len] = 0x80;
-                d.buf.len += 1;
+                @memset(d.buf.unusedCapacitySlice(), 0);
+                d.buf.appendAssumeCapacity(0x80);
 
-                if (block_length - d.buf.len < length_bytes) {
-                    d.compress(&d.buf.bytes, 1);
-                    @memset(&d.buf.bytes, 0);
+                if (d.buf.remainingCapacity() < length_bytes) {
+                    d.compress(&d.buf.buffer, 1);
+                    @memset(&d.buf.buffer, 0);
                 }
                 mem.writeInt(
                     LengthInt,
-                    d.buf.bytes[block_length - length_bytes ..][0..length_bytes],
+                    d.buf.buffer[block_length - length_bytes ..][0..length_bytes],
                     d.total_len << 3,
                     .big,
                 );
-                d.compress(&d.buf.bytes, 1);
+                d.compress(&d.buf.buffer, 1);
 
                 inline for (0..digest_length / word_bytes) |i| {
                     mem.writeInt(Word, out[word_bytes * i ..][0..word_bytes], d.s[i], .big);

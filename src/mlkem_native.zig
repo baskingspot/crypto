@@ -112,6 +112,7 @@ const crypto = std.crypto;
 const errors = std.crypto.errors;
 const math = std.math;
 const mem = std.mem;
+const stdx = @import("stdx");
 const sha3 = @import("mlkem_keccak.zig");
 
 const RndGen = std.Random.DefaultPrng;
@@ -1435,24 +1436,15 @@ fn Mat(comptime k: u8) type {
     };
 }
 
-// Returns 0xff if a != b, 0x00 if a == b, with a compiler barrier so the
+// Returns 0xff if a != b, 0x00 if a == b, behind stdx.ct.valueBarrier so the
 // optimizer cannot lower the implicit-rejection select into a branch.
 fn ctneqMask(comptime len: usize, a: [len]u8, b: [len]u8) u8 {
-    var acc: u8 = 0;
-    for (a, b) |x, y| acc |= x ^ y;
-    var barrier: usize = acc;
-    asm (""
-        : [v] "+r" (barrier),
-    );
-    const nz: u8 = @truncate((barrier | (@as(usize, 0) -% barrier)) >> (@bitSizeOf(usize) - 1));
-    return @as(u8, 0) -% nz;
+    return stdx.ct.valueBarrier(stdx.ct.ne(&a, &b));
 }
 
 // Copy src into dst given mask = 0xff (leave dst unchanged given mask = 0x00).
 fn cmov(comptime len: usize, dst: *[len]u8, src: [len]u8, mask: u8) void {
-    for (0..len) |i| {
-        dst[i] ^= mask & (dst[i] ^ src[i]);
-    }
+    stdx.ct.selectBytes(mask, dst, &src, dst);
 }
 
 // Test helper: generates a random polynomial with each coefficient |x| ≤ q

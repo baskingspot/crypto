@@ -39,6 +39,7 @@ const x86_64_asm = [_][]const u8{
 const ModuleWiring = struct {
     target: Build.ResolvedTarget,
     build_options: *Build.Step.Options,
+    stdx_mod: *Build.Module,
     include_native_asm: bool,
     crypto_lib: ?[]const u8,
     openssl_c: ?*Build.Module,
@@ -60,6 +61,7 @@ fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget
 
 fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {
     mod.addOptions("build_options", wiring.build_options);
+    mod.addImport("stdx", wiring.stdx_mod);
     if (wiring.include_native_asm) addNativeAssembly(b, mod, wiring.target);
     if (wiring.crypto_lib) |lib| {
         mod.link_libc = true;
@@ -111,6 +113,9 @@ pub fn build(b: *Build) void {
     else
         null;
 
+    const stdx_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
+    const stdx_mod = stdx_dep.module("stdx");
+
     const mod = b.addModule("crypto", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -119,6 +124,7 @@ pub fn build(b: *Build) void {
     wireModule(b, mod, .{
         .target = target,
         .build_options = build_options,
+        .stdx_mod = stdx_mod,
         .include_native_asm = native_crypto,
         .crypto_lib = crypto_lib,
         .openssl_c = openssl_c,
@@ -144,6 +150,7 @@ pub fn build(b: *Build) void {
     wireModule(b, test_mod, .{
         .target = target,
         .build_options = build_options,
+        .stdx_mod = stdx_mod,
         .include_native_asm = true,
         .crypto_lib = crypto_lib,
         .openssl_c = openssl_c,
@@ -185,6 +192,12 @@ pub fn build(b: *Build) void {
         const memcheck_options = b.addOptions();
         memcheck_options.addOption(CryptoBackend, "crypto", .native);
         memcheck_options.addOption(bool, "crypto_approved_only", false);
+        const memcheck_stdx = b.createModule(.{
+            .root_source_file = stdx_dep.path("src/root.zig"),
+            .target = memcheck_target,
+            .optimize = .fast,
+            .valgrind = true,
+        });
         const memcheck_mod = b.createModule(.{
             .root_source_file = b.path("src/ct_memcheck_tests.zig"),
             .target = memcheck_target,
@@ -194,6 +207,7 @@ pub fn build(b: *Build) void {
         wireModule(b, memcheck_mod, .{
             .target = memcheck_target,
             .build_options = memcheck_options,
+            .stdx_mod = memcheck_stdx,
             .include_native_asm = true,
             .crypto_lib = null,
             .openssl_c = null,
@@ -233,6 +247,10 @@ pub fn build(b: *Build) void {
             })
         else
             null;
+        const bench_stdx = b.dependency("stdx", .{
+            .target = target,
+            .optimize = .fast,
+        }).module("stdx");
         const bench_mod = b.createModule(.{
             .root_source_file = b.path("src/root.zig"),
             .target = target,
@@ -241,6 +259,7 @@ pub fn build(b: *Build) void {
         wireModule(b, bench_mod, .{
             .target = target,
             .build_options = build_options,
+            .stdx_mod = bench_stdx,
             .include_native_asm = native_crypto,
             .crypto_lib = crypto_lib,
             .openssl_c = bench_openssl_c,

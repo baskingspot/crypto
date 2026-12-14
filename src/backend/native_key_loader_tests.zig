@@ -4,7 +4,8 @@ const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
 
-const buffer = @import("../buffer.zig");
+const stdx = @import("stdx");
+const buffer = stdx.buffer;
 const rsa = @import("../rsa.zig");
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const fixtures = @import("fixtures");
@@ -15,17 +16,17 @@ const hex = fixtures.hex;
 /// Concatenated PEM blocks with no separator, the shape `cat` and
 /// `openssl ecparam -genkey` produce.
 const PemFile = struct {
-    buf: buffer.Fixed(1024),
+    buf: buffer.Array(u8, 1024),
 
     const empty: PemFile = .{ .buf = .empty };
 
     fn add(self: *PemFile, block: []const u8) error{NoSpaceLeft}!void {
         try self.buf.appendSlice(mem.trimEnd(u8, block, "\n"));
-        try self.buf.appendByte('\n');
+        try self.buf.append('\n');
     }
 
     fn text(self: *const PemFile) []const u8 {
-        return self.buf.slice();
+        return self.buf.constSlice();
     }
 };
 
@@ -92,12 +93,12 @@ test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
     defer native.freeEcKey(&der_key);
     try testing.expect(try native.privateKeyPairsWithCertificate(der_key, &fixtures.server_cert_der));
 
-    var crlf: buffer.Fixed(512) = .empty;
+    var crlf: buffer.Array(u8, 512) = .empty;
     for (fixtures.native_p256_sec1_pem) |byte| {
-        if (byte == '\n') try crlf.appendByte('\r');
-        try crlf.appendByte(byte);
+        if (byte == '\n') try crlf.append('\r');
+        try crlf.append(byte);
     }
-    var pem_key = try native.privateKeyFromPem(crlf.slice());
+    var pem_key = try native.privateKeyFromPem(crlf.constSlice());
     defer native.freeEcKey(&pem_key);
     const der_public = try native.p256RawPublicKeyFromPrivate(der_key);
     const pem_public = try native.p256RawPublicKeyFromPrivate(pem_key);

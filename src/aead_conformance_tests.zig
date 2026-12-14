@@ -12,7 +12,8 @@ const mem = std.mem;
 const assert = std.debug.assert;
 const crypto = @import("root.zig");
 const acvp = @import("acvp.zig");
-const buffer = @import("buffer.zig");
+const stdx = @import("stdx");
+const buffer = stdx.buffer;
 const fixtures = @import("fixtures");
 
 const max_plaintext = 408;
@@ -21,11 +22,11 @@ const max_key = crypto.aead.max_key_len;
 const max_iv = crypto.aead.nonce_len;
 const max_tag = crypto.aead.tag_len;
 
-const KeyBuf = buffer.Fixed(max_key);
-const IvBuf = buffer.Fixed(max_iv);
-const PayloadBuf = buffer.Fixed(max_plaintext);
-const AadBuf = buffer.Fixed(max_aad);
-const TagBuf = buffer.Fixed(max_tag);
+const KeyBuf = buffer.Array(u8, max_key);
+const IvBuf = buffer.Array(u8, max_iv);
+const PayloadBuf = buffer.Array(u8, max_plaintext);
+const AadBuf = buffer.Array(u8, max_aad);
+const TagBuf = buffer.Array(u8, max_tag);
 
 const Header = struct {
     key_len: usize = 0,
@@ -95,7 +96,7 @@ fn runBlock(header: Header, block: Block, suite: crypto.AeadAlgorithm) !void {
     try testing.expect(block.has_aad);
     try testing.expect(block.has_ct);
 
-    var ctx = try crypto.aead.init(suite, block.key.slice());
+    var ctx = try crypto.aead.init(suite, block.key.constSlice());
     defer crypto.aead.deinit(&ctx);
 
     var sealed: [max_plaintext]u8 = undefined;
@@ -104,34 +105,34 @@ fn runBlock(header: Header, block: Block, suite: crypto.AeadAlgorithm) !void {
         &ctx,
         sealed[0..block.pt.len],
         &tag,
-        block.pt.slice(),
-        block.aad.slice(),
-        &block.iv.bytes,
+        block.pt.constSlice(),
+        block.aad.constSlice(),
+        &block.iv.buffer,
     );
-    try testing.expectEqualSlices(u8, block.ct.slice(), sealed[0..block.pt.len]);
-    try testing.expectEqualSlices(u8, &block.tag.bytes, &tag);
+    try testing.expectEqualSlices(u8, block.ct.constSlice(), sealed[0..block.pt.len]);
+    try testing.expectEqualSlices(u8, &block.tag.buffer, &tag);
 
     var opened: [max_plaintext]u8 = undefined;
     try crypto.aead.decrypt(
         &ctx,
         opened[0..block.ct.len],
-        block.ct.slice(),
-        &block.tag.bytes,
-        block.aad.slice(),
-        &block.iv.bytes,
+        block.ct.constSlice(),
+        &block.tag.buffer,
+        block.aad.constSlice(),
+        &block.iv.buffer,
     );
-    try testing.expectEqualSlices(u8, block.pt.slice(), opened[0..block.pt.len]);
+    try testing.expectEqualSlices(u8, block.pt.constSlice(), opened[0..block.pt.len]);
 
-    var bad_tag = block.tag.bytes;
+    var bad_tag = block.tag.buffer;
     bad_tag[0] ^= 1;
     @memset(opened[0..block.ct.len], 0xaa);
     try testing.expectError(error.AuthenticationFailed, crypto.aead.decrypt(
         &ctx,
         opened[0..block.ct.len],
-        block.ct.slice(),
+        block.ct.constSlice(),
         &bad_tag,
-        block.aad.slice(),
-        &block.iv.bytes,
+        block.aad.constSlice(),
+        &block.iv.buffer,
     ));
     for (opened[0..block.ct.len]) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }
@@ -177,20 +178,20 @@ fn runFile(text: []const u8, suite: crypto.AeadAlgorithm, expected: usize) !void
         if (!in_block) continue;
 
         if (acvp.field(line, "Key")) |value| {
-            block.key.len = try acvp.decodeInto(&block.key.bytes, value);
+            block.key.len = @intCast(try acvp.decodeInto(&block.key.buffer, value));
         } else if (acvp.field(line, "IV")) |value| {
-            block.iv.len = try acvp.decodeInto(&block.iv.bytes, value);
+            block.iv.len = @intCast(try acvp.decodeInto(&block.iv.buffer, value));
         } else if (acvp.field(line, "PT")) |value| {
-            block.pt.len = try acvp.decodeInto(&block.pt.bytes, value);
+            block.pt.len = @intCast(try acvp.decodeInto(&block.pt.buffer, value));
             block.has_pt = true;
         } else if (acvp.field(line, "AAD")) |value| {
-            block.aad.len = try acvp.decodeInto(&block.aad.bytes, value);
+            block.aad.len = @intCast(try acvp.decodeInto(&block.aad.buffer, value));
             block.has_aad = true;
         } else if (acvp.field(line, "CT")) |value| {
-            block.ct.len = try acvp.decodeInto(&block.ct.bytes, value);
+            block.ct.len = @intCast(try acvp.decodeInto(&block.ct.buffer, value));
             block.has_ct = true;
         } else if (acvp.field(line, "Tag")) |value| {
-            block.tag.len = try acvp.decodeInto(&block.tag.bytes, value);
+            block.tag.len = @intCast(try acvp.decodeInto(&block.tag.buffer, value));
         } else {
             return error.UnknownField;
         }
