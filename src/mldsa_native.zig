@@ -798,8 +798,7 @@ fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
             if (stride < 8) {
                 for (stride..batch_nibbles) |j| {
                     const src = entries[j];
-                    const cond: u1 = @intFromBool((src & move_test) == move_test);
-                    const m = maskFromBit(u16, cond);
+                    const m = ct.valueBarrier(ct.eq(src & move_test, move_test));
                     entries[j - stride] = ct.select(m, src, entries[j - stride]);
                     entries[j] = src & ~(m & valid_bit);
                 }
@@ -817,8 +816,7 @@ fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
                 }
                 while (j < batch_nibbles) : (j += 1) {
                     const src = entries[j];
-                    const cond: u1 = @intFromBool((src & move_test) == move_test);
-                    const m = maskFromBit(u16, cond);
+                    const m = ct.valueBarrier(ct.eq(src & move_test, move_test));
                     entries[j - stride] = ct.select(m, src, entries[j - stride]);
                     entries[j] = src & ~(m & valid_bit);
                 }
