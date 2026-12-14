@@ -111,15 +111,14 @@ pub const kem = struct {
     pub const kemKeygen = Impl.kemKeygen;
     pub const kemPublic = Impl.kemPublic;
 
+    pub const Error = if (native_selected) backend_native.KemError else Impl.Error;
+
     /// Load a peer's public key. Returns the handle by value so a failed load
     /// cannot leave a caller-held handle uninitialized and then freed.
-    const KemLoadResult = @typeInfo(@TypeOf(Impl.kemLoadPublic)).@"fn".return_type.?;
-    const KemLoadError = @typeInfo(KemLoadResult).error_union.error_set;
-
     pub inline fn kemLoadPublic(
         parameter_set: ParameterSet,
         public_key: []const u8,
-    ) KemLoadError!Impl.KemPeerKey {
+    ) Error!Impl.KemPeerKey {
         var key: Impl.KemPeerKey = undefined;
         try Impl.kemLoadPublic(parameter_set, public_key, &key);
         return key;
