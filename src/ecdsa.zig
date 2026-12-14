@@ -4,11 +4,13 @@
 //! P-384/SHA-384. `random` adds fresh OS entropy as RFC 6979 §3.6 additional
 //! data. `deterministic` omits it and produces the RFC's published answers.
 const std = @import("std");
+const build_options = @import("build_options");
 const crypto = std.crypto;
 const assert = std.debug.assert;
 const testing = std.testing;
 const mem = std.mem;
 const entropy = @import("entropy.zig");
+const p256_nistz = @import("p256_nistz.zig");
 
 pub const NonceMode = enum {
     random,
@@ -150,8 +152,20 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
             while (true) {
                 var k = generator.next();
                 defer wipe(&k);
-                const p = Curve.basePoint.mul(k.toBytes(.big), .big) catch unreachable;
-                const xs = p.affineCoordinates().x.toBytes(.big);
+                const k_bytes = k.toBytes(.big);
+                const xs = blk: {
+                    if (comptime build_options.crypto == .native and
+                        Curve == crypto.ecc.P256 and p256_nistz.compiled)
+                    {
+                        if (!@inComptime() and p256_nistz.available()) {
+                            var x_out: [32]u8 = undefined;
+                            p256_nistz.baseMulX(&k_bytes, &x_out) catch unreachable;
+                            break :blk x_out;
+                        }
+                    }
+                    const p = Curve.basePoint.mul(k_bytes, .big) catch unreachable;
+                    break :blk p.affineCoordinates().x.toBytes(.big);
+                };
                 const r = reduce(xs);
                 if (r.isZero()) {
                     generator.reject();

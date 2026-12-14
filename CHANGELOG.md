@@ -59,6 +59,8 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- Native P-256 public-key derivation (`p256.publicFromSecret`, `p256.rawPublicKeyFromPrivate`) and native ECDSA P-256 signing (`ecdsa.Ecdsa(P256, ...).sign`) now use AWS-LC's `p256-nistz` 7-bit fixed-base assembly on aarch64 and x86_64 Linux, cutting Neoverse-V3 ECDSA P-256 sign time from 111.8 us to 19.5 us (#26).
+- Native RSA private exponentiation now uses an in-tree constant-time finite-field module (`src/ff.zig`) backed by `stdx.ct` value barriers instead of `std.crypto.ff`, passing Linux Valgrind memcheck with zero errors (#28).
 - Native X25519 shared-secret and public-key derivation use AWS-LC's s2n-bignum
   kernels on aarch64 and x86_64 Linux, with runtime BMI2/ADX and aarch64
   multiplier-throughput selection; other targets retain std (#19).

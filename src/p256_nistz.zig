@@ -15,6 +15,8 @@ const assert = std.debug.assert;
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const cpu = @import("cpu.zig");
 
 const P256 = crypto.ecc.P256;
@@ -333,8 +335,9 @@ fn inverseSquareMont(r: *FieldElement, in: *const FieldElement) void {
 }
 
 fn affineX(result: *const Point, out: *[32]u8) error{IdentityElement}!void {
-    const z_nonzero = result.z[0] | result.z[1] | result.z[2] | result.z[3];
-    if (z_nonzero == 0) return error.IdentityElement;
+    var is_zero = ct.isZero(&result.z);
+    ct.declassify(&is_zero);
+    if (is_zero != 0) return error.IdentityElement;
 
     var z_inv2: FieldElement = undefined;
     inverseSquareMont(&z_inv2, &result.z);
@@ -346,6 +349,50 @@ fn affineX(result: *const Point, out: *[32]u8) error{IdentityElement}!void {
     inline for (0..4) |i| {
         mem.writeInt(u64, out[i * 8 ..][0..8], affine_x[3 - i], .big);
     }
+}
+
+fn affineSec1(result: *const Point) error{IdentityElement}![65]u8 {
+    var is_zero = ct.isZero(&result.z);
+    ct.declassify(&is_zero);
+    if (is_zero != 0) return error.IdentityElement;
+
+    var z_inv2: FieldElement = undefined;
+    inverseSquareMont(&z_inv2, &result.z);
+    var z_inv1: FieldElement = undefined;
+    mulMont(&z_inv1, &z_inv2, &result.z);
+    var z_inv3: FieldElement = undefined;
+    mulMont(&z_inv3, &z_inv2, &z_inv1);
+
+    var affine_x: FieldElement = undefined;
+    var affine_y: FieldElement = undefined;
+    mulMont(&affine_x, &z_inv2, &result.x);
+    mulMont(&affine_y, &z_inv3, &result.y);
+
+    const non_mont_one: FieldElement = .{ 1, 0, 0, 0 };
+    mulMont(&affine_x, &affine_x, &non_mont_one);
+    mulMont(&affine_y, &affine_y, &non_mont_one);
+
+    var out: [65]u8 = undefined;
+    out[0] = 0x04;
+    inline for (0..4) |i| {
+        mem.writeInt(u64, out[1 + i * 8 ..][0..8], affine_x[3 - i], .big);
+        mem.writeInt(u64, out[33 + i * 8 ..][0..8], affine_y[3 - i], .big);
+    }
+    return out;
+}
+
+/// Multiply the P-256 generator by a scalar already checked to be in
+/// [1, n - 1], returning the big-endian affine x coordinate (#26).
+pub fn baseMulX(scalar: *const [32]u8, out: *[32]u8) error{IdentityElement}!void {
+    const result = pointMulBase(scalar);
+    return affineX(&result, out);
+}
+
+/// Multiply the P-256 generator by a scalar already checked to be in
+/// [1, n - 1], returning the 65-byte uncompressed SEC1 public key (#26).
+pub fn publicFromSecret(scalar: *const [32]u8) error{IdentityElement}![65]u8 {
+    const result = pointMulBase(scalar);
+    return affineSec1(&result);
 }
 
 /// Multiply a validated, non-identity affine point by a scalar already checked
@@ -396,11 +443,12 @@ test "p256-nistz fixed-base table and window match std over random scalars" {
     for (0..64) |_| {
         const scalar = randomScalar(random);
         const expected_point = P256.basePoint.mul(scalar, .big) catch unreachable;
-        const expected = expected_point.affineCoordinates().x.toBytes(.big);
-        const result = pointMulBase(&scalar);
-        var actual: [32]u8 = undefined;
-        try affineX(&result, &actual);
-        try testing.expectEqualSlices(u8, &expected, &actual);
+        const expected_sec1 = expected_point.toUncompressedSec1();
+        var actual_x: [32]u8 = undefined;
+        try baseMulX(&scalar, &actual_x);
+        try testing.expectEqualSlices(u8, expected_sec1[1..33], &actual_x);
+        const actual_sec1 = try publicFromSecret(&scalar);
+        try testing.expectEqualSlices(u8, &expected_sec1, &actual_sec1);
     }
 }
 

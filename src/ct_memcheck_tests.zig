@@ -197,6 +197,19 @@ test "ct memcheck: P-256 nistz Booth recoding and table selection" {
     try testing.expect((selected7.x[0] | selected7.x[1] | selected7.x[2] | selected7.x[3]) != 0);
 }
 
+test "ct memcheck: P-256 nistz fixed-base scalar multiplication" {
+    if (comptime !p256_nistz.compiled) return error.SkipZigTest;
+    if (!p256_nistz.available()) return error.SkipZigTest;
+
+    var scalar: [32]u8 = @splat(0x42);
+    const expected = (try crypto.ecc.P256.basePoint.mul(scalar, .big)).toUncompressedSec1();
+
+    classify(&scalar);
+    var actual = try p256_nistz.publicFromSecret(&scalar);
+    declassify(&actual);
+    try testing.expectEqualSlices(u8, &expected, &actual);
+}
+
 test "ct memcheck: native RSA-PSS blinded private exponentiation" {
     var loaded = try native.privateKeyFromDer(&fixtures.native_rsa_pkcs1_der);
     defer native.freeEcKey(&loaded);

@@ -470,6 +470,11 @@ pub fn publicFromSecret(
     secret: anytype,
 ) Error![1 + 2 * Curve.Fe.encoded_length]u8 {
     try validateSecret(Curve, secret);
+    if (comptime Curve == P256 and p256_nistz.compiled) {
+        if (!@inComptime() and p256_nistz.available()) {
+            return p256_nistz.publicFromSecret(secret);
+        }
+    }
     const point = Curve.basePoint.mul(secret.*, .big) catch return error.IdentityElement;
     return point.toUncompressedSec1();
 }
