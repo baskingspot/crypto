@@ -654,3 +654,18 @@ test "backend.sign: Ed25519 scheme rejects a non-Ed25519 key" {
         backend.sign.sign(key, .ed25519, "msg", &out, .random),
     );
 }
+
+
+test "backend.sign: Ed25519 rejects the identity public key" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    var raw_public: backend.sign.Ed25519PublicKey = @splat(0);
+    raw_public[0] = 1;
+    var public = backend.sign.publicKeyFromEd25519Raw(&raw_public) catch return error.SkipZigTest;
+    defer backend.sign.freeKey(&public);
+    var signature: backend.sign.Ed25519SignatureBuffer = @splat(0);
+    signature[0] = 1; // R = identity, S = 0
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(public, .ed25519, "msg", &signature),
+    );
+}

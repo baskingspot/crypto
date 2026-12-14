@@ -418,9 +418,11 @@ pub const sign = struct {
         return Impl.signatureSign(key, scheme, msg, out, nonce_mode);
     }
 
-    /// Verify an Ed25519 signature with either a private or raw-public key.
-    /// Native also exposes its existing ECDSA and RSA verification through
-    /// this seam; the libcrypto lanes currently accept Ed25519 here.
+    /// Verify a signature with a public key (or the Ed25519 private key).
+    /// Every lane uses the same Ed25519 verifier, including its rejection of
+    /// identity and small-order results. ECDSA and RSA verification is
+    /// available on the native lane only; the libcrypto lanes return
+    /// UnsupportedSignatureAlgorithm for those schemes.
     pub inline fn verify(
         key: pkey,
         scheme: SignatureAlgorithm,

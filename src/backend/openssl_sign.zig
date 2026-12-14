@@ -337,7 +337,17 @@ pub fn signatureVerify(
         .ed25519 => {
             if (c.EVP_PKEY_id(key) != c.EVP_PKEY_ED25519) return error.LibcryptoFailed;
             if (signature.len != 64) return error.InvalidEncoding;
-            return compat.digestVerifyOnce(key, msg, signature, "");
+            // The OpenSSL-family verifier accepts the identity and other
+            // small-order results. Use the same std verifier as the native
+            // lane so a peer cannot get a weaker answer through libcrypto.
+            var raw_public: [32]u8 = undefined;
+            var raw_len: usize = raw_public.len;
+            if (c.EVP_PKEY_get_raw_public_key(key, &raw_public, &raw_len) != 1 or
+                raw_len != raw_public.len) return error.LibcryptoFailed;
+            const public_key = std.crypto.sign.Ed25519.PublicKey.fromBytes(raw_public) catch
+                return error.InvalidEncoding;
+            const sig = std.crypto.sign.Ed25519.Signature.fromBytes(signature[0..64].*);
+            sig.verify(msg, public_key) catch return error.SignatureVerificationFailed;
         },
         else => return error.UnsupportedSignatureAlgorithm,
     }
