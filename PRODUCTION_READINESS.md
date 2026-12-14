@@ -83,10 +83,11 @@ exposes SHA512-NI, so that path is not shipped (#22). SHA-256 is at parity on
 both x86 hosts with SHA-NI. The SSE AEAD path is 9-11% behind at 4 KiB and at
 parity at 16 KiB on Zen 3; on a VM without AVX-512 it reads 6.5-9% behind at
 4 KiB. The cached AVX-512 AES path is faster than OpenSSL at 4 KiB on both
-post-cache gate jobs (Zen 4 431/491, Xeon 6973P-C 254/307). Before the IFMA path, ChaCha is at or
-ahead at 4 KiB on the Xeon job but 12-14% behind at 16 KiB on Zen 4, and about
-5% behind at 16 KiB on Emerald Rapids (#21). P-256 and X25519 are at parity or
-better on the gate hosts (P-256 aarch64 37.9/42.7 us, x86 50.3/58.3 us; X25519
+post-cache gate jobs (Zen 4 431/491, Xeon 6973P-C 254/307). ChaCha is at or
+ahead at 4 KiB on the Xeon job; its pre-IFMA 16 KiB row remains 12-14% behind
+on Zen 4. The Emerald Rapids IFMA row is about 6% ahead at 16 KiB: 4717/5042
+seal and 4767/5067 open in CI run 49194263780 (#21). P-256 and X25519 are at
+parity or better on the gate hosts (P-256 aarch64 37.9/42.7 us, x86 50.3/58.3 us; X25519
 22.2/31.6 us on the development host, 27.9/36.0 on Zen 3, 32.2/37.8 on
 Neoverse-N2). On Neoverse-V3, ML-KEM-1024 key generation and decapsulation are
 ahead of OpenSSL and encapsulation is within 6% (#23).
