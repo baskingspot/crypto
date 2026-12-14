@@ -1,10 +1,11 @@
-//! Runtime-dispatched native SHA-256, SHA-384, and SHA-512 for Linux.
+//! Runtime-dispatched native SHA-256, SHA-384, and SHA-512.
 //!
-//! SHA-256 uses x86_64 SHA-NI when CPUID advertises it. SHA-384 and SHA-512
-//! use ARMv8.2 SHA-512 instructions on aarch64 Linux and AVX2+BMI1+BMI2 on
-//! x86_64 Linux when CPU and OS feature detection reports support. Every
-//! hardware state is a copyable value with no pointers or allocation; targets
-//! and CPUs without the required instructions retain `std.crypto.hash.sha2`.
+//! SHA-256 uses x86_64 SHA-NI on Linux when CPUID advertises it. SHA-384 and
+//! SHA-512 use ARMv8.2 SHA-512 instructions on aarch64 Linux and macOS and
+//! AVX2+BMI1+BMI2 on x86_64 Linux when CPU and OS feature detection reports
+//! support. Every hardware state is a copyable value with no pointers or
+//! allocation; targets and CPUs without the required instructions retain
+//! `std.crypto.hash.sha2`.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -15,7 +16,7 @@ const stdx = @import("stdx");
 const buffer = stdx.buffer;
 
 const cpu = @import("cpu.zig");
-const armv8_compiled = cpu.aarch64_linux;
+const armv8_compiled = cpu.aarch64_asm;
 const x86_64_compiled = cpu.x86_64_linux;
 
 pub const sha256_compiled = x86_64_compiled;
@@ -49,7 +50,7 @@ fn detectShaNi() bool {
 }
 
 fn detectArmv8Sha512() bool {
-    return cpu.armHwcap() & std.os.linux.HWCAP.SHA512 != 0;
+    return cpu.aarch64HasSha512();
 }
 
 fn detectX86Avx2Sha512() bool {

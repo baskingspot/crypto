@@ -1,4 +1,4 @@
-//! Runtime CPU feature detection for native Linux assembly kernels.
+//! Runtime CPU feature detection for native assembly kernels.
 //!
 //! Each hardware wrapper queries features lazily on first use and caches the
 //! result in an atomic so the hot path only performs an acquire load.
@@ -10,6 +10,8 @@ const linux = std.os.linux;
 const builtin = @import("builtin");
 
 pub const aarch64_linux = builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux;
+pub const aarch64_macos = builtin.cpu.arch == .aarch64 and builtin.os.tag == .macos;
+pub const aarch64_asm = aarch64_linux or aarch64_macos;
 pub const x86_64_linux = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
 
 /// XCR0 bitmasks indicating OS-managed vector register state.
@@ -68,6 +70,62 @@ pub fn armHwcap() usize {
         if (auxv[i].a_type == elf.AT.HWCAP) return auxv[i].a_un.a_val;
     }
     return 0;
+}
+
+/// Query a boolean `hw.optional.*` sysctl on Darwin arm64.
+fn darwinSysctlBool(name: [*:0]const u8) bool {
+    var value: c_int = 0;
+    var len: usize = @sizeOf(c_int);
+    return std.c.sysctlbyname(name, &value, &len, null, 0) == 0 and value != 0;
+}
+
+/// True when the host supports ARMv8 AES and PMULL instructions.
+pub fn aarch64HasAesPmull() bool {
+    if (comptime aarch64_macos) {
+        return darwinSysctlBool("hw.optional.arm.FEAT_AES") and
+            darwinSysctlBool("hw.optional.arm.FEAT_PMULL");
+    }
+    if (comptime aarch64_linux) {
+        const required = linux.HWCAP.AES | linux.HWCAP.PMULL;
+        return armHwcap() & required == required;
+    }
+    return false;
+}
+
+/// True when the host supports ARMv8 Advanced SIMD (NEON).
+pub fn aarch64HasNeon() bool {
+    if (comptime aarch64_macos) return true;
+    if (comptime aarch64_linux) return armHwcap() & linux.HWCAP.ASIMD != 0;
+    return false;
+}
+
+/// True when the host supports ARMv8.2 SHA-512 hardware instructions.
+pub fn aarch64HasSha512() bool {
+    if (comptime aarch64_macos) {
+        return darwinSysctlBool("hw.optional.arm.FEAT_SHA512") or
+            darwinSysctlBool("hw.optional.armv8_2_sha512");
+    }
+    if (comptime aarch64_linux) return armHwcap() & linux.HWCAP.SHA512 != 0;
+    return false;
+}
+
+/// True when the host prefers s2n-bignum's wide-multiplier `_alt` X25519 kernels.
+pub fn aarch64HasWideMultiplier() bool {
+    // Apple Silicon M-series cores have high 64x64 multiplier throughput;
+    // benchmarking on M-series shows `_alt` is ~29% faster than the generic kernel.
+    if (comptime aarch64_macos) return true;
+    if (comptime aarch64_linux) {
+        // Match CRYPTO_is_ARMv8_wide_multiplier_capable(). MIDR_EL1 is readable
+        // by userspace only when Linux advertises CPUID in AT_HWCAP.
+        if (armHwcap() & (@as(usize, 1) << 11) == 0) return false;
+        const midr = asm volatile ("mrs %[ret], MIDR_EL1"
+            : [ret] "=r" (-> u64),
+        );
+        const implementer = @as(u8, @truncate(midr >> 24));
+        const part = @as(u12, @truncate(midr >> 4));
+        return implementer == 0x41 and (part == 0xd40 or part == 0xd4f or part == 0xd84);
+    }
+    return false;
 }
 
 /// Idempotent once-initialized boolean cache for runtime feature detection.

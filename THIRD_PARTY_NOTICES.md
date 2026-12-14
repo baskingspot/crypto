@@ -18,7 +18,7 @@ and `src/x25519_s2n_bignum.zig` are derived from AWS-LC **v5.14.0**, commit
 
 The generated assembly retains its source copyright, SPDX, CFI, arithmetic,
 and fixed-base tables. Symbols and local labels are namespaced and hidden,
-AWS-LC's platform macro headers are reduced to the required ELF definitions,
+AWS-LC's platform macro headers are reduced to the required ELF and Mach-O definitions,
 and the existing non-executable-stack notes are retained. The all-zero shared
 secret check and secure erasure of the clamped scalar copy are in the Zig shim.
 The aarch64 variable-point kernels retain their Emil Lenngren and SLOTHY

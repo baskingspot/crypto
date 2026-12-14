@@ -1,10 +1,11 @@
-//! AWS-LC's s2n-bignum X25519 kernels for aarch64 and x86_64 Linux.
+//! AWS-LC's s2n-bignum X25519 kernels for aarch64 (Linux, macOS) and x86_64 Linux.
 //!
 //! Scalars and coordinates are RFC 7748 little-endian byte strings. The shim
 //! clamps a private copy, rejects an all-zero shared secret, and wipes the
 //! copy. x86_64 uses the BMI2/ADX kernels only when both features are present;
-//! aarch64 uses the high-multiplier-throughput kernels on Neoverse V1/V2/V3.
-//! Every other target retains std.crypto.dh.X25519 in the native backend.
+//! aarch64 uses the high-multiplier-throughput kernels on Apple Silicon and
+//! Neoverse V1/V2/V3. Every other target retains std.crypto.dh.X25519 in the
+//! native backend.
 //!
 //! Derived from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988),
 //! crypto/fipsmodule/curve25519/curve25519_s2n_bignum_asm.c and
@@ -18,10 +19,10 @@ const stdx = @import("stdx");
 const ct = stdx.ct;
 
 const cpu = @import("cpu.zig");
-const aarch64_linux = cpu.aarch64_linux;
+const aarch64_asm = cpu.aarch64_asm;
 const x86_64_linux = cpu.x86_64_linux;
 
-pub const compiled = aarch64_linux or x86_64_linux;
+pub const compiled = aarch64_asm or x86_64_linux;
 
 const Variant = enum { generic, alt };
 
@@ -53,15 +54,7 @@ fn x86UseAlt() bool {
 }
 
 fn armUseAlt() bool {
-    // Match CRYPTO_is_ARMv8_wide_multiplier_capable(). MIDR_EL1 is readable
-    // by userspace only when Linux advertises CPUID in AT_HWCAP.
-    if (cpu.armHwcap() & (@as(usize, 1) << 11) == 0) return false;
-    const midr = asm volatile ("mrs %[ret], MIDR_EL1"
-        : [ret] "=r" (-> u64),
-    );
-    const implementer = @as(u8, @truncate(midr >> 24));
-    const part = @as(u12, @truncate(midr >> 4));
-    return implementer == 0x41 and (part == 0xd40 or part == 0xd4f or part == 0xd84);
+    return cpu.aarch64HasWideMultiplier();
 }
 
 var alt_cache: cpu.FeatureCache = .empty;

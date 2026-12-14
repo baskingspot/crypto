@@ -7,31 +7,33 @@
 // generated assembly is checked in, symbols are namespaced, and dispatch/PAC
 // wrappers are removed. The stitched seal/open arithmetic is otherwise unchanged.
 
+#include "armv8_platform.h"
+
 .arch armv8-a+simd
 
-.section .rodata
+ASM_RODATA
 .align	7
-.Lchacha20_consts:
+ASM_LOCAL(chacha20_consts):
 .byte	'e','x','p','a','n','d',' ','3','2','-','b','y','t','e',' ','k'
-.Linc:
+ASM_LOCAL(inc):
 .long	1,2,3,4
-.Lrol8:
+ASM_LOCAL(rol8):
 .byte	3,0,1,2, 7,4,5,6, 11,8,9,10, 15,12,13,14
-.Lclamp:
+ASM_LOCAL(clamp):
 .quad	0x0FFFFFFC0FFFFFFF, 0x0FFFFFFC0FFFFFFC
 
 .text
 
-.type	.Lpoly_hash_ad_internal,%function
+ASM_FUNC_TYPE(ASM_LOCAL(poly_hash_ad_internal))
 .align	6
-.Lpoly_hash_ad_internal:
+ASM_LOCAL(poly_hash_ad_internal):
 .cfi_startproc
-	cbnz	x4, .Lpoly_hash_intro
+	cbnz	x4, ASM_LOCAL(poly_hash_intro)
 	ret
 
-.Lpoly_hash_intro:
+ASM_LOCAL(poly_hash_intro):
 	cmp	x4, #16
-	b.lt	.Lpoly_hash_ad_tail
+	b.lt	ASM_LOCAL(poly_hash_ad_tail)
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
 	adcs	x9, x9, x12
@@ -63,20 +65,20 @@
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 	sub	x4, x4, #16
-	b	.Lpoly_hash_ad_internal
+	b	ASM_LOCAL(poly_hash_ad_internal)
 
-.Lpoly_hash_ad_tail:
-	cbz	x4, .Lpoly_hash_ad_ret
+ASM_LOCAL(poly_hash_ad_tail):
+	cbz	x4, ASM_LOCAL(poly_hash_ad_ret)
 
 	eor	v20.16b, v20.16b, v20.16b // Use T0 to load the AAD
 	sub	x4, x4, #1
 
-.Lpoly_hash_tail_16_compose:
+ASM_LOCAL(poly_hash_tail_16_compose):
 	ext	v20.16b, v20.16b, v20.16b, #15
 	ldrb	w11, [x3, x4]
 	mov	v20.b[0], w11
 	subs	x4, x4, #1
-	b.ge	.Lpoly_hash_tail_16_compose
+	b.ge	ASM_LOCAL(poly_hash_tail_16_compose)
 	mov	x11, v20.d[0]
 	mov	x12, v20.d[1]
 	adds	x8, x8, x11
@@ -109,20 +111,18 @@
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 
-.Lpoly_hash_ad_ret:
+ASM_LOCAL(poly_hash_ad_ret):
 	ret
 .cfi_endproc
-.size	.Lpoly_hash_ad_internal, .-.Lpoly_hash_ad_internal
+ASM_FUNC_SIZE(ASM_LOCAL(poly_hash_ad_internal))
 
 /////////////////////////////////
 //
 // void baskingspot_chacha20_poly1305_seal(uint8_t *pt, uint8_t *ct, size_t len_in, uint8_t *ad, size_t len_ad, union open_data *seal_data);
 //
-.globl	baskingspot_chacha20_poly1305_seal
-.hidden	baskingspot_chacha20_poly1305_seal
-.type	baskingspot_chacha20_poly1305_seal,%function
+ASM_FUNC_GLOBAL(baskingspot_chacha20_poly1305_seal)
 .align	6
-baskingspot_chacha20_poly1305_seal:
+ASM_SYM(baskingspot_chacha20_poly1305_seal):
 .cfi_startproc
 	stp	x29, x30, [sp, #-80]!
 .cfi_def_cfa_offset	80
@@ -145,8 +145,8 @@ baskingspot_chacha20_poly1305_seal:
 .cfi_offset	b9, -56
 .cfi_offset	b8, -64
 
-	adrp	x11, .Lchacha20_consts
-	add	x11, x11, :lo12:.Lchacha20_consts
+	ASM_ADRP(x11, ASM_LOCAL(chacha20_consts))
+	ASM_ADD_LO12(x11, ASM_LOCAL(chacha20_consts))
 
 	ld1	{v24.16b - v27.16b}, [x11] // .Load the CONSTS, INC, ROL8 and CLAMP values
 	ld1	{v28.16b - v30.16b}, [x5]
@@ -162,7 +162,7 @@ baskingspot_chacha20_poly1305_seal:
 	mov	v31.d[1], x12
 
 	cmp	x2, #128
-	b.le	.Lseal_128 // Optimization for smaller buffers
+	b.le	ASM_LOCAL(seal_128) // Optimization for smaller buffers
 
     // Initially we prepare 5 ChaCha20 blocks. Four to encrypt up to 4 blocks (256 bytes) of plaintext,
     // and one for the Poly1305 R and S keys. The first four blocks (A0-A3..D0-D3) are computed vertically,
@@ -185,7 +185,7 @@ baskingspot_chacha20_poly1305_seal:
 	mov	x6, #10
 
 .align	5
-.Lseal_init_rounds:
+ASM_LOCAL(seal_init_rounds):
 	add	v0.4s, v0.4s, v5.4s
 	add	v1.4s, v1.4s, v6.4s
 	add	v2.4s, v2.4s, v7.4s
@@ -357,7 +357,7 @@ baskingspot_chacha20_poly1305_seal:
 	ext	v14.16b, v14.16b, v14.16b, #8
 	ext	v19.16b, v19.16b, v19.16b, #4
 	subs	x6, x6, #1
-	b.hi	.Lseal_init_rounds
+	b.hi	ASM_LOCAL(seal_init_rounds)
 
 	add	v15.4s, v15.4s, v25.4s
 	mov	x11, #4
@@ -432,11 +432,11 @@ baskingspot_chacha20_poly1305_seal:
 	mov	x17, v4.d[1]
 	mov	v27.16b, v9.16b // Store the S key
 
-	bl	.Lpoly_hash_ad_internal
+	bl	ASM_LOCAL(poly_hash_ad_internal)
 
 	mov	x3, x0
 	cmp	x2, #256
-	b.le	.Lseal_tail
+	b.le	ASM_LOCAL(seal_tail)
 
 	ld1	{v20.16b - v23.16b}, [x1], #64
 	eor	v20.16b, v20.16b, v0.16b
@@ -471,9 +471,9 @@ baskingspot_chacha20_poly1305_seal:
 	mov	x6, #4 // In the first run of the loop we need to hash 256 bytes, therefore we hash one block for the first 4 rounds
 	mov	x7, #6 // and two blocks for the remaining 6, for a total of (1 * 4 + 2 * 6) * 16 = 256
 
-.Lseal_main_loop:
-	adrp	x11, .Lchacha20_consts
-	add	x11, x11, :lo12:.Lchacha20_consts
+ASM_LOCAL(seal_main_loop):
+	ASM_ADRP(x11, ASM_LOCAL(chacha20_consts))
+	ASM_ADD_LO12(x11, ASM_LOCAL(chacha20_consts))
 
 	ld4r	{v0.4s,v1.4s,v2.4s,v3.4s}, [x11]
 	mov	v4.16b, v24.16b
@@ -496,7 +496,7 @@ baskingspot_chacha20_poly1305_seal:
 
 	sub	x5, x5, #32
 .align	5
-.Lseal_main_loop_rounds:
+ASM_LOCAL(seal_main_loop_rounds):
 	add	v0.4s, v0.4s, v5.4s
 	add	v1.4s, v1.4s, v6.4s
 	add	v2.4s, v2.4s, v7.4s
@@ -698,7 +698,7 @@ baskingspot_chacha20_poly1305_seal:
 	ext	v14.16b, v14.16b, v14.16b, #8
 	ext	v19.16b, v19.16b, v19.16b, #4
 	subs	x6, x6, #1
-	b.ge	.Lseal_main_loop_rounds
+	b.ge	ASM_LOCAL(seal_main_loop_rounds)
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
 	adcs	x9, x9, x12
@@ -730,7 +730,7 @@ baskingspot_chacha20_poly1305_seal:
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 	subs	x7, x7, #1
-	b.gt	.Lseal_main_loop_rounds
+	b.gt	ASM_LOCAL(seal_main_loop_rounds)
 
 	eor	v20.16b, v20.16b, v20.16b //zero
 	not	v21.16b, v20.16b // -1
@@ -809,7 +809,7 @@ baskingspot_chacha20_poly1305_seal:
 	add	v19.4s, v19.4s, v30.4s
 
 	cmp	x2, #320
-	b.le	.Lseal_tail
+	b.le	ASM_LOCAL(seal_tail)
 
 	ld1	{v20.16b - v23.16b}, [x1], #64
 	eor	v20.16b, v20.16b, v0.16b
@@ -851,13 +851,13 @@ baskingspot_chacha20_poly1305_seal:
 	mov	x6, #0
 	mov	x7, #10 // For the remainder of the loop we always hash and encrypt 320 bytes per iteration
 
-	b	.Lseal_main_loop
+	b	ASM_LOCAL(seal_main_loop)
 
-.Lseal_tail:
+ASM_LOCAL(seal_tail):
     // This part of the function handles the storage and authentication of the last [0,320) bytes
     // We assume A0-A4 ... D0-D4 hold at least inl (320 max) bytes of the stream data.
 	cmp	x2, #64
-	b.lt	.Lseal_tail_64
+	b.lt	ASM_LOCAL(seal_tail_64)
 
     // Store and authenticate 64B blocks per iteration
 	ld1	{v20.16b - v23.16b}, [x1], #64
@@ -1014,14 +1014,14 @@ baskingspot_chacha20_poly1305_seal:
 	mov	v13.16b, v14.16b
 	mov	v18.16b, v19.16b
 
-	b	.Lseal_tail
+	b	ASM_LOCAL(seal_tail)
 
-.Lseal_tail_64:
+ASM_LOCAL(seal_tail_64):
 	ldp	x3, x4, [x5, #48] // extra_in_len and extra_in_ptr
 
     // Here we handle the last [0,64) bytes of plaintext
 	cmp	x2, #16
-	b.lt	.Lseal_tail_16
+	b.lt	ASM_LOCAL(seal_tail_16)
     // Each iteration encrypt and authenticate a 16B block
 	ld1	{v20.16b}, [x1], #16
 	eor	v20.16b, v20.16b, v0.16b
@@ -1065,11 +1065,11 @@ baskingspot_chacha20_poly1305_seal:
 	mov	v5.16b, v10.16b
 	mov	v10.16b, v15.16b
 
-	b	.Lseal_tail_64
+	b	ASM_LOCAL(seal_tail_64)
 
-.Lseal_tail_16:
+ASM_LOCAL(seal_tail_16):
     // Here we handle the last [0,16) bytes of ciphertext that require a padded block
-	cbz	x2, .Lseal_hash_extra
+	cbz	x2, ASM_LOCAL(seal_hash_extra)
 
 	eor	v20.16b, v20.16b, v20.16b // Use T0 to load the plaintext/extra in
 	eor	v21.16b, v21.16b, v21.16b // Use T1 to generate an AND mask that will only mask the ciphertext bytes
@@ -1078,7 +1078,7 @@ baskingspot_chacha20_poly1305_seal:
 	mov	x6, x2
 	add	x1, x1, x2
 
-	cbz	x4, .Lseal_tail_16_compose // No extra data to pad with, zero padding
+	cbz	x4, ASM_LOCAL(seal_tail_16_compose) // No extra data to pad with, zero padding
 
 	mov	x7, #16          // We need to load some extra_in first for padding
 	sub	x7, x7, x2
@@ -1088,33 +1088,33 @@ baskingspot_chacha20_poly1305_seal:
 	add	x3, x3, x7
 	sub	x4, x4, x7
 
-.Lseal_tail16_compose_extra_in:
+ASM_LOCAL(seal_tail16_compose_extra_in):
 	ext	v20.16b, v20.16b, v20.16b, #15
 	ldrb	w11, [x3, #-1]!
 	mov	v20.b[0], w11
 	subs	x7, x7, #1
-	b.gt	.Lseal_tail16_compose_extra_in
+	b.gt	ASM_LOCAL(seal_tail16_compose_extra_in)
 
 	add	x3, x3, x12
 
-.Lseal_tail_16_compose:
+ASM_LOCAL(seal_tail_16_compose):
 	ext	v20.16b, v20.16b, v20.16b, #15
 	ldrb	w11, [x1, #-1]!
 	mov	v20.b[0], w11
 	ext	v21.16b, v22.16b, v21.16b, #15
 	subs	x2, x2, #1
-	b.gt	.Lseal_tail_16_compose
+	b.gt	ASM_LOCAL(seal_tail_16_compose)
 
 	and	v0.16b, v0.16b, v21.16b
 	eor	v20.16b, v20.16b, v0.16b
 	mov	v21.16b, v20.16b
 
-.Lseal_tail_16_store:
+ASM_LOCAL(seal_tail_16_store):
 	umov	w11, v20.b[0]
 	strb	w11, [x0], #1
 	ext	v20.16b, v20.16b, v20.16b, #1
 	subs	x6, x6, #1
-	b.gt	.Lseal_tail_16_store
+	b.gt	ASM_LOCAL(seal_tail_16_store)
 
     // Hash in the final ct block concatenated with extra_in
 	mov	x11, v21.d[0]
@@ -1149,12 +1149,12 @@ baskingspot_chacha20_poly1305_seal:
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 
-.Lseal_hash_extra:
-	cbz	x4, .Lseal_finalize
+ASM_LOCAL(seal_hash_extra):
+	cbz	x4, ASM_LOCAL(seal_finalize)
 
-.Lseal_hash_extra_loop:
+ASM_LOCAL(seal_hash_extra_loop):
 	cmp	x4, #16
-	b.lt	.Lseal_hash_extra_tail
+	b.lt	ASM_LOCAL(seal_hash_extra_tail)
 	ld1	{v20.16b}, [x3], #16
 	mov	x11, v20.d[0]
 	mov	x12, v20.d[1]
@@ -1188,19 +1188,19 @@ baskingspot_chacha20_poly1305_seal:
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 	sub	x4, x4, #16
-	b	.Lseal_hash_extra_loop
+	b	ASM_LOCAL(seal_hash_extra_loop)
 
-.Lseal_hash_extra_tail:
-	cbz	x4, .Lseal_finalize
+ASM_LOCAL(seal_hash_extra_tail):
+	cbz	x4, ASM_LOCAL(seal_finalize)
 	eor	v20.16b, v20.16b, v20.16b // Use T0 to load the remaining extra ciphertext
 	add	x3, x3, x4
 
-.Lseal_hash_extra_load:
+ASM_LOCAL(seal_hash_extra_load):
 	ext	v20.16b, v20.16b, v20.16b, #15
 	ldrb	w11, [x3, #-1]!
 	mov	v20.b[0], w11
 	subs	x4, x4, #1
-	b.gt	.Lseal_hash_extra_load
+	b.gt	ASM_LOCAL(seal_hash_extra_load)
 
     // Hash in the final padded extra_in blcok
 	mov	x11, v20.d[0]
@@ -1235,7 +1235,7 @@ baskingspot_chacha20_poly1305_seal:
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 
-.Lseal_finalize:
+ASM_LOCAL(seal_finalize):
 	mov	x11, v31.d[0]
 	mov	x12, v31.d[1]
 	adds	x8, x8, x11
@@ -1302,7 +1302,7 @@ baskingspot_chacha20_poly1305_seal:
 .cfi_def_cfa_offset	0
 	ret
 
-.Lseal_128:
+ASM_LOCAL(seal_128):
     // On some architectures preparing 5 blocks for small buffers is wasteful
 	eor	v25.16b, v25.16b, v25.16b
 	mov	x11, #1
@@ -1322,7 +1322,7 @@ baskingspot_chacha20_poly1305_seal:
 
 	mov	x6, #10
 
-.Lseal_128_rounds:
+ASM_LOCAL(seal_128_rounds):
 	add	v0.4s, v0.4s, v5.4s
 	add	v1.4s, v1.4s, v6.4s
 	add	v2.4s, v2.4s, v7.4s
@@ -1438,7 +1438,7 @@ baskingspot_chacha20_poly1305_seal:
 	ext	v16.16b, v16.16b, v16.16b, #4
 	ext	v17.16b, v17.16b, v17.16b, #4
 	subs	x6, x6, #1
-	b.hi	.Lseal_128_rounds
+	b.hi	ASM_LOCAL(seal_128_rounds)
 
 	add	v0.4s, v0.4s, v24.4s
 	add	v1.4s, v1.4s, v24.4s
@@ -1463,20 +1463,18 @@ baskingspot_chacha20_poly1305_seal:
 	mov	x17, v2.d[1]
 	mov	v27.16b, v7.16b // Store the S key
 
-	bl	.Lpoly_hash_ad_internal
-	b	.Lseal_tail
+	bl	ASM_LOCAL(poly_hash_ad_internal)
+	b	ASM_LOCAL(seal_tail)
 .cfi_endproc
-.size	baskingspot_chacha20_poly1305_seal,.-baskingspot_chacha20_poly1305_seal
+ASM_FUNC_SIZE(baskingspot_chacha20_poly1305_seal)
 
 /////////////////////////////////
 //
 // void baskingspot_chacha20_poly1305_open(uint8_t *pt, uint8_t *ct, size_t len_in, uint8_t *ad, size_t len_ad, union open_data *aead_data);
 //
-.globl	baskingspot_chacha20_poly1305_open
-.hidden	baskingspot_chacha20_poly1305_open
-.type	baskingspot_chacha20_poly1305_open,%function
+ASM_FUNC_GLOBAL(baskingspot_chacha20_poly1305_open)
 .align	6
-baskingspot_chacha20_poly1305_open:
+ASM_SYM(baskingspot_chacha20_poly1305_open):
 .cfi_startproc
 	stp	x29, x30, [sp, #-80]!
 .cfi_def_cfa_offset	80
@@ -1499,8 +1497,8 @@ baskingspot_chacha20_poly1305_open:
 .cfi_offset	b9, -56
 .cfi_offset	b8, -64
 
-	adrp	x11, .Lchacha20_consts
-	add	x11, x11, :lo12:.Lchacha20_consts
+	ASM_ADRP(x11, ASM_LOCAL(chacha20_consts))
+	ASM_ADD_LO12(x11, ASM_LOCAL(chacha20_consts))
 
 	ld1	{v24.16b - v27.16b}, [x11] // .Load the CONSTS, INC, ROL8 and CLAMP values
 	ld1	{v28.16b - v30.16b}, [x5]
@@ -1514,7 +1512,7 @@ baskingspot_chacha20_poly1305_open:
 	mov	v31.d[1], x2
 
 	cmp	x2, #128
-	b.le	.Lopen_128 // Optimization for smaller buffers
+	b.le	ASM_LOCAL(open_128) // Optimization for smaller buffers
 
     // Initially we prepare a single ChaCha20 block for the Poly1305 R and S keys
 	mov	v0.16b, v24.16b
@@ -1525,7 +1523,7 @@ baskingspot_chacha20_poly1305_open:
 	mov	x6, #10
 
 .align	5
-.Lopen_init_rounds:
+ASM_LOCAL(open_init_rounds):
 	add	v0.4s, v0.4s, v5.4s
 	eor	v15.16b, v15.16b, v0.16b
 	rev32	v15.8h, v15.8h
@@ -1565,7 +1563,7 @@ baskingspot_chacha20_poly1305_open:
 	ext	v10.16b, v10.16b, v10.16b, #8
 	ext	v15.16b, v15.16b, v15.16b, #4
 	subs	x6, x6, #1
-	b.hi	.Lopen_init_rounds
+	b.hi	ASM_LOCAL(open_init_rounds)
 
 	add	v0.4s, v0.4s, v24.4s
 	add	v5.4s, v5.4s, v28.4s
@@ -1575,19 +1573,19 @@ baskingspot_chacha20_poly1305_open:
 	mov	x17, v0.d[1]
 	mov	v27.16b, v5.16b // Store the S key
 
-	bl	.Lpoly_hash_ad_internal
+	bl	ASM_LOCAL(poly_hash_ad_internal)
 
-.Lopen_ad_done:
+ASM_LOCAL(open_ad_done):
 	mov	x3, x1
 
 // Each iteration of the loop hash 320 bytes, and prepare stream for 320 bytes
-.Lopen_main_loop:
+ASM_LOCAL(open_main_loop):
 
 	cmp	x2, #192
-	b.lt	.Lopen_tail
+	b.lt	ASM_LOCAL(open_tail)
 
-	adrp	x11, .Lchacha20_consts
-	add	x11, x11, :lo12:.Lchacha20_consts
+	ASM_ADRP(x11, ASM_LOCAL(chacha20_consts))
+	ASM_ADD_LO12(x11, ASM_LOCAL(chacha20_consts))
 
 	ld4r	{v0.4s,v1.4s,v2.4s,v3.4s}, [x11]
 	mov	v4.16b, v24.16b
@@ -1617,10 +1615,10 @@ baskingspot_chacha20_poly1305_open:
 	subs	x6, x7, x4 // itr1 can be negative if we have more than 320 bytes to hash
 	csel	x7, x7, x4, le // if itr1 is zero or less, itr2 should be 10 to indicate all 10 rounds are full
 
-	cbz	x7, .Lopen_main_loop_rounds_short
+	cbz	x7, ASM_LOCAL(open_main_loop_rounds_short)
 
 .align	5
-.Lopen_main_loop_rounds:
+ASM_LOCAL(open_main_loop_rounds):
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
 	adcs	x9, x9, x12
@@ -1651,7 +1649,7 @@ baskingspot_chacha20_poly1305_open:
 	adds	x8, x8, x13
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
-.Lopen_main_loop_rounds_short:
+ASM_LOCAL(open_main_loop_rounds_short):
 	add	v0.4s, v0.4s, v5.4s
 	add	v1.4s, v1.4s, v6.4s
 	add	v2.4s, v2.4s, v7.4s
@@ -1853,9 +1851,9 @@ baskingspot_chacha20_poly1305_open:
 	ext	v14.16b, v14.16b, v14.16b, #8
 	ext	v19.16b, v19.16b, v19.16b, #4
 	subs	x7, x7, #1
-	b.gt	.Lopen_main_loop_rounds
+	b.gt	ASM_LOCAL(open_main_loop_rounds)
 	subs	x6, x6, #1
-	b.ge	.Lopen_main_loop_rounds_short
+	b.ge	ASM_LOCAL(open_main_loop_rounds_short)
 
 	eor	v20.16b, v20.16b, v20.16b //zero
 	not	v21.16b, v20.16b // -1
@@ -1963,7 +1961,7 @@ baskingspot_chacha20_poly1305_open:
 	mov	v15.16b, v18.16b
 
 	cmp	x2, #64
-	b.lt	.Lopen_tail_64_store
+	b.lt	ASM_LOCAL(open_tail_64_store)
 
 	ld1	{v20.16b - v23.16b}, [x1], #64
 	eor	v20.16b, v20.16b, v3.16b
@@ -1980,7 +1978,7 @@ baskingspot_chacha20_poly1305_open:
 	mov	v15.16b, v19.16b
 
 	cmp	x2, #64
-	b.lt	.Lopen_tail_64_store
+	b.lt	ASM_LOCAL(open_tail_64_store)
 
 	ld1	{v20.16b - v23.16b}, [x1], #64
 	eor	v20.16b, v20.16b, v4.16b
@@ -1990,20 +1988,20 @@ baskingspot_chacha20_poly1305_open:
 	st1	{v20.16b - v23.16b}, [x0], #64
 
 	sub	x2, x2, #64
-	b	.Lopen_main_loop
+	b	ASM_LOCAL(open_main_loop)
 
-.Lopen_tail:
+ASM_LOCAL(open_tail):
 
-	cbz	x2, .Lopen_finalize
+	cbz	x2, ASM_LOCAL(open_finalize)
 
 	lsr	x4, x2, #4 // How many whole blocks we have to hash
 
 	cmp	x2, #64
-	b.le	.Lopen_tail_64
+	b.le	ASM_LOCAL(open_tail_64)
 	cmp	x2, #128
-	b.le	.Lopen_tail_128
+	b.le	ASM_LOCAL(open_tail_128)
 
-.Lopen_tail_192:
+ASM_LOCAL(open_tail_192):
      // We need three more blocks
 	mov	v0.16b, v24.16b
 	mov	v1.16b, v24.16b
@@ -2034,9 +2032,9 @@ baskingspot_chacha20_poly1305_open:
 	csel	x7, x7, x4, le // if itr1 is zero or less, itr2 should be 10 to indicate all 10 rounds are hashing
 	sub	x4, x4, x7
 
-	cbz	x7, .Lopen_tail_192_rounds_no_hash
+	cbz	x7, ASM_LOCAL(open_tail_192_rounds_no_hash)
 
-.Lopen_tail_192_rounds:
+ASM_LOCAL(open_tail_192_rounds):
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
 	adcs	x9, x9, x12
@@ -2067,7 +2065,7 @@ baskingspot_chacha20_poly1305_open:
 	adds	x8, x8, x13
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
-.Lopen_tail_192_rounds_no_hash:
+ASM_LOCAL(open_tail_192_rounds_no_hash):
 	add	v0.4s, v0.4s, v5.4s
 	add	v1.4s, v1.4s, v6.4s
 	add	v2.4s, v2.4s, v7.4s
@@ -2183,13 +2181,13 @@ baskingspot_chacha20_poly1305_open:
 	ext	v16.16b, v16.16b, v16.16b, #4
 	ext	v17.16b, v17.16b, v17.16b, #4
 	subs	x7, x7, #1
-	b.gt	.Lopen_tail_192_rounds
+	b.gt	ASM_LOCAL(open_tail_192_rounds)
 	subs	x6, x6, #1
-	b.ge	.Lopen_tail_192_rounds_no_hash
+	b.ge	ASM_LOCAL(open_tail_192_rounds_no_hash)
 
     // We hashed 160 bytes at most, may still have 32 bytes left
-.Lopen_tail_192_hash:
-	cbz	x4, .Lopen_tail_192_hash_done
+ASM_LOCAL(open_tail_192_hash):
+	cbz	x4, ASM_LOCAL(open_tail_192_hash_done)
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
 	adcs	x9, x9, x12
@@ -2221,9 +2219,9 @@ baskingspot_chacha20_poly1305_open:
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 	sub	x4, x4, #1
-	b	.Lopen_tail_192_hash
+	b	ASM_LOCAL(open_tail_192_hash)
 
-.Lopen_tail_192_hash_done:
+ASM_LOCAL(open_tail_192_hash_done):
 
 	add	v0.4s, v0.4s, v24.4s
 	add	v1.4s, v1.4s, v24.4s
@@ -2261,9 +2259,9 @@ baskingspot_chacha20_poly1305_open:
 	st1	{v20.16b - v23.16b}, [x0], #64
 
 	sub	x2, x2, #128
-	b	.Lopen_tail_64_store
+	b	ASM_LOCAL(open_tail_64_store)
 
-.Lopen_tail_128:
+ASM_LOCAL(open_tail_128):
      // We need two more blocks
 	mov	v0.16b, v24.16b
 	mov	v1.16b, v24.16b
@@ -2285,7 +2283,7 @@ baskingspot_chacha20_poly1305_open:
 	mov	x6, #10
 	sub	x6, x6, x4
 
-.Lopen_tail_128_rounds:
+ASM_LOCAL(open_tail_128_rounds):
 	add	v0.4s, v0.4s, v5.4s
 	eor	v15.16b, v15.16b, v0.16b
 	rev32	v15.8h, v15.8h
@@ -2363,8 +2361,8 @@ baskingspot_chacha20_poly1305_open:
 	ext	v11.16b, v11.16b, v11.16b, #8
 	ext	v16.16b, v16.16b, v16.16b, #4
 	subs	x6, x6, #1
-	b.gt	.Lopen_tail_128_rounds
-	cbz	x4, .Lopen_tail_128_rounds_done
+	b.gt	ASM_LOCAL(open_tail_128_rounds)
+	cbz	x4, ASM_LOCAL(open_tail_128_rounds_done)
 	subs	x4, x4, #1
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
@@ -2396,9 +2394,9 @@ baskingspot_chacha20_poly1305_open:
 	adds	x8, x8, x13
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
-	b	.Lopen_tail_128_rounds
+	b	ASM_LOCAL(open_tail_128_rounds)
 
-.Lopen_tail_128_rounds_done:
+ASM_LOCAL(open_tail_128_rounds_done):
 	add	v0.4s, v0.4s, v24.4s
 	add	v1.4s, v1.4s, v24.4s
 	add	v5.4s, v5.4s, v28.4s
@@ -2420,9 +2418,9 @@ baskingspot_chacha20_poly1305_open:
 	st1	{v20.16b - v23.16b}, [x0], #64
 	sub	x2, x2, #64
 
-	b	.Lopen_tail_64_store
+	b	ASM_LOCAL(open_tail_64_store)
 
-.Lopen_tail_64:
+ASM_LOCAL(open_tail_64):
     // We just need a single block
 	mov	v0.16b, v24.16b
 	mov	v5.16b, v28.16b
@@ -2435,7 +2433,7 @@ baskingspot_chacha20_poly1305_open:
 	mov	x6, #10
 	sub	x6, x6, x4
 
-.Lopen_tail_64_rounds:
+ASM_LOCAL(open_tail_64_rounds):
 	add	v0.4s, v0.4s, v5.4s
 	eor	v15.16b, v15.16b, v0.16b
 	rev32	v15.8h, v15.8h
@@ -2475,8 +2473,8 @@ baskingspot_chacha20_poly1305_open:
 	ext	v10.16b, v10.16b, v10.16b, #8
 	ext	v15.16b, v15.16b, v15.16b, #4
 	subs	x6, x6, #1
-	b.gt	.Lopen_tail_64_rounds
-	cbz	x4, .Lopen_tail_64_rounds_done
+	b.gt	ASM_LOCAL(open_tail_64_rounds)
+	cbz	x4, ASM_LOCAL(open_tail_64_rounds_done)
 	subs	x4, x4, #1
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
@@ -2508,18 +2506,18 @@ baskingspot_chacha20_poly1305_open:
 	adds	x8, x8, x13
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
-	b	.Lopen_tail_64_rounds
+	b	ASM_LOCAL(open_tail_64_rounds)
 
-.Lopen_tail_64_rounds_done:
+ASM_LOCAL(open_tail_64_rounds_done):
 	add	v0.4s, v0.4s, v24.4s
 	add	v5.4s, v5.4s, v28.4s
 	add	v10.4s, v10.4s, v29.4s
 	add	v15.4s, v15.4s, v30.4s
 	add	v15.4s, v15.4s, v23.4s
 
-.Lopen_tail_64_store:
+ASM_LOCAL(open_tail_64_store):
 	cmp	x2, #16
-	b.lt	.Lopen_tail_16
+	b.lt	ASM_LOCAL(open_tail_16)
 
 	ld1	{v20.16b}, [x1], #16
 	eor	v20.16b, v20.16b, v0.16b
@@ -2528,11 +2526,11 @@ baskingspot_chacha20_poly1305_open:
 	mov	v5.16b, v10.16b
 	mov	v10.16b, v15.16b
 	sub	x2, x2, #16
-	b	.Lopen_tail_64_store
+	b	ASM_LOCAL(open_tail_64_store)
 
-.Lopen_tail_16:
+ASM_LOCAL(open_tail_16):
     // Here we handle the last [0,16) bytes that require a padded block
-	cbz	x2, .Lopen_finalize
+	cbz	x2, ASM_LOCAL(open_finalize)
 
 	eor	v20.16b, v20.16b, v20.16b // Use T0 to load the ciphertext
 	eor	v21.16b, v21.16b, v21.16b // Use T1 to generate an AND mask
@@ -2541,13 +2539,13 @@ baskingspot_chacha20_poly1305_open:
 	add	x7, x1, x2
 	mov	x6, x2
 
-.Lopen_tail_16_compose:
+ASM_LOCAL(open_tail_16_compose):
 	ext	v20.16b, v20.16b, v20.16b, #15
 	ldrb	w11, [x7, #-1]!
 	mov	v20.b[0], w11
 	ext	v21.16b, v22.16b, v21.16b, #15
 	subs	x2, x2, #1
-	b.gt	.Lopen_tail_16_compose
+	b.gt	ASM_LOCAL(open_tail_16_compose)
 
 	and	v20.16b, v20.16b, v21.16b
     // Hash in the final padded block
@@ -2584,14 +2582,14 @@ baskingspot_chacha20_poly1305_open:
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 	eor	v20.16b, v20.16b, v0.16b
 
-.Lopen_tail_16_store:
+ASM_LOCAL(open_tail_16_store):
 	umov	w11, v20.b[0]
 	strb	w11, [x0], #1
 	ext	v20.16b, v20.16b, v20.16b, #1
 	subs	x6, x6, #1
-	b.gt	.Lopen_tail_16_store
+	b.gt	ASM_LOCAL(open_tail_16_store)
 
-.Lopen_finalize:
+ASM_LOCAL(open_finalize):
 	mov	x11, v31.d[0]
 	mov	x12, v31.d[1]
 	adds	x8, x8, x11
@@ -2658,7 +2656,7 @@ baskingspot_chacha20_poly1305_open:
 .cfi_def_cfa_offset	0
 	ret
 
-.Lopen_128:
+ASM_LOCAL(open_128):
     // On some architectures preparing 5 blocks for small buffers is wasteful
 	eor	v25.16b, v25.16b, v25.16b
 	mov	x11, #1
@@ -2678,7 +2676,7 @@ baskingspot_chacha20_poly1305_open:
 
 	mov	x6, #10
 
-.Lopen_128_rounds:
+ASM_LOCAL(open_128_rounds):
 	add	v0.4s, v0.4s, v5.4s
 	add	v1.4s, v1.4s, v6.4s
 	add	v2.4s, v2.4s, v7.4s
@@ -2794,7 +2792,7 @@ baskingspot_chacha20_poly1305_open:
 	ext	v16.16b, v16.16b, v16.16b, #4
 	ext	v17.16b, v17.16b, v17.16b, #4
 	subs	x6, x6, #1
-	b.hi	.Lopen_128_rounds
+	b.hi	ASM_LOCAL(open_128_rounds)
 
 	add	v0.4s, v0.4s, v24.4s
 	add	v1.4s, v1.4s, v24.4s
@@ -2817,11 +2815,11 @@ baskingspot_chacha20_poly1305_open:
 	mov	x17, v2.d[1]
 	mov	v27.16b, v7.16b // Store the S key
 
-	bl	.Lpoly_hash_ad_internal
+	bl	ASM_LOCAL(poly_hash_ad_internal)
 
-.Lopen_128_store:
+ASM_LOCAL(open_128_store):
 	cmp	x2, #64
-	b.lt	.Lopen_128_store_64
+	b.lt	ASM_LOCAL(open_128_store_64)
 
 	ld1	{v20.16b - v23.16b}, [x1], #64
 
@@ -2964,13 +2962,13 @@ baskingspot_chacha20_poly1305_open:
 	mov	v10.16b, v11.16b
 	mov	v15.16b, v16.16b
 
-.Lopen_128_store_64:
+ASM_LOCAL(open_128_store_64):
 
 	lsr	x4, x2, #4
 	mov	x3, x1
 
-.Lopen_128_hash_64:
-	cbz	x4, .Lopen_tail_64_store
+ASM_LOCAL(open_128_hash_64):
+	cbz	x4, ASM_LOCAL(open_tail_64_store)
 	ldp	x11, x12, [x3], 16
 	adds	x8, x8, x11
 	adcs	x9, x9, x12
@@ -3002,7 +3000,7 @@ baskingspot_chacha20_poly1305_open:
 	adcs	x9, x9, x12
 	adc	x10, x10, xzr      // At this point acc2 has the value of 4 at most
 	sub	x4, x4, #1
-	b	.Lopen_128_hash_64
+	b	ASM_LOCAL(open_128_hash_64)
 .cfi_endproc
-.size	baskingspot_chacha20_poly1305_open,.-baskingspot_chacha20_poly1305_open
-.section .note.GNU-stack,"",%progbits
+ASM_FUNC_SIZE(baskingspot_chacha20_poly1305_open)
+ASM_GNU_STACK

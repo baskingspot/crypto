@@ -46,9 +46,10 @@ const ModuleWiring = struct {
 };
 
 fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) void {
-    const aarch64_linux = target.result.cpu.arch == .aarch64 and target.result.os.tag == .linux;
+    const aarch64_asm_os = target.result.os.tag == .linux or target.result.os.tag == .macos;
+    const aarch64_supported = target.result.cpu.arch == .aarch64 and aarch64_asm_os;
     const x86_64_linux = target.result.cpu.arch == .x86_64 and target.result.os.tag == .linux;
-    if (aarch64_linux) {
+    if (aarch64_supported) {
         for (aarch64_asm) |path| mod.addAssemblyFile(b.path(path));
         if (std.Target.aarch64.featureSetHas(target.result.cpu.features, .neon)) {
             mod.addAssemblyFile(b.path("src/asm/chacha20_poly1305_armv8.S"));

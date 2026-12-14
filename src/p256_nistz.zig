@@ -1,10 +1,10 @@
-//! AWS-LC p256-nistz arbitrary-point multiplication for P-256 ECDH.
+//! AWS-LC p256-nistz point multiplication for P-256 ECDH, keygen, and ECDSA.
 //!
 //! Coordinates are four little-endian 64-bit limbs in the Montgomery domain,
 //! matching std.crypto.ecc.P256's internal field representation. SEC1 parsing,
 //! scalar range checks, and point validation stay in the native backend. The
-//! assembly is used only on Linux aarch64 and x86_64; every other target keeps
-//! std's point multiplication.
+//! assembly is used on aarch64 (Linux and macOS) and x86_64 Linux; every other
+//! target keeps std's point multiplication.
 //!
 //! Derived from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988),
 //! crypto/fipsmodule/ec/p256-nistz.c. The variable-point driver uses a signed
@@ -22,12 +22,12 @@ const stdx = @import("stdx");
 const ct = stdx.ct;
 
 const cpu = @import("cpu.zig");
-const aarch64_linux = cpu.aarch64_linux;
+const aarch64_asm = cpu.aarch64_asm;
 const x86_64_linux = cpu.x86_64_linux;
 const precomputed = @import("p256_nistz_table.zig");
 const AffinePoint = precomputed.AffinePoint;
 
-pub const compiled = aarch64_linux or x86_64_linux;
+pub const compiled = aarch64_asm or x86_64_linux;
 
 pub const FieldElement = [4]u64;
 pub const Point = extern struct {

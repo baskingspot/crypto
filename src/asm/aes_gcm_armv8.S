@@ -15,8 +15,10 @@
 // aes_hw_set_encrypt_key retains only its AES-128 and AES-256 branches. The
 // encrypt/decrypt kernels and GHASH arithmetic are otherwise unchanged.
 
+#include "armv8_platform.h"
+
 .arch armv8-a+crypto
-.section .rodata
+ASM_RODATA
 .align	5
 .Laes_rcon:
 .long	0x01,0x01,0x01,0x01
@@ -24,16 +26,14 @@
 .long	0x1b,0x1b,0x1b,0x1b
 
 .text
-.globl	baskingspot_aes128_set_encrypt_key_v8
-.hidden	baskingspot_aes128_set_encrypt_key_v8
-.type	baskingspot_aes128_set_encrypt_key_v8,%function
+ASM_FUNC_GLOBAL(baskingspot_aes128_set_encrypt_key_v8)
 .align	5
-baskingspot_aes128_set_encrypt_key_v8:
+ASM_SYM(baskingspot_aes128_set_encrypt_key_v8):
 	eor	v0.16b,v0.16b,v0.16b
 	ld1	{v3.16b},[x0]
 	mov	w2,#8
-	adrp	x3,.Laes_rcon
-	add	x3,x3,:lo12:.Laes_rcon
+	ASM_ADRP(x3, .Laes_rcon)
+	ASM_ADD_LO12(x3, .Laes_rcon)
 	ld1	{v1.2d,v2.2d},[x3],#32
 
 .align	4
@@ -88,19 +88,17 @@ baskingspot_aes128_set_encrypt_key_v8:
 	mov	w12,#10
 	str	w12,[x1]
 	ret
-.size	baskingspot_aes128_set_encrypt_key_v8,.-baskingspot_aes128_set_encrypt_key_v8
+ASM_FUNC_SIZE(baskingspot_aes128_set_encrypt_key_v8)
 
-.globl	baskingspot_aes256_set_encrypt_key_v8
-.hidden	baskingspot_aes256_set_encrypt_key_v8
-.type	baskingspot_aes256_set_encrypt_key_v8,%function
+ASM_FUNC_GLOBAL(baskingspot_aes256_set_encrypt_key_v8)
 .align	5
-baskingspot_aes256_set_encrypt_key_v8:
+ASM_SYM(baskingspot_aes256_set_encrypt_key_v8):
 	eor	v0.16b,v0.16b,v0.16b
 	ld1	{v3.16b},[x0],#16
 	mov	w2,#7
 	mov	w12,#14
-	adrp	x3,.Laes_rcon
-	add	x3,x3,:lo12:.Laes_rcon
+	ASM_ADRP(x3, .Laes_rcon)
+	ASM_ADD_LO12(x3, .Laes_rcon)
 	ld1	{v1.2d,v2.2d},[x3],#32
 	ld1	{v4.16b},[x0]
 	st1	{v3.2d},[x1],#16
@@ -139,13 +137,11 @@ baskingspot_aes256_set_encrypt_key_v8:
 .Laes256_done:
 	str	w12,[x1]
 	ret
-.size	baskingspot_aes256_set_encrypt_key_v8,.-baskingspot_aes256_set_encrypt_key_v8
+ASM_FUNC_SIZE(baskingspot_aes256_set_encrypt_key_v8)
 
-.globl	baskingspot_gcm_init_v8
-.hidden	baskingspot_gcm_init_v8
-.type	baskingspot_gcm_init_v8,%function
+ASM_FUNC_GLOBAL(baskingspot_gcm_init_v8)
 .align	4
-baskingspot_gcm_init_v8:
+ASM_SYM(baskingspot_gcm_init_v8):
 	ld1	{v17.2d},[x1]		//load input H
 	movi	v19.16b,#0xe1
 	shl	v19.2d,v19.2d,#57		//0xc2.0
@@ -237,13 +233,11 @@ baskingspot_gcm_init_v8:
 	ext	v24.16b,v16.16b,v17.16b,#8	//pack Karatsuba pre-processed
 	st1	{v23.2d,v24.2d,v25.2d},[x0],#48	//store Htable[3..5]
 	ret
-.size	baskingspot_gcm_init_v8,.-baskingspot_gcm_init_v8
+ASM_FUNC_SIZE(baskingspot_gcm_init_v8)
 
-.globl	baskingspot_gcm_gmult_v8
-.hidden	baskingspot_gcm_gmult_v8
-.type	baskingspot_gcm_gmult_v8,%function
+ASM_FUNC_GLOBAL(baskingspot_gcm_gmult_v8)
 .align	4
-baskingspot_gcm_gmult_v8:
+ASM_SYM(baskingspot_gcm_gmult_v8):
 	ld1	{v17.2d},[x0]		//load Xi
 	movi	v19.16b,#0xe1
 	ld1	{v20.2d,v21.2d},[x1]	//load twisted H, ...
@@ -277,13 +271,11 @@ baskingspot_gcm_gmult_v8:
 	st1	{v0.2d},[x0]		//write out Xi
 
 	ret
-.size	baskingspot_gcm_gmult_v8,.-baskingspot_gcm_gmult_v8
+ASM_FUNC_SIZE(baskingspot_gcm_gmult_v8)
 
-.globl	baskingspot_aes_gcm_enc_kernel
-.hidden	baskingspot_aes_gcm_enc_kernel
-.type	baskingspot_aes_gcm_enc_kernel,%function
+ASM_FUNC_GLOBAL(baskingspot_aes_gcm_enc_kernel)
 .align	4
-baskingspot_aes_gcm_enc_kernel:
+ASM_SYM(baskingspot_aes_gcm_enc_kernel):
 	stp	x29, x30, [sp, #-128]!
 	mov	x29, sp
 	stp	x19, x20, [sp, #16]
@@ -1025,13 +1017,11 @@ baskingspot_aes_gcm_enc_kernel:
 	ldp	d14, d15, [sp, #112]
 	ldp	x29, x30, [sp], #128
 	ret
-.size	baskingspot_aes_gcm_enc_kernel,.-baskingspot_aes_gcm_enc_kernel
+ASM_FUNC_SIZE(baskingspot_aes_gcm_enc_kernel)
 
-.globl	baskingspot_aes_gcm_dec_kernel
-.hidden	baskingspot_aes_gcm_dec_kernel
-.type	baskingspot_aes_gcm_dec_kernel,%function
+ASM_FUNC_GLOBAL(baskingspot_aes_gcm_dec_kernel)
 .align	4
-baskingspot_aes_gcm_dec_kernel:
+ASM_SYM(baskingspot_aes_gcm_dec_kernel):
 	stp	x29, x30, [sp, #-128]!
 	mov	x29, sp
 	stp	x19, x20, [sp, #16]
@@ -1774,5 +1764,5 @@ baskingspot_aes_gcm_dec_kernel:
 	ldp	d14, d15, [sp, #112]
 	ldp	x29, x30, [sp], #128
 	ret
-.size	baskingspot_aes_gcm_dec_kernel,.-baskingspot_aes_gcm_dec_kernel
-.section .note.GNU-stack,"",%progbits
+ASM_FUNC_SIZE(baskingspot_aes_gcm_dec_kernel)
+ASM_GNU_STACK

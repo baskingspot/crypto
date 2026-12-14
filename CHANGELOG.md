@@ -61,6 +61,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- All nine aarch64 hardware assembly kernels (AES-GCM, ChaCha20-Poly1305, SHA-512, Keccak-f[1600], P-256 nistz, and X25519 s2n-bignum) are now enabled on macOS arm64 (Apple Silicon) via Mach-O/ELF macros (`src/asm/armv8_platform.h`) and Darwin `sysctlbyname` feature detection (#27).
 - Native ML-DSA-44, ML-DSA-65, and ML-DSA-87 signing and verification now use an in-tree constant-time implementation (`src/mldsa_native.zig`) over `stdx.ct` and `src/mlkem_keccak.zig` instead of `std.crypto.sign.mldsa`, eliminating secret rejection-sampling and short-circuit norm-check branches and passing Linux Valgrind memcheck across all three parameter sets with zero errors (#30).
 - Native PBES2 encrypted-PEM AES-128/256-CBC decryption now uses an in-tree constant-time bitsliced AES decryptor (`src/aes_ct.zig`) instead of `std.crypto.core.aes`, eliminating secret-indexed S-box/T-table lookups on baseline CPUs; native ECDSA P-256 signing and PEM AES-CBC decryption now pass Linux Valgrind memcheck with zero errors (#29).
 - Native P-256 public-key derivation (`p256.publicFromSecret`, `p256.rawPublicKeyFromPrivate`) and native ECDSA P-256 signing (`ecdsa.Ecdsa(P256, ...).sign`) now use AWS-LC's `p256-nistz` 7-bit fixed-base assembly on aarch64 and x86_64 Linux, cutting Neoverse-V3 ECDSA P-256 sign time from 111.8 us to 19.5 us (#26).

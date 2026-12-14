@@ -21,7 +21,7 @@ const ct = stdx.ct;
 const common = @import("chacha20_poly1305_native.zig");
 const cpu = @import("cpu.zig");
 
-pub const compiled = cpu.aarch64_linux and
+pub const compiled = cpu.aarch64_asm and
     std.Target.aarch64.featureSetHas(builtin.cpu.features, .neon);
 
 pub const tag_length = common.tag_length;
@@ -49,13 +49,13 @@ extern fn baskingspot_chacha20_poly1305_seal(
     data: *SealData,
 ) callconv(.c) void;
 
-/// Linux reports the NEON/ASIMD instructions used by both kernels. Other
-/// aarch64 targets and targets without ASIMD retain the std implementation.
-/// The auxv walk runs once; every later call reads an atomic.
+/// Linux `AT_HWCAP` and macOS arm64 report the NEON/ASIMD instructions used by
+/// both kernels. Other aarch64 targets and targets without ASIMD retain the std
+/// implementation. Detection runs once; every later call reads an atomic.
 var available_cache: cpu.FeatureCache = .empty;
 
 fn detectAvailable() bool {
-    return cpu.armHwcap() & std.os.linux.HWCAP.ASIMD != 0;
+    return cpu.aarch64HasNeon();
 }
 
 pub fn available() bool {

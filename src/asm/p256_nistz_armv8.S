@@ -13,19 +13,21 @@
 
 
 
-.section	.rodata
+#include "armv8_platform.h"
+
+ASM_RODATA
 .align	5
-.Lpoly:
+ASM_LOCAL(poly):
 .quad	0xffffffffffffffff,0x00000000ffffffff,0x0000000000000000,0xffffffff00000001
-.LRR:	//	2^512 mod P precomputed for NIST P256 polynomial
+ASM_LOCAL(RR):	//	2^512 mod P precomputed for NIST P256 polynomial
 .quad	0x0000000000000003,0xfffffffbffffffff,0xfffffffffffffffe,0x00000004fffffffd
-.Lone_mont:
+ASM_LOCAL(one_mont):
 .quad	0x0000000000000001,0xffffffff00000000,0xffffffffffffffff,0x00000000fffffffe
-.Lone:
+ASM_LOCAL(one):
 .quad	1,0,0,0
-.Lord:
+ASM_LOCAL(ord):
 .quad	0xf3b9cac2fc632551,0xbce6faada7179e84,0xffffffffffffffff,0xffffffff00000000
-.LordK:
+ASM_LOCAL(ordK):
 .quad	0xccd1c8aaee00bc4f
 .byte	69,67,80,95,78,73,83,84,90,50,53,54,32,102,111,114,32,65,82,77,118,56,44,32,67,82,89,80,84,79,71,65,77,83,32,98,121,32,60,97,112,112,114,111,64,111,112,101,110,115,115,108,46,111,114,103,62,0
 .align	2
@@ -33,11 +35,9 @@
 
 // void	baskingspot_p256_nistz256_mul_mont(BN_ULONG x0[4],const BN_ULONG x1[4],
 //					     const BN_ULONG x2[4]);
-.globl	baskingspot_p256_nistz256_mul_mont
-.hidden	baskingspot_p256_nistz256_mul_mont
-.type	baskingspot_p256_nistz256_mul_mont,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_mul_mont)
 .align	4
-baskingspot_p256_nistz256_mul_mont:
+ASM_SYM(baskingspot_p256_nistz256_mul_mont):
 .cfi_startproc
 	stp	x29,x30,[sp,#-32]!
 .cfi_def_cfa_offset 32
@@ -52,8 +52,8 @@ baskingspot_p256_nistz256_mul_mont:
 	ldr	x3,[x2]		// bp[0]
 	ldp	x4,x5,[x1]
 	ldp	x6,x7,[x1,#16]
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 
@@ -68,14 +68,12 @@ baskingspot_p256_nistz256_mul_mont:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_mul_mont,.-baskingspot_p256_nistz256_mul_mont
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_mul_mont)
 
 // void	baskingspot_p256_nistz256_sqr_mont(BN_ULONG x0[4],const BN_ULONG x1[4]);
-.globl	baskingspot_p256_nistz256_sqr_mont
-.hidden	baskingspot_p256_nistz256_sqr_mont
-.type	baskingspot_p256_nistz256_sqr_mont,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_sqr_mont)
 .align	4
-baskingspot_p256_nistz256_sqr_mont:
+ASM_SYM(baskingspot_p256_nistz256_sqr_mont):
 .cfi_startproc
 	stp	x29,x30,[sp,#-32]!
 .cfi_def_cfa_offset 32
@@ -89,8 +87,8 @@ baskingspot_p256_nistz256_sqr_mont:
 
 	ldp	x4,x5,[x1]
 	ldp	x6,x7,[x1,#16]
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 
@@ -105,14 +103,12 @@ baskingspot_p256_nistz256_sqr_mont:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_sqr_mont,.-baskingspot_p256_nistz256_sqr_mont
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_sqr_mont)
 
 // void	baskingspot_p256_nistz256_div_by_2(BN_ULONG x0[4],const BN_ULONG x1[4]);
-.globl	baskingspot_p256_nistz256_div_by_2
-.hidden	baskingspot_p256_nistz256_div_by_2
-.type	baskingspot_p256_nistz256_div_by_2,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_div_by_2)
 .align	4
-baskingspot_p256_nistz256_div_by_2:
+ASM_SYM(baskingspot_p256_nistz256_div_by_2):
 .cfi_startproc
 	stp	x29,x30,[sp,#-16]!
 .cfi_def_cfa_offset 16
@@ -123,8 +119,8 @@ baskingspot_p256_nistz256_div_by_2:
 
 	ldp	x14,x15,[x1]
 	ldp	x16,x17,[x1,#16]
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 
@@ -136,14 +132,12 @@ baskingspot_p256_nistz256_div_by_2:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_div_by_2,.-baskingspot_p256_nistz256_div_by_2
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_div_by_2)
 
 // void	baskingspot_p256_nistz256_mul_by_2(BN_ULONG x0[4],const BN_ULONG x1[4]);
-.globl	baskingspot_p256_nistz256_mul_by_2
-.hidden	baskingspot_p256_nistz256_mul_by_2
-.type	baskingspot_p256_nistz256_mul_by_2,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_mul_by_2)
 .align	4
-baskingspot_p256_nistz256_mul_by_2:
+ASM_SYM(baskingspot_p256_nistz256_mul_by_2):
 .cfi_startproc
 	stp	x29,x30,[sp,#-16]!
 .cfi_def_cfa_offset 16
@@ -154,8 +148,8 @@ baskingspot_p256_nistz256_mul_by_2:
 
 	ldp	x14,x15,[x1]
 	ldp	x16,x17,[x1,#16]
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 	mov	x8,x14
@@ -171,14 +165,12 @@ baskingspot_p256_nistz256_mul_by_2:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_mul_by_2,.-baskingspot_p256_nistz256_mul_by_2
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_mul_by_2)
 
 // void	baskingspot_p256_nistz256_mul_by_3(BN_ULONG x0[4],const BN_ULONG x1[4]);
-.globl	baskingspot_p256_nistz256_mul_by_3
-.hidden	baskingspot_p256_nistz256_mul_by_3
-.type	baskingspot_p256_nistz256_mul_by_3,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_mul_by_3)
 .align	4
-baskingspot_p256_nistz256_mul_by_3:
+ASM_SYM(baskingspot_p256_nistz256_mul_by_3):
 .cfi_startproc
 	stp	x29,x30,[sp,#-16]!
 .cfi_def_cfa_offset 16
@@ -189,8 +181,8 @@ baskingspot_p256_nistz256_mul_by_3:
 
 	ldp	x14,x15,[x1]
 	ldp	x16,x17,[x1,#16]
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 	mov	x8,x14
@@ -217,15 +209,13 @@ baskingspot_p256_nistz256_mul_by_3:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_mul_by_3,.-baskingspot_p256_nistz256_mul_by_3
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_mul_by_3)
 
 // void	baskingspot_p256_nistz256_sub(BN_ULONG x0[4],const BN_ULONG x1[4],
 //				        const BN_ULONG x2[4]);
-.globl	baskingspot_p256_nistz256_sub
-.hidden	baskingspot_p256_nistz256_sub
-.type	baskingspot_p256_nistz256_sub,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_sub)
 .align	4
-baskingspot_p256_nistz256_sub:
+ASM_SYM(baskingspot_p256_nistz256_sub):
 .cfi_startproc
 	stp	x29,x30,[sp,#-16]!
 .cfi_def_cfa_offset 16
@@ -236,8 +226,8 @@ baskingspot_p256_nistz256_sub:
 
 	ldp	x14,x15,[x1]
 	ldp	x16,x17,[x1,#16]
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 
@@ -249,14 +239,12 @@ baskingspot_p256_nistz256_sub:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_sub,.-baskingspot_p256_nistz256_sub
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_sub)
 
 // void	baskingspot_p256_nistz256_neg(BN_ULONG x0[4],const BN_ULONG x1[4]);
-.globl	baskingspot_p256_nistz256_neg
-.hidden	baskingspot_p256_nistz256_neg
-.type	baskingspot_p256_nistz256_neg,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_neg)
 .align	4
-baskingspot_p256_nistz256_neg:
+ASM_SYM(baskingspot_p256_nistz256_neg):
 .cfi_startproc
 	stp	x29,x30,[sp,#-16]!
 .cfi_def_cfa_offset 16
@@ -270,8 +258,8 @@ baskingspot_p256_nistz256_neg:
 	mov	x15,xzr
 	mov	x16,xzr
 	mov	x17,xzr
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 
@@ -283,11 +271,11 @@ baskingspot_p256_nistz256_neg:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_neg,.-baskingspot_p256_nistz256_neg
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_neg)
 
 // note that __baskingspot_p256_nistz256_mul_mont expects a[0-3] input pre-loaded
 // to x4-x7 and b[0] - to x3
-.type	__baskingspot_p256_nistz256_mul_mont,%function
+ASM_FUNC_TYPE(__baskingspot_p256_nistz256_mul_mont)
 .align	4
 __baskingspot_p256_nistz256_mul_mont:
 .cfi_startproc
@@ -421,11 +409,11 @@ __baskingspot_p256_nistz256_mul_mont:
 
 	ret
 .cfi_endproc
-.size	__baskingspot_p256_nistz256_mul_mont,.-__baskingspot_p256_nistz256_mul_mont
+ASM_FUNC_SIZE(__baskingspot_p256_nistz256_mul_mont)
 
 // note that __baskingspot_p256_nistz256_sqr_mont expects a[0-3] input pre-loaded
 // to x4-x7
-.type	__baskingspot_p256_nistz256_sqr_mont,%function
+ASM_FUNC_TYPE(__baskingspot_p256_nistz256_sqr_mont)
 .align	4
 __baskingspot_p256_nistz256_sqr_mont:
 .cfi_startproc
@@ -546,12 +534,12 @@ __baskingspot_p256_nistz256_sqr_mont:
 
 	ret
 .cfi_endproc
-.size	__baskingspot_p256_nistz256_sqr_mont,.-__baskingspot_p256_nistz256_sqr_mont
+ASM_FUNC_SIZE(__baskingspot_p256_nistz256_sqr_mont)
 
 // Note that __baskingspot_p256_nistz256_add_to expects both input vectors pre-loaded to
 // x4-x7 and x8-x11. This is done because it's used in multiple
 // contexts, e.g. in multiplication by 2 and 3...
-.type	__baskingspot_p256_nistz256_add_to,%function
+ASM_FUNC_TYPE(__baskingspot_p256_nistz256_add_to)
 .align	4
 __baskingspot_p256_nistz256_add_to:
 .cfi_startproc
@@ -576,9 +564,9 @@ __baskingspot_p256_nistz256_add_to:
 
 	ret
 .cfi_endproc
-.size	__baskingspot_p256_nistz256_add_to,.-__baskingspot_p256_nistz256_add_to
+ASM_FUNC_SIZE(__baskingspot_p256_nistz256_add_to)
 
-.type	__baskingspot_p256_nistz256_sub_from,%function
+ASM_FUNC_TYPE(__baskingspot_p256_nistz256_sub_from)
 .align	4
 __baskingspot_p256_nistz256_sub_from:
 .cfi_startproc
@@ -605,9 +593,9 @@ __baskingspot_p256_nistz256_sub_from:
 
 	ret
 .cfi_endproc
-.size	__baskingspot_p256_nistz256_sub_from,.-__baskingspot_p256_nistz256_sub_from
+ASM_FUNC_SIZE(__baskingspot_p256_nistz256_sub_from)
 
-.type	__baskingspot_p256_nistz256_sub_morf,%function
+ASM_FUNC_TYPE(__baskingspot_p256_nistz256_sub_morf)
 .align	4
 __baskingspot_p256_nistz256_sub_morf:
 .cfi_startproc
@@ -634,9 +622,9 @@ __baskingspot_p256_nistz256_sub_morf:
 
 	ret
 .cfi_endproc
-.size	__baskingspot_p256_nistz256_sub_morf,.-__baskingspot_p256_nistz256_sub_morf
+ASM_FUNC_SIZE(__baskingspot_p256_nistz256_sub_morf)
 
-.type	__baskingspot_p256_nistz256_div_by_2,%function
+ASM_FUNC_TYPE(__baskingspot_p256_nistz256_div_by_2)
 .align	4
 __baskingspot_p256_nistz256_div_by_2:
 .cfi_startproc
@@ -666,12 +654,10 @@ __baskingspot_p256_nistz256_div_by_2:
 
 	ret
 .cfi_endproc
-.size	__baskingspot_p256_nistz256_div_by_2,.-__baskingspot_p256_nistz256_div_by_2
-.globl	baskingspot_p256_nistz256_point_double
-.hidden	baskingspot_p256_nistz256_point_double
-.type	baskingspot_p256_nistz256_point_double,%function
+ASM_FUNC_SIZE(__baskingspot_p256_nistz256_div_by_2)
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_point_double)
 .align	5
-baskingspot_p256_nistz256_point_double:
+ASM_SYM(baskingspot_p256_nistz256_point_double):
 .cfi_startproc
 	stp	x29,x30,[sp,#-96]!
 .cfi_def_cfa_offset 96
@@ -687,13 +673,13 @@ baskingspot_p256_nistz256_point_double:
 .cfi_offset x22, -56
 	sub	sp,sp,#32*4
 
-.Ldouble_shortcut:
+ASM_LOCAL(double_shortcut):
 	ldp	x14,x15,[x1,#32]
 	mov	x21,x0
 	ldp	x16,x17,[x1,#48]
 	mov	x22,x1
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	mov	x8,x14
 	ldr	x13,[x13,#24]
@@ -826,12 +812,10 @@ baskingspot_p256_nistz256_point_double:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_point_double,.-baskingspot_p256_nistz256_point_double
-.globl	baskingspot_p256_nistz256_point_add
-.hidden	baskingspot_p256_nistz256_point_add
-.type	baskingspot_p256_nistz256_point_add,%function
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_point_double)
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_point_add)
 .align	5
-baskingspot_p256_nistz256_point_add:
+ASM_SYM(baskingspot_p256_nistz256_point_add):
 .cfi_startproc
 	stp	x29,x30,[sp,#-96]!
 .cfi_def_cfa_offset 96
@@ -861,8 +845,8 @@ baskingspot_p256_nistz256_point_add:
 	mov	x21,x0
 	mov	x22,x1
 	mov	x23,x2
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 	orr	x8,x4,x5
@@ -948,9 +932,9 @@ baskingspot_p256_nistz256_point_add:
 	orr	x14,x14,x27
 	orr	x14,x14,x28
 	orr	x14,x14,x26
-	cbnz	x14,.Ladd_proceed	// if(~is_equal(U1,U2) | in1infty | in2infty | ~is_equal(S1,S2))
+	cbnz	x14,ASM_LOCAL(add_proceed)	// if(~is_equal(U1,U2) | in1infty | in2infty | ~is_equal(S1,S2))
 
-.Ladd_double:
+ASM_LOCAL(add_double):
 	mov	x1,x22
 	mov	x0,x21
 .cfi_remember_state
@@ -964,10 +948,10 @@ baskingspot_p256_nistz256_point_add:
 .cfi_restore x27
 .cfi_restore x28
 	add	sp,sp,#256	// #256 is from #32*(12-4). difference in stack frames
-	b	.Ldouble_shortcut
+	b	ASM_LOCAL(double_shortcut)
 
 .align	4
-.Ladd_proceed:
+ASM_LOCAL(add_proceed):
 .cfi_restore_state
 	add	x0,sp,#192
 	bl	__baskingspot_p256_nistz256_sqr_mont	// p256_sqr_mont(Rsqr, R);
@@ -1095,7 +1079,7 @@ baskingspot_p256_nistz256_point_add:
 	stp	x14,x15,[x21,#64]
 	stp	x16,x17,[x21,#64+16]
 
-.Ladd_done:
+ASM_LOCAL(add_done):
 	add	sp,x29,#0		// destroy frame
 	ldp	x19,x20,[x29,#16]
 .cfi_restore x19
@@ -1118,12 +1102,10 @@ baskingspot_p256_nistz256_point_add:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_point_add,.-baskingspot_p256_nistz256_point_add
-.globl	baskingspot_p256_nistz256_point_add_affine
-.hidden	baskingspot_p256_nistz256_point_add_affine
-.type	baskingspot_p256_nistz256_point_add_affine,%function
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_point_add)
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_point_add_affine)
 .align	5
-baskingspot_p256_nistz256_point_add_affine:
+ASM_SYM(baskingspot_p256_nistz256_point_add_affine):
 .cfi_startproc
 	stp	x29,x30,[sp,#-80]!
 .cfi_def_cfa_offset 80
@@ -1148,8 +1130,8 @@ baskingspot_p256_nistz256_point_add_affine:
 	mov	x21,x0
 	mov	x22,x1
 	mov	x23,x2
-	adrp	x13,.Lpoly
-	add	x13,x13,:lo12:.Lpoly
+	ASM_ADRP(x13, ASM_LOCAL(poly))
+	ASM_ADD_LO12(x13, ASM_LOCAL(poly))
 	ldr	x12,[x13,#8]
 	ldr	x13,[x13,#24]
 
@@ -1297,8 +1279,8 @@ baskingspot_p256_nistz256_point_add_affine:
 	ldp	x10,x11,[x23,#0+48]
 	stp	x14,x15,[x21,#0]
 	stp	x16,x17,[x21,#0+16]
-	adrp	x23,.Lone_mont-64
-	add	x23,x23,:lo12:.Lone_mont-64
+	ASM_ADRP(x23, ASM_LOCAL(one_mont)-64)
+	ASM_ADD_LO12(x23, ASM_LOCAL(one_mont)-64)
 	ldp	x14,x15,[x22,#32]	// in1
 	cmp	x24,#0			// ~, remember?
 	ldp	x16,x17,[x22,#32+16]
@@ -1351,15 +1333,13 @@ baskingspot_p256_nistz256_point_add_affine:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_point_add_affine,.-baskingspot_p256_nistz256_point_add_affine
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_point_add_affine)
 ////////////////////////////////////////////////////////////////////////
 // void baskingspot_p256_nistz256_ord_mul_mont(uint64_t res[4], uint64_t a[4],
 //                                uint64_t b[4]);
-.globl	baskingspot_p256_nistz256_ord_mul_mont
-.hidden	baskingspot_p256_nistz256_ord_mul_mont
-.type	baskingspot_p256_nistz256_ord_mul_mont,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_ord_mul_mont)
 .align	4
-baskingspot_p256_nistz256_ord_mul_mont:
+ASM_SYM(baskingspot_p256_nistz256_ord_mul_mont):
 .cfi_startproc
 	// Armv8.3-A PAuth: even though x30 is pushed to stack it is not popped later.
 	stp	x29,x30,[sp,#-64]!
@@ -1378,8 +1358,8 @@ baskingspot_p256_nistz256_ord_mul_mont:
 .cfi_offset x23, -16
 .cfi_offset x24, -8
 
-	adrp	x23,.Lord
-	add	x23,x23,:lo12:.Lord
+	ASM_ADRP(x23, ASM_LOCAL(ord))
+	ASM_ADD_LO12(x23, ASM_LOCAL(ord))
 	ldr	x3,[x2]		// bp[0]
 	ldp	x4,x5,[x1]
 	ldp	x6,x7,[x1,#16]
@@ -1582,16 +1562,14 @@ baskingspot_p256_nistz256_ord_mul_mont:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_ord_mul_mont,.-baskingspot_p256_nistz256_ord_mul_mont
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_ord_mul_mont)
 
 ////////////////////////////////////////////////////////////////////////
 // void baskingspot_p256_nistz256_ord_sqr_mont(uint64_t res[4], uint64_t a[4],
 //                                uint64_t rep);
-.globl	baskingspot_p256_nistz256_ord_sqr_mont
-.hidden	baskingspot_p256_nistz256_ord_sqr_mont
-.type	baskingspot_p256_nistz256_ord_sqr_mont,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_ord_sqr_mont)
 .align	4
-baskingspot_p256_nistz256_ord_sqr_mont:
+ASM_SYM(baskingspot_p256_nistz256_ord_sqr_mont):
 .cfi_startproc
 	// Armv8.3-A PAuth: even though x30 is pushed to stack it is not popped later.
 	stp	x29,x30,[sp,#-64]!
@@ -1610,18 +1588,18 @@ baskingspot_p256_nistz256_ord_sqr_mont:
 .cfi_offset x23, -16
 .cfi_offset x24, -8
 
-	adrp	x23,.Lord
-	add	x23,x23,:lo12:.Lord
+	ASM_ADRP(x23, ASM_LOCAL(ord))
+	ASM_ADD_LO12(x23, ASM_LOCAL(ord))
 	ldp	x4,x5,[x1]
 	ldp	x6,x7,[x1,#16]
 
 	ldp	x12,x13,[x23,#0]
 	ldp	x21,x22,[x23,#16]
 	ldr	x23,[x23,#32]
-	b	.Loop_ord_sqr
+	b	ASM_LOCAL(oop_ord_sqr)
 
 .align	4
-.Loop_ord_sqr:
+ASM_LOCAL(oop_ord_sqr):
 	sub	x2,x2,#1
 	////////////////////////////////////////////////////////////////
 	//  |  |  |  |  |  |a1*a0|  |
@@ -1776,7 +1754,7 @@ baskingspot_p256_nistz256_ord_sqr_mont:
 	csel	x6,x16,x10,lo
 	csel	x7,x17,x11,lo
 
-	cbnz	x2,.Loop_ord_sqr
+	cbnz	x2,ASM_LOCAL(oop_ord_sqr)
 
 	stp	x4,x5,[x0]
 	stp	x6,x7,[x0,#16]
@@ -1796,14 +1774,12 @@ baskingspot_p256_nistz256_ord_sqr_mont:
 .cfi_def_cfa sp, 0
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_ord_sqr_mont,.-baskingspot_p256_nistz256_ord_sqr_mont
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_ord_sqr_mont)
 ////////////////////////////////////////////////////////////////////////
 // void baskingspot_p256_nistz256_select_w5(uint64_t *val, uint64_t *in_t, int index);
-.globl	baskingspot_p256_nistz256_select_w5
-.hidden	baskingspot_p256_nistz256_select_w5
-.type	baskingspot_p256_nistz256_select_w5,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_select_w5)
 .align	4
-baskingspot_p256_nistz256_select_w5:
+ASM_SYM(baskingspot_p256_nistz256_select_w5):
 .cfi_startproc
 
     // x10 := x0
@@ -1819,7 +1795,7 @@ baskingspot_p256_nistz256_select_w5:
 	movi	v20.16b, #0
 	movi	v21.16b, #0
 
-.Lselect_w5_loop:
+ASM_LOCAL(select_w5_loop):
     // Loop 16 times.
 
     // Increment index (loop counter); tested at the end of the loop
@@ -1851,7 +1827,7 @@ baskingspot_p256_nistz256_select_w5:
 	bit	v21.16b, v27.16b, v3.16b
 
     // If bit #4 is not 0 (i.e. idx_ctr < 16) loop back
-	tbz	w9, #4, .Lselect_w5_loop
+	tbz	w9, #4, ASM_LOCAL(select_w5_loop)
 
     // Write [v16-v21] to memory at the output pointer
 	st1	{v16.2d, v17.2d, v18.2d, v19.2d}, [x10],#64
@@ -1859,16 +1835,14 @@ baskingspot_p256_nistz256_select_w5:
 
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_select_w5,.-baskingspot_p256_nistz256_select_w5
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_select_w5)
 
 
 ////////////////////////////////////////////////////////////////////////
 // void baskingspot_p256_nistz256_select_w7(uint64_t *val, uint64_t *in_t, int index);
-.globl	baskingspot_p256_nistz256_select_w7
-.hidden	baskingspot_p256_nistz256_select_w7
-.type	baskingspot_p256_nistz256_select_w7,%function
+ASM_FUNC_GLOBAL(baskingspot_p256_nistz256_select_w7)
 .align	4
-baskingspot_p256_nistz256_select_w7:
+ASM_SYM(baskingspot_p256_nistz256_select_w7):
 .cfi_startproc
 
     // w9 := 0; loop counter and incremented internal index
@@ -1880,7 +1854,7 @@ baskingspot_p256_nistz256_select_w7:
 	movi	v18.16b, #0
 	movi	v19.16b, #0
 
-.Lselect_w7_loop:
+ASM_LOCAL(select_w7_loop):
     // Loop 64 times.
 
     // Increment index (loop counter); tested at the end of the loop
@@ -1906,12 +1880,12 @@ baskingspot_p256_nistz256_select_w7:
 	bit	v19.16b, v25.16b, v3.16b
 
     // If bit #6 is not 0 (i.e. idx_ctr < 64) loop back
-	tbz	w9, #6, .Lselect_w7_loop
+	tbz	w9, #6, ASM_LOCAL(select_w7_loop)
 
     // Write [v16-v19] to memory at the output pointer
 	st1	{v16.2d, v17.2d, v18.2d, v19.2d}, [x0]
 
 	ret
 .cfi_endproc
-.size	baskingspot_p256_nistz256_select_w7,.-baskingspot_p256_nistz256_select_w7
-.section	.note.GNU-stack,"",@progbits
+ASM_FUNC_SIZE(baskingspot_p256_nistz256_select_w7)
+ASM_GNU_STACK

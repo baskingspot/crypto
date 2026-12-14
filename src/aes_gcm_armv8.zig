@@ -14,7 +14,7 @@ const ct = stdx.ct;
 
 const cpu = @import("cpu.zig");
 
-pub const compiled = cpu.aarch64_linux;
+pub const compiled = cpu.aarch64_asm;
 
 const block_length = 16;
 const HTable = [6][block_length]u8;
@@ -57,14 +57,14 @@ extern fn baskingspot_aes_gcm_dec_kernel(
     table: *const HTable,
 ) callconv(.c) usize;
 
-/// Linux reports both instructions used by the kernel. Other aarch64 targets
-/// and targets without AES+PMULL retain the generic native implementation.
-/// The auxv walk runs once; every later call reads an atomic.
+/// Linux `AT_HWCAP` and macOS `sysctlbyname` report both instructions used by
+/// the kernel. Other aarch64 targets and targets without AES+PMULL retain the
+/// generic native implementation. Detection runs once; every later call reads
+/// an atomic.
 var available_cache: cpu.FeatureCache = .empty;
 
 fn detectAvailable() bool {
-    const required = std.os.linux.HWCAP.AES | std.os.linux.HWCAP.PMULL;
-    return cpu.armHwcap() & required == required;
+    return cpu.aarch64HasAesPmull();
 }
 
 pub fn available() bool {

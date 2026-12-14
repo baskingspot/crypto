@@ -1,8 +1,9 @@
 //! Keccak-f[1600] with OpenSSL's AVX2 and ARMv8 kernels for ML-KEM.
 //!
 //! The sponge arithmetic and portable permutation are Zig's std implementation.
-//! Supported Linux targets dispatch once per permutation; other targets use the
-//! same portable permutation. The assembly has no allocation or hidden state.
+//! Supported aarch64 (Linux, macOS) and x86_64 Linux targets dispatch once per
+//! permutation; other targets use the same portable permutation. The assembly
+//! has no allocation or hidden state.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -10,7 +11,7 @@ const mem = std.mem;
 const testing = std.testing;
 
 const cpu = @import("cpu.zig");
-const armv8_compiled = cpu.aarch64_linux;
+const armv8_compiled = cpu.aarch64_asm;
 const x86_64_compiled = cpu.x86_64_linux;
 
 pub const compiled = armv8_compiled or x86_64_compiled;

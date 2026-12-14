@@ -11,19 +11,20 @@ nothing automatically.
 
 The libcrypto backends are the production path. `native` is for development and
 iteration: no independent security review exists. AES-128-GCM, AES-256-GCM,
-and ChaCha20-Poly1305 on aarch64 Linux and x86_64 Linux use hardware kernels,
-including OpenSSL's AVX512F ChaCha20 and AVX512-IFMA/base-2^26 Poly1305 paths on capable x86_64 CPUs
-(#12, #17, #21). Native SHA-256 uses SHA-NI compression on x86_64 Linux when CPUID
-reports support (#24). Native SHA-384 and SHA-512 use ARMv8.2 hardware
-compression on aarch64 Linux and AVX2+BMI compression on x86_64 Linux when
-runtime CPU and OS feature detection reports support (#22). Native P-256 ECDH, public-key derivation, and ECDSA P-256 base multiplication
-use AWS-LC's nistz assembly on aarch64 and x86_64 Linux; x86_64 selects AVX2
-table scans and BMI2/ADX arithmetic at runtime. Other targets and key parsing
-retain std (#20, #26). Native X25519
-uses AWS-LC's s2n-bignum variable-point and fixed-base kernels on aarch64 and
-x86_64 Linux; x86_64 selects BMI2/ADX arithmetic at runtime, aarch64 selects the
-high-multiplier-throughput variant on Neoverse V1/V2/V3, and other targets
-retain std (#19).
+and ChaCha20-Poly1305 on aarch64 (Linux, macOS) and x86_64 Linux use hardware
+kernels, including OpenSSL's AVX512F ChaCha20 and AVX512-IFMA/base-2^26 Poly1305
+paths on capable x86_64 CPUs (#12, #17, #21, #27). Native SHA-256 uses SHA-NI
+compression on x86_64 Linux when CPUID reports support (#24). Native SHA-384 and
+SHA-512 use ARMv8.2 hardware compression on aarch64 (Linux, macOS) and AVX2+BMI
+compression on x86_64 Linux when runtime CPU and OS feature detection reports
+support (#22, #27). Native P-256 ECDH, public-key derivation, and ECDSA P-256
+base multiplication use AWS-LC's nistz assembly on aarch64 (Linux, macOS) and
+x86_64 Linux; x86_64 selects AVX2 table scans and BMI2/ADX arithmetic at
+runtime. Other targets and key parsing retain std (#20, #26, #27). Native X25519
+uses AWS-LC's s2n-bignum variable-point and fixed-base kernels on aarch64
+(Linux, macOS) and x86_64 Linux; x86_64 selects BMI2/ADX arithmetic at runtime,
+aarch64 selects the high-multiplier-throughput variant on Apple Silicon and
+Neoverse V1/V2/V3, and other targets retain std (#19, #27).
 
 `-Dcrypto-approved-only=true` is an algorithm policy. It is not a FIPS 140-3
 validation claim. Signature verification, key-path code above the primitive, and
@@ -108,4 +109,4 @@ builds and runs, and `just fuzz LIMIT` drives the built-in fuzzer.
 
 ## Open gaps
 
-No feature gaps. Performance parity gaps are #21, #22, and #23; macOS arm64 assembly enablement is #27. The independent security review remains.
+No feature gaps. Performance parity gaps are #21, #22, and #23. The independent security review remains.

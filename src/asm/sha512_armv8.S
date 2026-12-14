@@ -6,11 +6,13 @@
 // symbol and local labels are namespaced, and dispatch/PAC wrappers are removed.
 // The SHA-512 compression arithmetic is otherwise unchanged.
 
+#include "armv8_platform.h"
+
 .arch armv8.2-a+sha3
 
-.section	.rodata
+ASM_RODATA
 .align	6
-.type	.Lbaskingspot_K512,%object
+ASM_OBJ_TYPE(.Lbaskingspot_K512)
 .Lbaskingspot_K512:
 .quad	0x428a2f98d728ae22,0x7137449123ef65cd
 .quad	0xb5c0fbcfec4d3b2f,0xe9b5dba58189dbbc
@@ -53,14 +55,12 @@
 .quad	0x4cc5d4becb3e42b6,0x597f299cfc657e2a
 .quad	0x5fcb6fab3ad6faec,0x6c44198c4a475817
 .quad	0	// terminator
-.size	.Lbaskingspot_K512,.-.Lbaskingspot_K512
+ASM_OBJ_SIZE(.Lbaskingspot_K512)
 
 .text
-.globl	baskingspot_sha512_block_data_order_hw
-.hidden	baskingspot_sha512_block_data_order_hw
-.type	baskingspot_sha512_block_data_order_hw,%function
+ASM_FUNC_GLOBAL(baskingspot_sha512_block_data_order_hw)
 .align	6
-baskingspot_sha512_block_data_order_hw:
+ASM_SYM(baskingspot_sha512_block_data_order_hw):
 	stp	x29,x30,[sp,#-16]!
 	add	x29,sp,#0
 
@@ -68,8 +68,8 @@ baskingspot_sha512_block_data_order_hw:
 	ld1	{v20.16b,v21.16b,v22.16b,v23.16b},[x1],#64
 
 	ld1	{v0.2d,v1.2d,v2.2d,v3.2d},[x0]		// load context
-	adrp	x3,.Lbaskingspot_K512
-	add	x3,x3,:lo12:.Lbaskingspot_K512
+	ASM_ADRP(x3, .Lbaskingspot_K512)
+	ASM_ADD_LO12(x3, .Lbaskingspot_K512)
 
 	rev64	v16.16b,v16.16b
 	rev64	v17.16b,v17.16b
@@ -574,5 +574,5 @@ baskingspot_sha512_block_data_order_hw:
 
 	ldr	x29,[sp],#16
 	ret
-.size	baskingspot_sha512_block_data_order_hw,.-baskingspot_sha512_block_data_order_hw
-.section .note.GNU-stack,"",%progbits
+ASM_FUNC_SIZE(baskingspot_sha512_block_data_order_hw)
+ASM_GNU_STACK

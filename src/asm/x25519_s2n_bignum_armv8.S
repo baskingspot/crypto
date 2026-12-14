@@ -34,12 +34,21 @@
 // ----------------------------------------------------------------------------
 
 // Zig import: symbols are namespaced and hidden; platform dispatch is in Zig.
+#if defined(__APPLE__)
+#define S2N_BN_SYMBOL(name) _##name
+#define S2N_BN_SYM_VISIBILITY_DIRECTIVE(name) .globl _##name
+#define S2N_BN_FUNCTION_TYPE_DIRECTIVE(name)
+#define S2N_BN_SYM_PRIVACY_DIRECTIVE(name) .private_extern _##name
+#define S2N_BN_SIZE_DIRECTIVE(name)
+#define __LF %%
+#else
 #define S2N_BN_SYMBOL(name) name
 #define S2N_BN_SYM_VISIBILITY_DIRECTIVE(name) .globl name
 #define S2N_BN_FUNCTION_TYPE_DIRECTIVE(name) .type name, %function
 #define S2N_BN_SYM_PRIVACY_DIRECTIVE(name) .hidden name
 #define S2N_BN_SIZE_DIRECTIVE(name) .size name, .-name
 #define __LF ;
+#endif
 
 #define CFI_START .cfi_startproc
 #define CFI_RET ret __LF .cfi_endproc

@@ -5,12 +5,14 @@
 // Only the scalar and ARMv8.2 SHA3 permutation entry points are retained;
 // symbols are namespaced and dispatch/PAC wrappers are removed.
 
-.section	.rodata
+#include "armv8_platform.h"
+
+ASM_RODATA
 
 .align	8	// strategic alignment and padding that allows to use
 		// address value as loop termination condition...
 .quad	0,0,0,0,0,0,0,0
-.type	.Lbaskingspot_keccak1600_iotas,%object
+ASM_OBJ_TYPE(.Lbaskingspot_keccak1600_iotas)
 .Lbaskingspot_keccak1600_iotas:
 .quad	0x0000000000000001
 .quad	0x0000000000008082
@@ -36,17 +38,16 @@
 .quad	0x8000000000008080
 .quad	0x0000000080000001
 .quad	0x8000000080008008
-.size	.Lbaskingspot_keccak1600_iotas,.-.Lbaskingspot_keccak1600_iotas
+ASM_OBJ_SIZE(.Lbaskingspot_keccak1600_iotas)
 
 .text
-.globl	baskingspot_keccak1600_permute_armv8
-.hidden	baskingspot_keccak1600_permute_armv8
-.type	.Lbaskingspot_keccak1600_int_armv8,%function
+ASM_FUNC_GLOBAL(baskingspot_keccak1600_permute_armv8)
+ASM_FUNC_TYPE(.Lbaskingspot_keccak1600_int_armv8)
 .align	5
 .Lbaskingspot_keccak1600_int_armv8:
 	
-	adrp	x28,.Lbaskingspot_keccak1600_iotas
-	add	x28,x28,#:lo12:.Lbaskingspot_keccak1600_iotas
+	ASM_ADRP(x28, .Lbaskingspot_keccak1600_iotas)
+	ASM_ADD_LO12(x28, .Lbaskingspot_keccak1600_iotas)
 	stp	x28,x30,[sp,#16]		// 32 bytes on top are mine
 	b	.Loop
 .align	4
@@ -212,11 +213,10 @@
 	ldr	x30,[sp,#24]
 	
 	ret
-.size	.Lbaskingspot_keccak1600_int_armv8,.-.Lbaskingspot_keccak1600_int_armv8
+ASM_FUNC_SIZE(.Lbaskingspot_keccak1600_int_armv8)
 
-.type	baskingspot_keccak1600_permute_armv8,%function
 .align	5
-baskingspot_keccak1600_permute_armv8:
+ASM_SYM(baskingspot_keccak1600_permute_armv8):
 	
 	stp	x29,x30,[sp,#-128]!
 	add	x29,sp,#0
@@ -269,6 +269,6 @@ baskingspot_keccak1600_permute_armv8:
 	ldp	x29,x30,[sp],#128
 	
 	ret
-.size	baskingspot_keccak1600_permute_armv8,.-baskingspot_keccak1600_permute_armv8
+ASM_FUNC_SIZE(baskingspot_keccak1600_permute_armv8)
 
-.section .note.GNU-stack,"",%progbits
+ASM_GNU_STACK
