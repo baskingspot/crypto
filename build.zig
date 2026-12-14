@@ -41,6 +41,7 @@ const ModuleWiring = struct {
     build_options: *Build.Step.Options,
     stdx_mod: *Build.Module,
     include_native_asm: bool,
+    include_boringssl_abi: bool,
     crypto_lib: ?[]const u8,
     openssl_c: ?*Build.Module,
 };
@@ -68,6 +69,12 @@ fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {
         mod.link_libc = true;
         mod.linkSystemLibrary(lib, .{});
     }
+    if (wiring.include_boringssl_abi) {
+        mod.addCSourceFile(.{
+            .file = b.path("src/boringssl_abi.c"),
+            .flags = &.{"-std=c11"},
+        });
+    }
     if (wiring.openssl_c) |c_mod| mod.addImport("openssl_c", c_mod);
 }
 
@@ -81,6 +88,7 @@ pub fn build(b: *Build) void {
             "auto detects the libcrypto headers",
     ) orelse .native;
     const native_crypto = crypto_backend == .native;
+    const boringssl_abi = crypto_backend == .@"aws-lc" or crypto_backend == .boringssl;
     const approved_only = b.option(
         bool,
         "crypto-approved-only",
@@ -127,6 +135,7 @@ pub fn build(b: *Build) void {
         .build_options = build_options,
         .stdx_mod = stdx_mod,
         .include_native_asm = native_crypto,
+        .include_boringssl_abi = boringssl_abi,
         .crypto_lib = crypto_lib,
         .openssl_c = openssl_c,
     });
@@ -153,6 +162,7 @@ pub fn build(b: *Build) void {
         .build_options = build_options,
         .stdx_mod = stdx_mod,
         .include_native_asm = true,
+        .include_boringssl_abi = boringssl_abi,
         .crypto_lib = crypto_lib,
         .openssl_c = openssl_c,
     });
@@ -210,6 +220,7 @@ pub fn build(b: *Build) void {
             .build_options = memcheck_options,
             .stdx_mod = memcheck_stdx,
             .include_native_asm = true,
+            .include_boringssl_abi = false,
             .crypto_lib = null,
             .openssl_c = null,
         });
@@ -269,6 +280,7 @@ pub fn build(b: *Build) void {
             .build_options = build_options,
             .stdx_mod = bench_stdx,
             .include_native_asm = native_crypto,
+            .include_boringssl_abi = boringssl_abi,
             .crypto_lib = crypto_lib,
             .openssl_c = bench_openssl_c,
         });

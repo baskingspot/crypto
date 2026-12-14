@@ -24,6 +24,17 @@
 #define OPENSSL_CLANG_PRAGMA(arg)
 #include <openssl/aead.h>
 #include <openssl/curve25519.h>
+
+// Clang folds these enum values to integer literals during translate-c. This
+// gives Zig a comptime-readable ABI measurement taken by the C compiler,
+// independently of its translation of EVP_AEAD_CTX's fields. The functions
+// implemented in boringssl_abi.c expose the same measurements to tests.
+enum {
+    BASKINGSPOT_EVP_AEAD_CTX_SIZE = sizeof(EVP_AEAD_CTX),
+    BASKINGSPOT_EVP_AEAD_CTX_ALIGN = _Alignof(EVP_AEAD_CTX),
+};
+size_t baskingspot_evp_aead_ctx_size(void);
+size_t baskingspot_evp_aead_ctx_align(void);
 #endif
 
 #include <openssl/bio.h>
