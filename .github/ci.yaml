@@ -9,3 +9,5 @@ jobs:
     runners: [ubuntu-26.04, ubuntu-26.04-arm]
   - recipe: test
     runners: [macos-26]
+  - recipe: test-qemu-sse
+    runners: [ubuntu-26.04]

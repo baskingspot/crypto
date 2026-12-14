@@ -19,6 +19,11 @@ test-native:
 cpu:
     @if command -v lscpu >/dev/null 2>&1; then lscpu | grep -E "Model name|Flags"; fi
 
+[doc("Run the native x86_64 suite under qemu with an SSE-only CPU")]
+[group("test")]
+test-qemu-sse:
+    QEMU_CPU=Haswell nix shell nixpkgs#qemu --command zig build test -Dcrypto=native -Dtarget=x86_64-linux-musl -fqemu
+
 [doc("Native suite with the baseline CPU: proves the stitched path is optional")]
 [group("test")]
 test-baseline:
