@@ -380,7 +380,7 @@ pub fn digestSignOnce(
     var len: usize = out.len;
     if (c.EVP_DigestSign(ctx, out.ptr, &len, message.ptr, message.len) != 1)
         return error.LibcryptoFailed;
-    if (len > out.len) return error.LibcryptoFailed;
+    if (len != out.len) return error.LibcryptoFailed;
     return out[0..len];
 }
 

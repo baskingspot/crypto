@@ -199,7 +199,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 return error.InvalidEncoding;
             key.p.rejectIdentity() catch return error.InvalidEncoding;
             const signature = Scheme.Signature.fromDer(encoded_signature) catch
-                return error.SignatureVerificationFailed;
+                return error.InvalidEncoding;
             signature.verify(msg, key) catch return error.SignatureVerificationFailed;
         }
     };

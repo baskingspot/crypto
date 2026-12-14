@@ -19,6 +19,8 @@ pub const rsa_pkcs1_key_pem = @embedFile("fixtures/rsa_pkcs1_key_pem");
 pub const rsa_pss_key_encrypted_legacy_pem = @embedFile("fixtures/rsa_pss_key_encrypted_legacy_pem");
 pub const rsa_pss_key_encrypted_pkcs8_pem = @embedFile("fixtures/rsa_pss_key_encrypted_pkcs8_pem");
 pub const rsa_pss_key_pem = @embedFile("fixtures/rsa_pss_key_pem");
+// Independent test-only key for wrong-key signature verification.
+pub const rsa_pss_other_key_pem = @embedFile("fixtures/rsa_pss_other_key_pem");
 // Test-only key from `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072`.
 pub const rsa_pss_3072_key_pem = @embedFile("fixtures/rsa_pss_3072_key_pem");
 pub const native_ed25519_pkcs8_der = [_]u8{

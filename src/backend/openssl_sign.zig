@@ -298,7 +298,7 @@ pub fn signatureSign(
             // a non-Ed25519 key here instead of signing with it.
             if (c.EVP_PKEY_id(key) != c.EVP_PKEY_ED25519) return error.LibcryptoFailed;
             if (out.len < 64) return error.BufferTooShort;
-            return compat.digestSignOnce(key, msg, "", out);
+            return compat.digestSignOnce(key, msg, "", out[0..64]);
         },
         else => {},
     }
@@ -322,9 +322,9 @@ pub fn signatureSign(
     return out[0..len];
 }
 
-/// Ed25519 verification shares the one-shot NULL-digest EVP sequence on all
-/// three libcrypto families. Other schemes retain their existing native
-/// verifier and libcrypto test helpers rather than widening this seam here.
+/// ECDSA and RSA-PSS use the one-shot digest EVP sequence on all three
+/// libcrypto families. Ed25519 retains the strict std verifier so every lane
+/// rejects identity and small-order results.
 pub fn signatureVerify(
     key: *pkey,
     scheme: SignatureAlgorithm,
@@ -348,7 +348,43 @@ pub fn signatureVerify(
                 return error.InvalidEncoding;
             const sig = std.crypto.sign.Ed25519.Signature.fromBytes(signature[0..64].*);
             sig.verify(msg, public_key) catch return error.SignatureVerificationFailed;
+            return;
+        },
+        .ecdsa_p256_sha256 => {
+            const Scheme = std.crypto.sign.ecdsa.Ecdsa(
+                std.crypto.ecc.P256,
+                std.crypto.hash.sha2.Sha256,
+            );
+            _ = Scheme.Signature.fromDer(signature) catch return error.InvalidEncoding;
+        },
+        .ecdsa_p384_sha384 => {
+            const Scheme = std.crypto.sign.ecdsa.Ecdsa(
+                std.crypto.ecc.P384,
+                std.crypto.hash.sha2.Sha384,
+            );
+            _ = Scheme.Signature.fromDer(signature) catch return error.InvalidEncoding;
+        },
+        .rsa_pss_sha256 => {
+            const key_size = if (@hasDecl(c, "EVP_PKEY_get_size"))
+                c.EVP_PKEY_get_size(key)
+            else
+                c.EVP_PKEY_size(key);
+            if (key_size <= 0) return error.LibcryptoFailed;
+            if (signature.len != @as(usize, @intCast(key_size))) return error.InvalidEncoding;
         },
         else => return error.UnsupportedSignatureAlgorithm,
     }
+
+    const md = try signatureDigest(scheme);
+    const ctx = c.EVP_MD_CTX_new() orelse return error.LibcryptoFailed;
+    defer c.EVP_MD_CTX_free(ctx);
+    var pctx: ?*c.EVP_PKEY_CTX = null;
+    if (c.EVP_DigestVerifyInit(ctx, &pctx, md, null, key) != 1)
+        return error.LibcryptoFailed;
+    try configureRsaPss(pctx, scheme, md);
+    return switch (c.EVP_DigestVerify(ctx, signature.ptr, signature.len, msg.ptr, msg.len)) {
+        1 => {},
+        0 => error.SignatureVerificationFailed,
+        else => error.LibcryptoFailed,
+    };
 }

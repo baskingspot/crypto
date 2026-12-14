@@ -190,6 +190,112 @@ test "backend.sign: Ed25519 PKCS8 PEM and DER sign and verify" {
     try backend.sign.verify(public_key, .ed25519, message, signed);
 }
 
+fn expectEcdsaFacadeRoundTrip(
+    comptime Curve: type,
+    scheme: types.SignatureAlgorithm,
+    scalar: *const [Curve.scalar.encoded_length]u8,
+) !void {
+    var private_key: backend.sign.pkey = if (comptime Curve == P256)
+        try backend.sign.privateKeyFromP256Scalar(scalar)
+    else
+        try backend.p384.privateKeyFromSecret(scalar);
+    defer backend.sign.freeKey(&private_key);
+    const public_bytes = if (comptime Curve == P256)
+        try backend.p256.rawPublicKeyFromPrivate(private_key)
+    else
+        try backend.p384.rawPublicKeyFromPrivate(private_key);
+    var public_key: backend.sign.pkey = if (comptime Curve == P256)
+        try backend.p256.publicKeyFromRaw(&public_bytes)
+    else
+        try backend.p384.publicKeyFromRaw(&public_bytes);
+    defer backend.sign.freeKey(&public_key);
+
+    const other_scalar: [Curve.scalar.encoded_length]u8 = @splat(0x42);
+    var other_private: backend.sign.pkey = if (comptime Curve == P256)
+        try backend.sign.privateKeyFromP256Scalar(&other_scalar)
+    else
+        try backend.p384.privateKeyFromSecret(&other_scalar);
+    defer backend.sign.freeKey(&other_private);
+    const other_bytes = if (comptime Curve == P256)
+        try backend.p256.rawPublicKeyFromPrivate(other_private)
+    else
+        try backend.p384.rawPublicKeyFromPrivate(other_private);
+    var other_public: backend.sign.pkey = if (comptime Curve == P256)
+        try backend.p256.publicKeyFromRaw(&other_bytes)
+    else
+        try backend.p384.publicKeyFromRaw(&other_bytes);
+    defer backend.sign.freeKey(&other_public);
+
+    const message = "ECDSA facade round-trip";
+    var signature_buf: [160]u8 = undefined;
+    const signature = try backend.sign.sign(
+        private_key,
+        scheme,
+        message,
+        &signature_buf,
+        .deterministic,
+    );
+    try backend.sign.verify(public_key, scheme, message, signature);
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(public_key, scheme, "wrong message", signature),
+    );
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(other_public, scheme, message, signature),
+    );
+    try testing.expectError(
+        error.InvalidEncoding,
+        backend.sign.verify(public_key, scheme, message, "not DER"),
+    );
+}
+
+test "backend.sign: ECDSA P-256 facade round-trip and rejection" {
+    const scalar: [32]u8 = hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    );
+    try expectEcdsaFacadeRoundTrip(P256, .ecdsa_p256_sha256, &scalar);
+}
+
+test "backend.sign: ECDSA P-384 facade round-trip and rejection" {
+    const scalar: [48]u8 = hex(
+        "000102030405060708090a0b0c0d0e0f" ++
+            "101112131415161718191a1b1c1d1e1f" ++
+            "202122232425262728292a2b2c2d2e2f",
+    );
+    try expectEcdsaFacadeRoundTrip(P384, .ecdsa_p384_sha384, &scalar);
+}
+
+test "backend.sign: RSA-PSS SHA-256 facade round-trip and rejection" {
+    var private_key = try backend.sign.privateKeyFromPem(fixtures.rsa_pss_key_pem);
+    defer backend.sign.freeKey(&private_key);
+    var other_key = try backend.sign.privateKeyFromPem(fixtures.rsa_pss_other_key_pem);
+    defer backend.sign.freeKey(&other_key);
+
+    const message = "RSA-PSS facade round-trip";
+    var signature_buf: [512]u8 = undefined;
+    const signature = try backend.sign.sign(
+        private_key,
+        .rsa_pss_sha256,
+        message,
+        &signature_buf,
+        .random,
+    );
+    try backend.sign.verify(private_key, .rsa_pss_sha256, message, signature);
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(private_key, .rsa_pss_sha256, "wrong message", signature),
+    );
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(other_key, .rsa_pss_sha256, message, signature),
+    );
+    try testing.expectError(
+        error.InvalidEncoding,
+        backend.sign.verify(private_key, .rsa_pss_sha256, message, signature[1..]),
+    );
+}
+
 // RFC 6979 A.2.5 — P-256/SHA-256, message "sample". The in-tree
 // deterministic signer must reproduce the RFC's r and s.
 test "backend.ecdsa: RFC 6979 A.2.5 P-256/SHA-256 deterministic signature" {

@@ -91,6 +91,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- `crypto.sign.verify` now verifies ECDSA P-256/P-384 and RSA-PSS SHA-256 on the libcrypto lanes as well as native; all lanes retain the strict std Ed25519 verifier.
 - Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - The native DER reader rejects an element whose declared length overruns the
   buffer, and a dispatch element after the version is checked for presence.
