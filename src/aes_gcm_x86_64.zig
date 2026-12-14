@@ -9,7 +9,8 @@
 //! The AVX-512/VAES path follows OpenSSL's provider composition: its assembly
 //! initializes the H table and counter, handles full AAD blocks and the whole
 //! payload, and finalizes the partial multiply, length block, and tag. The
-//! AWS-LC SSE 6x path and std remain its runtime fallbacks.
+//! AWS-LC SSE 6x path uses OpenSSL's batched GHASH and a four-block CTR tail;
+//! std remains the fallback on unsupported targets.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
@@ -66,6 +67,18 @@ extern fn baskingspot_aes_encrypt_x86_64(
 ) callconv(.c) void;
 extern fn baskingspot_gcm_init_x86_64(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
 extern fn baskingspot_gcm_gmult_x86_64(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
+extern fn baskingspot_gcm_ghash_x86_64(
+    xi: *[block_length]u8,
+    table: *const HTable,
+    input: [*]const u8,
+    len: usize,
+) callconv(.c) void;
+extern fn baskingspot_aesni_ctr32_4x_x86_64(
+    input: [*]const u8,
+    output: [*]u8,
+    key: *const AesKey,
+    counter: *const [block_length]u8,
+) callconv(.c) void;
 extern fn baskingspot_aes_gcm_init_avx512(key: *const AesKey, context: *GcmContext) callconv(.c) void;
 extern fn baskingspot_aes_gcm_setiv_avx512(
     key: *const AesKey,
@@ -240,80 +253,93 @@ pub const CachedKey = struct {
     }
 };
 
-const State = struct {
+const Avx512State = struct {
     key: *const AesKey,
     context: GcmContext align(64),
-    avx512: bool,
 };
 
-fn absorbBlock(state: *State, block: *const [block_length]u8) void {
-    for (&state.context.xi, block) |*left, right| left.* ^= right;
-    if (state.avx512) {
-        baskingspot_gcm_gmult_avx512(&state.context.xi, &state.context);
-    } else {
-        baskingspot_gcm_gmult_x86_64(&state.context.xi, &state.context.table);
-    }
+// The cached H table stays in the AeadContext. Per-call state contains only
+// the nonce-dependent counter, tag mask, and chaining value.
+const SseState = struct {
+    key: *const AesKey,
+    table: *const HTable,
+    counter: [block_length]u8,
+    tag_mask: [block_length]u8,
+    xi: [block_length]u8,
+};
+
+fn absorbBlock(state: *SseState, block: *const [block_length]u8) void {
+    for (&state.xi, block) |*left, right| left.* ^= right;
+    baskingspot_gcm_gmult_x86_64(&state.xi, state.table);
 }
 
-fn absorb(state: *State, bytes: []const u8) void {
-    var offset: usize = 0;
-    while (offset + block_length <= bytes.len) : (offset += block_length) {
-        absorbBlock(state, bytes[offset..][0..block_length]);
+fn absorb(state: *SseState, bytes: []const u8) void {
+    const full_len = bytes.len & ~@as(usize, block_length - 1);
+    if (full_len != 0) {
+        baskingspot_gcm_ghash_x86_64(&state.xi, state.table, bytes.ptr, full_len);
     }
-    if (offset == bytes.len) return;
+    if (full_len == bytes.len) return;
     var final_block: [block_length]u8 = @splat(0);
-    @memcpy(final_block[0 .. bytes.len - offset], bytes[offset..]);
+    @memcpy(final_block[0 .. bytes.len - full_len], bytes[full_len..]);
     absorbBlock(state, &final_block);
 }
 
-fn initState(ad: []const u8, npub: [12]u8, cached: *const CachedKey) State {
-    var result: State = undefined;
+fn initAvx512State(ad: []const u8, npub: [12]u8, cached: *const CachedKey) Avx512State {
+    assert(cached.avx512);
+    var result: Avx512State = undefined;
     result.key = &cached.key;
     result.context = undefined;
     result.context.table = cached.table;
     result.context.xi = @splat(0);
-    result.avx512 = cached.avx512;
-    if (result.avx512) {
-        // setiv stores E(K,J0) in tag_mask and byte-reversed, pre-increment J0
-        // in counter, exactly as OpenSSL's vaes_gcm_setiv composition requires.
-        baskingspot_aes_gcm_setiv_avx512(result.key, &result.context, &npub, npub.len);
-        result.context.ad_len = ad.len;
+    // setiv stores E(K,J0) in tag_mask and byte-reversed, pre-increment J0
+    // in counter, exactly as OpenSSL's vaes_gcm_setiv composition requires.
+    baskingspot_aes_gcm_setiv_avx512(result.key, &result.context, &npub, npub.len);
+    result.context.ad_len = ad.len;
 
-        // OpenSSL's update_aad entry takes full blocks. Its provider XORs a
-        // trailing partial AAD block into reflected Xi and reduces it before
-        // payload processing (or as the first step of finalization).
-        const full_len = ad.len & ~@as(usize, block_length - 1);
-        if (full_len != 0) {
-            baskingspot_aes_gcm_update_aad_avx512(&result.context, ad.ptr, full_len);
-        }
-        for (ad[full_len..], 0..) |byte, i| result.context.xi[block_length - 1 - i] ^= byte;
-        if (full_len != ad.len) {
-            baskingspot_gcm_gmult_avx512(&result.context.xi, &result.context);
-        }
-        return result;
+    // OpenSSL's update_aad entry takes full blocks. Its provider XORs a
+    // trailing partial AAD block into reflected Xi and reduces it before
+    // payload processing (or as the first step of finalization).
+    const full_len = ad.len & ~@as(usize, block_length - 1);
+    if (full_len != 0) {
+        baskingspot_aes_gcm_update_aad_avx512(&result.context, ad.ptr, full_len);
     }
+    for (ad[full_len..], 0..) |byte, i| result.context.xi[block_length - 1 - i] ^= byte;
+    if (full_len != ad.len) {
+        baskingspot_gcm_gmult_avx512(&result.context.xi, &result.context);
+    }
+    return result;
+}
 
-    result.context.counter[0..12].* = npub;
-    mem.writeInt(u32, result.context.counter[12..16], 1, .big);
-    result.context.tag_mask = encryptBlock(result.key, &result.context.counter);
+fn initSseState(ad: []const u8, npub: [12]u8, cached: *const CachedKey) SseState {
+    assert(!cached.avx512);
+    var result: SseState = .{
+        .key = &cached.key,
+        .table = &cached.table,
+        .counter = undefined,
+        .tag_mask = undefined,
+        .xi = @splat(0),
+    };
+    result.counter[0..12].* = npub;
+    mem.writeInt(u32, result.counter[12..16], 1, .big);
+    result.tag_mask = encryptBlock(result.key, &result.counter);
     // The SSE kernel keeps Yi big-endian and post-increment.
-    mem.writeInt(u32, result.context.counter[12..16], 2, .big);
+    mem.writeInt(u32, result.counter[12..16], 2, .big);
     absorb(&result, ad);
     return result;
 }
 
-fn finalTag(state: *State, ad_len: usize, message_len: usize) [block_length]u8 {
+fn finalTag(state: *SseState, ad_len: usize, message_len: usize) [block_length]u8 {
     var length_block: [block_length]u8 = undefined;
     mem.writeInt(u64, length_block[0..8], @as(u64, ad_len) * 8, .big);
     mem.writeInt(u64, length_block[8..16], @as(u64, message_len) * 8, .big);
     absorbBlock(state, &length_block);
-    for (&state.context.xi, state.context.tag_mask) |*byte, mask| byte.* ^= mask;
-    return state.context.xi;
+    for (&state.xi, state.tag_mask) |*byte, mask| byte.* ^= mask;
+    return state.xi;
 }
 
-fn incrementCounter(counter: *[block_length]u8) void {
+fn advanceCounter(counter: *[block_length]u8, blocks: u32) void {
     const value = mem.readInt(u32, counter[12..16], .big);
-    mem.writeInt(u32, counter[12..16], value +% 1, .big);
+    mem.writeInt(u32, counter[12..16], value +% blocks, .big);
 }
 
 fn crypt(
@@ -326,12 +352,9 @@ fn crypt(
 ) [block_length]u8 {
     assert(output.len == input.len);
     assert(input.len <= block_length * ((1 << 32) - 2));
-    var state = initState(ad, npub, cached);
-    defer crypto.secureZero(u8, mem.asBytes(&state));
-
-    const full_len = input.len & ~@as(usize, block_length - 1);
-    var offset: usize = 0;
-    if (state.avx512) {
+    if (cached.avx512) {
+        var state = initAvx512State(ad, npub, cached);
+        defer crypto.secureZero(u8, mem.asBytes(&state));
         // OpenSSL's six-argument ABI accepts the whole input, including a
         // partial tail. The caller owns message_len; the kernel returns 0..16
         // bytes pending reduction in Xi (16 is possible at a block boundary).
@@ -366,6 +389,11 @@ fn crypt(
         baskingspot_aes_gcm_finalize_avx512(&state.context, partial_len);
         return state.context.xi;
     }
+
+    var state = initSseState(ad, npub, cached);
+    defer crypto.secureZero(u8, mem.asBytes(&state));
+    const full_len = input.len & ~@as(usize, block_length - 1);
+    var offset: usize = 0;
     if (full_len >= if (is_decrypt) 96 else 288) {
         // The SSE entries retain AWS-LC's byte-length ABI. Decrypt accepts at
         // least 96 bytes and encrypt at least 288; both return a multiple of
@@ -376,9 +404,9 @@ fn crypt(
                 output.ptr,
                 full_len,
                 state.key,
-                &state.context.counter,
-                &state.context.table,
-                &state.context.xi,
+                &state.counter,
+                state.table,
+                &state.xi,
             )
         else
             baskingspot_aesni_gcm_encrypt(
@@ -386,28 +414,54 @@ fn crypt(
                 output.ptr,
                 full_len,
                 state.key,
-                &state.context.counter,
-                &state.context.table,
-                &state.context.xi,
+                &state.counter,
+                state.table,
+                &state.xi,
             );
         assert(processed == full_len - full_len % 96);
         offset = processed;
     }
 
+    // Match OpenSSL's tail composition: GHASH ciphertext before an in-place
+    // decrypt overwrites it, use four-way AES for the common 64-byte tail, and
+    // reduce the whole tail with one GHASH call instead of one call per block.
+    const tail_start = offset;
+    if (is_decrypt and offset != full_len) {
+        baskingspot_gcm_ghash_x86_64(
+            &state.xi,
+            state.table,
+            input.ptr + offset,
+            full_len - offset,
+        );
+    }
+    while (full_len - offset >= 4 * block_length) : (offset += 4 * block_length) {
+        baskingspot_aesni_ctr32_4x_x86_64(
+            input.ptr + offset,
+            output.ptr + offset,
+            state.key,
+            &state.counter,
+        );
+        advanceCounter(&state.counter, 4);
+    }
     while (offset != full_len) : (offset += block_length) {
-        // Keep the ciphertext block before writing output so in-place decrypt
-        // authenticates the original bytes.
         const source_block: [block_length]u8 = input[offset..][0..block_length].*;
-        const stream = encryptBlock(state.key, &state.context.counter);
+        const stream = encryptBlock(state.key, &state.counter);
         var transformed: [block_length]u8 = undefined;
         for (source_block, stream, 0..) |byte, mask, i| transformed[i] = byte ^ mask;
         output[offset..][0..block_length].* = transformed;
-        absorbBlock(&state, if (is_decrypt) &source_block else &transformed);
-        incrementCounter(&state.context.counter);
+        advanceCounter(&state.counter, 1);
+    }
+    if (!is_decrypt and tail_start != full_len) {
+        baskingspot_gcm_ghash_x86_64(
+            &state.xi,
+            state.table,
+            output.ptr + tail_start,
+            full_len - tail_start,
+        );
     }
 
     if (full_len != input.len) {
-        const stream = encryptBlock(state.key, &state.context.counter);
+        const stream = encryptBlock(state.key, &state.counter);
         var final_block: [block_length]u8 = @splat(0);
         for (input[full_len..], 0..) |byte, i| {
             const transformed = byte ^ stream[i];
@@ -477,4 +531,48 @@ pub fn decrypt(
 test "x86_64 AES-GCM kernel is available on a capable host" {
     if (comptime !compiled) return error.SkipZigTest;
     try testing.expect(available());
+}
+
+test "x86_64 batched GHASH matches iterated multiplication" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (kernelPath() != kernel_sse) return error.SkipZigTest;
+    var cached = CachedKey.init(@as([16]u8, @splat(0x42)));
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    var blocks: [16 * block_length]u8 = undefined;
+    for (&blocks, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
+
+    for (1..17) |block_count| {
+        const input = blocks[0 .. block_count * block_length];
+        var expected: [block_length]u8 = @splat(0);
+        for (0..block_count) |i| {
+            for (&expected, input[i * block_length ..][0..block_length]) |*left, right| left.* ^= right;
+            baskingspot_gcm_gmult_x86_64(&expected, &cached.table);
+        }
+        var actual: [block_length]u8 = @splat(0);
+        baskingspot_gcm_ghash_x86_64(&actual, &cached.table, input.ptr, input.len);
+        try testing.expectEqualSlices(u8, &expected, &actual);
+    }
+}
+
+test "x86_64 four-block CTR matches block encryption across wrap" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (kernelPath() != kernel_sse) return error.SkipZigTest;
+    var cached = CachedKey.init(@as([16]u8, @splat(0x24)));
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    const input: [4 * block_length]u8 = @splat(0xa5);
+    var counter: [block_length]u8 = @splat(0x5a);
+    mem.writeInt(u32, counter[12..16], 0xfffffffe, .big);
+    var expected: [4 * block_length]u8 = undefined;
+    for (0..4) |i| {
+        const stream = encryptBlock(&cached.key, &counter);
+        for (input[i * block_length ..][0..block_length], stream, 0..) |byte, mask, j| {
+            expected[i * block_length + j] = byte ^ mask;
+        }
+        advanceCounter(&counter, 1);
+    }
+    counter = @splat(0x5a);
+    mem.writeInt(u32, counter[12..16], 0xfffffffe, .big);
+    var actual: [4 * block_length]u8 = undefined;
+    baskingspot_aesni_ctr32_4x_x86_64(&input, &actual, &cached.key, &counter);
+    try testing.expectEqualSlices(u8, &expected, &actual);
 }

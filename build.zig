@@ -28,6 +28,7 @@ const x86_64_asm = [_][]const u8{
     "src/asm/keccak1600_avx2_x86_64.S",
     "src/asm/sha512_x86_64.S",
     "src/asm/aes_gcm_x86_64.S",
+    "src/asm/aes_gcm_x86_64_sse_openssl.S",
     "src/asm/aes_gcm_x86_64_avx512_openssl.S",
     "src/asm/chacha20_poly1305_x86_64.S",
     "src/asm/chacha20_avx512_x86_64.S",

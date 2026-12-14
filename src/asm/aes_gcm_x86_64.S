@@ -8,9 +8,8 @@
 // Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
 // generated assembly is checked in, symbols are namespaced, dispatch/CET
 // wrappers are removed, AES-192 and the SSSE3 key-schedule alternatives are
-// omitted, and gcm_init_avx stops after the H1-H6 table entries. The AES-NI
-// encrypt/decrypt kernels, hardware key expansion, and GHASH arithmetic are
-// otherwise unchanged.
+// omitted. The AES-NI encrypt/decrypt kernels, hardware key expansion, and
+// GHASH arithmetic are otherwise unchanged.
 
 .text
 .globl	baskingspot_aes_encrypt_x86_64
@@ -209,7 +208,7 @@ baskingspot_gcm_init_x86_64:
 	vpunpckhqdq	%xmm2,%xmm2,%xmm6
 	vmovdqa	%xmm2,%xmm0
 	vpxor	%xmm2,%xmm6,%xmm6
-	movq	$3,%r10
+	movq	$4,%r10
 	jmp	.Linit_start_avx
 .align	32
 .Linit_loop_avx:
@@ -285,8 +284,7 @@ baskingspot_gcm_init_x86_64:
 	subq	$1,%r10
 	jnz	.Linit_loop_avx
 
-	// Three groups end on the opposite reduction phase from AWS-LC's four.
-	vpalignr	$8,%xmm3,%xmm4,%xmm5
+	vpalignr	$8,%xmm4,%xmm3,%xmm5
 	vmovdqu	%xmm5,-16(%rdi)
 
 	vzeroupper

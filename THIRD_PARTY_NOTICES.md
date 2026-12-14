@@ -291,8 +291,8 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## AWS-LC and OpenSSL AES-GCM x86_64 kernels
 
-`src/asm/aes_gcm_x86_64.S` and the SSE composition in `src/aes_gcm_x86_64.zig` are
-derived from AWS-LC **v5.14.0**, commit
+`src/asm/aes_gcm_x86_64.S` and the SSE composition in
+`src/aes_gcm_x86_64.zig` are derived from AWS-LC **v5.14.0**, commit
 **7821a7544c6dce1bb5fc927aa273d4ee7a536988**:
 
 - `crypto/fipsmodule/modes/asm/aesni-gcm-x86_64.pl` and its generated
@@ -303,6 +303,17 @@ derived from AWS-LC **v5.14.0**, commit
 - `crypto/fipsmodule/aes/asm/aesni-x86_64.pl` and its generated assembly
   (OpenSSL Apache-2.0)
 - `crypto/fipsmodule/modes/gcm.c` (OpenSSL Apache-2.0; Zig composition)
+
+`src/asm/aes_gcm_x86_64_sse_openssl.S` and the batched SSE AAD/tail composition
+in `src/aes_gcm_x86_64.zig` also use **OpenSSL 3.5.9**:
+
+- `crypto/modes/asm/ghash-x86_64.pl`, generated for GNU as with
+  `perl crypto/modes/asm/ghash-x86_64.pl elf ghash-x86_64.s`; only
+  `gcm_ghash_avx` and its constants are retained (OpenSSL Apache-2.0)
+- `crypto/modes/gcm128.c` and
+  `providers/implementations/ciphers/cipher_aes_gcm_hw.c` (OpenSSL Apache-2.0;
+  CTR-then-GHASH composition). The four-block CTR helper is local code using
+  the existing AES-NI counter convention.
 
 `src/asm/aes_gcm_x86_64_avx512_openssl.S` and the AVX-512 composition in
 `src/aes_gcm_x86_64.zig` are derived from **OpenSSL 3.5.9**:
@@ -315,12 +326,13 @@ derived from AWS-LC **v5.14.0**, commit
 
 The files retain the source copyright and SPDX headers and record the Zig
 changes. Symbols are namespaced, dispatch/CET wrappers and AES-192 are removed
-from the SSE file, and its H table stops after the entries needed by the 6x
-kernel. The AVX-512 file retains its generated CFI and sixteen-entry H-table
+from the SSE file, and its H table retains H1-H8 for the 6x kernel and batched
+GHASH. The AVX-512 file retains its generated CFI and sixteen-entry H-table
 initialization, set-IV, AAD, encrypt/decrypt, finalization, and multiply entry
-points. OpenSSL capability-vector dispatch is replaced by Zig CPUID/XCR0
-detection, and a non-executable-stack note is added. The stitched arithmetic
-and hardware key expansion are unchanged.
+points. The additional SSE file retains generated CFI, and both new entries
+have a non-executable-stack note. OpenSSL capability-vector dispatch is
+replaced by Zig CPUID/XCR0 detection. The stitched arithmetic and hardware key
+expansion are unchanged.
 
 ### AWS-LC NOTICE
 
