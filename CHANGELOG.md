@@ -103,6 +103,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- Native ML-KEM key generation, encapsulation, and decapsulation wipe secret seeds, sponge states, noise vectors, and other intermediates from dead stack storage; deterministic key generation can build the keypair in caller-owned storage (#42).
 - Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - The native DER reader rejects an element whose declared length overruns the
   buffer, and a dispatch element after the version is checked for presence.

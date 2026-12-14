@@ -593,24 +593,47 @@ fn MlKem(comptime parameter_set: ParameterSet) type {
     };
 }
 
-fn kemKeyFromSeedSet(comptime set: ParameterSet, seed: *const [64]u8) KemError!KemKey {
+fn kemKeyFromSeedSet(
+    comptime set: ParameterSet,
+    seed: *const [64]u8,
+    out: *KemKey,
+) KemError!void {
     comptime assert(MlKem(set).seed_length == 64);
-    const pair = MlKem(set).KeyPair.generateDeterministic(seed.*) catch
-        return error.LibcryptoFailed;
-    return switch (set) {
-        .mlkem768 => .{ .mlkem768 = pair },
-        .mlkem1024 => .{ .mlkem1024 = pair },
-    };
+    switch (set) {
+        .mlkem768 => {
+            out.* = .{ .mlkem768 = undefined };
+            if (comptime mlkem_keccak.compiled) {
+                MlKem(set).KeyPair.generateDeterministicInto(seed, &out.mlkem768) catch
+                    return error.LibcryptoFailed;
+            } else {
+                out.mlkem768 = MlKem(set).KeyPair.generateDeterministic(seed.*) catch
+                    return error.LibcryptoFailed;
+            }
+        },
+        .mlkem1024 => {
+            out.* = .{ .mlkem1024 = undefined };
+            if (comptime mlkem_keccak.compiled) {
+                MlKem(set).KeyPair.generateDeterministicInto(seed, &out.mlkem1024) catch
+                    return error.LibcryptoFailed;
+            } else {
+                out.mlkem1024 = MlKem(set).KeyPair.generateDeterministic(seed.*) catch
+                    return error.LibcryptoFailed;
+            }
+        },
+    }
 }
 
 pub fn kemKeygen(parameter_set: ParameterSet) KemError!KemKey {
     var seed: [64]u8 = undefined;
     defer crypto.secureZero(u8, &seed);
     entropy.fill(&seed);
-    return switch (parameter_set) {
-        .mlkem768 => kemKeyFromSeedSet(.mlkem768, &seed),
-        .mlkem1024 => kemKeyFromSeedSet(.mlkem1024, &seed),
-    };
+    var key: KemKey = undefined;
+    defer crypto.secureZero(u8, mem.asBytes(&key));
+    switch (parameter_set) {
+        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, &seed, &key),
+        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, &seed, &key),
+    }
+    return key;
 }
 
 /// Deterministic FIPS 203 key generation from a 64-byte `d || z` seed.
@@ -619,10 +642,13 @@ pub fn kemKeyFromSeed(
     seed: *const [MlKem768.seed_length]u8,
 ) KemError!KemKey {
     comptime assert(MlKem768.seed_length == MlKem1024.seed_length);
-    return switch (parameter_set) {
-        .mlkem768 => kemKeyFromSeedSet(.mlkem768, seed),
-        .mlkem1024 => kemKeyFromSeedSet(.mlkem1024, seed),
-    };
+    var key: KemKey = undefined;
+    defer crypto.secureZero(u8, mem.asBytes(&key));
+    switch (parameter_set) {
+        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, seed, &key),
+        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, seed, &key),
+    }
+    return key;
 }
 
 pub const kemKeygenFromSeed = kemKeyFromSeed;
@@ -684,8 +710,13 @@ fn kemEncapsulateSet(
     var seed: [Kem.encaps_seed_length]u8 = undefined;
     defer crypto.secureZero(u8, &seed);
     entropy.fill(&seed);
-    var encapsulated = public_key.encapsDeterministic(&seed);
+    var encapsulated: Kem.EncapsulatedSecret = undefined;
     defer crypto.secureZero(u8, mem.asBytes(&encapsulated));
+    if (comptime mlkem_keccak.compiled) {
+        public_key.encapsDeterministicInto(&seed, &encapsulated);
+    } else {
+        encapsulated = public_key.encapsDeterministic(&seed);
+    }
     ciphertext_out[0..Kem.ciphertext_length].* = encapsulated.ciphertext;
     secret_out[0..Kem.shared_length].* = encapsulated.shared_secret;
     return .{
@@ -721,9 +752,15 @@ fn kemDecapsulateSet(
     const Kem = MlKem(set);
     if (ciphertext.len != Kem.ciphertext_length or
         secret_out.len < Kem.shared_length) return error.LibcryptoFailed;
-    var secret = pair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
-        return error.LibcryptoFailed;
+    var secret: [Kem.shared_length]u8 = undefined;
     defer crypto.secureZero(u8, &secret);
+    if (comptime mlkem_keccak.compiled) {
+        pair.secret_key.decapsInto(ciphertext[0..Kem.ciphertext_length], &secret) catch
+            return error.LibcryptoFailed;
+    } else {
+        secret = pair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
+            return error.LibcryptoFailed;
+    }
     secret_out[0..Kem.shared_length].* = secret;
     return secret_out[0..Kem.shared_length];
 }
