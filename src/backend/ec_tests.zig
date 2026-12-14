@@ -641,3 +641,16 @@ test "backend.sign: malformed DER is rejected without a panic" {
         if (result) |_| return error.AcceptedMalformedDer else |_| {}
     }
 }
+
+test "backend.sign: Ed25519 scheme rejects a non-Ed25519 key" {
+    if (!backend.supportsScheme(.ed25519)) return error.SkipZigTest;
+    if (!backend.supportsScheme(.ecdsa_p256_sha256)) return error.SkipZigTest;
+    const scalar: [32]u8 = @splat(1);
+    var key = backend.sign.privateKeyFromP256Scalar(&scalar) catch return error.SkipZigTest;
+    defer backend.sign.freeKey(&key);
+    var out: [backend.sign.ed25519_signature_len]u8 = undefined;
+    try testing.expectError(
+        error.LibcryptoFailed,
+        backend.sign.sign(key, .ed25519, "msg", &out, .random),
+    );
+}

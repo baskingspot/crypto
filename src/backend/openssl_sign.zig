@@ -294,6 +294,9 @@ pub fn signatureSign(
         .ed25519 => {
             // RFC 8032 PureEdDSA is deterministic and uses a one-shot NULL-md
             // EVP operation; DigestSignUpdate/Final are not valid for Ed25519.
+            // A NULL md lets OpenSSL pick the key's default digest, so reject
+            // a non-Ed25519 key here instead of signing with it.
+            if (c.EVP_PKEY_id(key) != c.EVP_PKEY_ED25519) return error.LibcryptoFailed;
             if (out.len < 64) return error.BufferTooShort;
             return compat.digestSignOnce(key, msg, "", out);
         },
@@ -332,6 +335,7 @@ pub fn signatureVerify(
     defer errqExit();
     switch (scheme) {
         .ed25519 => {
+            if (c.EVP_PKEY_id(key) != c.EVP_PKEY_ED25519) return error.LibcryptoFailed;
             if (signature.len != 64) return error.InvalidEncoding;
             return compat.digestVerifyOnce(key, msg, signature, "");
         },
