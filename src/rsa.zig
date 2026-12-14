@@ -10,6 +10,8 @@ const sha2_native = @import("sha2_native.zig");
 const mem = std.mem;
 const assert = std.debug.assert;
 const testing = std.testing;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 
 const native_selected = build_options.crypto == .native;
 // ziglint-ignore: Z028 — native must not resolve the libcrypto SHA import.
@@ -17,14 +19,15 @@ const libcrypto_sha2 = if (native_selected) struct {} else @import("sha2.zig");
 
 const der_codec = @import("der.zig");
 const entropy = @import("entropy.zig");
+const ff = @import("ff.zig");
 
 pub const min_modulus_bits = 2048;
 pub const max_modulus_bits = 4096;
 pub const max_modulus_len = max_modulus_bits / 8;
 
-const Uint = crypto.ff.Uint(max_modulus_bits);
-const WideUint = crypto.ff.Uint(2 * max_modulus_bits);
-const Modulus = crypto.ff.Modulus(max_modulus_bits);
+const Uint = ff.Uint(max_modulus_bits);
+const WideUint = ff.Uint(2 * max_modulus_bits);
+const Modulus = ff.Modulus(max_modulus_bits);
 const Fe = Modulus.Fe;
 
 pub const KeyError = error{
@@ -153,9 +156,12 @@ pub const PrivateKey = struct {
     n: Modulus,
     e: Fe,
     d: Fe,
+    // Pre-encoded fixed-width secret exponents for constant-time `powSecret`
+    // without re-encoding or null-exponent branching on every signature.
+    d_bytes: [max_modulus_len]u8,
     // phi(n) - 1, used only to invert the random blinding factor. Euler's
     // theorem gives r^(phi(n)-1) = r^-1 mod n when gcd(r, n) = 1.
-    phi_minus_one: Fe,
+    phi_minus_one_bytes: [max_modulus_len]u8,
     modulus_len: u16,
 
     /// Construct a two-prime RSA private key. CRT exponents are optional to
@@ -208,13 +214,22 @@ pub const PrivateKey = struct {
         const phi = Fe.fromBytes(public.n, &phi_bytes, .big) catch
             return error.InvalidPrivateKey;
         if (phi.isZero()) return error.InvalidPrivateKey;
-        const phi_minus_one = public.n.sub(phi, public.n.one());
+        var phi_minus_one = public.n.sub(phi, public.n.one());
+        defer crypto.secureZero(u8, mem.asBytes(&phi_minus_one));
+        if (phi_minus_one.isZero()) return error.InvalidPrivateKey;
+
+        var d_bytes: [max_modulus_len]u8 = @splat(0);
+        d.toBytes(d_bytes[0..public.modulus_len], .big) catch return error.InvalidPrivateKey;
+        var phi_minus_one_bytes: [max_modulus_len]u8 = @splat(0);
+        phi_minus_one.toBytes(phi_minus_one_bytes[0..public.modulus_len], .big) catch
+            return error.InvalidPrivateKey;
 
         return .{
             .n = public.n,
             .e = public.e,
             .d = d,
-            .phi_minus_one = phi_minus_one,
+            .d_bytes = d_bytes,
+            .phi_minus_one_bytes = phi_minus_one_bytes,
             .modulus_len = public.modulus_len,
         };
     }
@@ -312,12 +327,16 @@ fn applyPrivate(
         entropy.fill(&random);
         const candidate = Fe.fromBytes(key.n, &random, .big) catch continue;
         if (candidate.isZero()) continue;
-        const inverse = key.n.pow(candidate, key.phi_minus_one) catch continue;
+        const inverse = key.n.powSecret(candidate, key.phi_minus_one_bytes[0..modulus_len]);
         // A non-coprime candidate has no inverse and Euler's theorem yields
         // zero. Check the inverse as well, then retry with a fresh factor;
         // the attempt bound is explicit.
-        if (inverse.isZero()) continue;
-        if (!key.n.mul(candidate, inverse).eql(key.n.one())) continue;
+        var inv_zero = inverse.isZero();
+        ct.declassify(&inv_zero);
+        if (inv_zero) continue;
+        var inv_ok = key.n.mul(candidate, inverse).eql(key.n.one());
+        ct.declassify(&inv_ok);
+        if (!inv_ok) continue;
         r = candidate;
         r_inverse = inverse;
         found_inverse = true;
@@ -329,11 +348,12 @@ fn applyPrivate(
     defer crypto.secureZero(u8, mem.asBytes(&r_to_e));
     var blinded = key.n.mul(message, r_to_e);
     defer crypto.secureZero(u8, mem.asBytes(&blinded));
-    var blinded_signature = key.n.pow(blinded, key.d) catch
-        return error.SigningFailed;
+    var blinded_signature = key.n.powSecret(blinded, key.d_bytes[0..modulus_len]);
     defer crypto.secureZero(u8, mem.asBytes(&blinded_signature));
     var signature = key.n.mul(blinded_signature, r_inverse);
     defer crypto.secureZero(u8, mem.asBytes(&signature));
+    // The RSA signature is the public output of RSASP1; declassify before encoding.
+    ct.declassify(&signature);
     signature.toBytes(out, .big) catch return error.SigningFailed;
 }
 

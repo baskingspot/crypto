@@ -132,13 +132,21 @@ HWCAP or CPUID/OSXSAVE/XGETBV runtime detection. AMD x86_64 CPUs use the scalar
 kernel, as recommended by the AVX2 source; other capable x86_64 CPUs use AVX2.
 The OpenSSL Apache License 2.0 is reproduced below.
 
-## Zig ML-KEM implementation
+## Zig ML-KEM and finite-field implementations
 
 `src/mlkem_native.zig` is derived from **Zig 0.17.1**
 `lib/std/crypto/ml_kem.zig`. The FIPS 203 K-PKE, NTT, sampling, encoding, and
 implicit-rejection logic is retained; SHA-3/SHAKE calls use the native Keccak
-shim, and the NTT, basemul, and reduction loops have explicit SIMD batches.
-The original Zig MIT license applies to the derived file.
+shim, implicit-rejection selection uses `stdx.ct`, and the NTT, basemul, and
+reduction loops have explicit SIMD batches.
+
+`src/ff.zig` is derived from **Zig 0.17.1** `lib/std/crypto/ff.zig` (itself
+derived in part from Go's BSD-licensed `crypto/internal/bigmod/nat.go`). Every
+secret selection, comparison, and fixed-window `cmov` routes through `stdx.ct`
+masks and `valueBarrier`, and `Modulus.powSecret` accepts pre-validated secret
+exponent bytes directly.
+
+The original Zig MIT license applies to both derived files.
 
 ### Zig MIT License
 

@@ -212,6 +212,13 @@ pub fn build(b: *Build) void {
             .crypto_lib = null,
             .openssl_c = null,
         });
+        const memcheck_fixtures = b.createModule(.{
+            .root_source_file = b.path("src/fixtures.zig"),
+            .target = memcheck_target,
+            .optimize = .fast,
+        });
+        if (testingx_dep) |dep| memcheck_fixtures.addImport("testingx", dep.module("testingx"));
+        memcheck_mod.addImport("fixtures", memcheck_fixtures);
         const ct_tests = b.addTest(.{
             .root_module = memcheck_mod,
             .filters = &.{"ct memcheck:"},

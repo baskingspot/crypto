@@ -13,10 +13,13 @@ const declassify = crypto.timing_safe.declassify;
 
 const aes_gcm = @import("aes_gcm_native.zig");
 const chacha20_poly1305 = @import("chacha20_poly1305_native.zig");
+const fixtures = @import("fixtures");
 const mlkem_native = @import("mlkem_native.zig");
+const native = @import("backend/native.zig");
 const native_key_loader = @import("backend/native_key_loader.zig");
 const p256_nistz = @import("p256_nistz.zig");
 const p256_nistz_table = @import("p256_nistz_table.zig");
+const rsa = @import("rsa.zig");
 const x25519_s2n = @import("x25519_s2n_bignum.zig");
 
 test "ct memcheck: native AES-128-GCM and AES-256-GCM seal and open" {
@@ -191,4 +194,23 @@ test "ct memcheck: P-256 nistz Booth recoding and table selection" {
     declassify(&selected7);
     try testing.expectEqual(@as(u64, 1), selected5.x[0]);
     try testing.expect((selected7.x[0] | selected7.x[1] | selected7.x[2] | selected7.x[3]) != 0);
+}
+
+test "ct memcheck: native RSA-PSS blinded private exponentiation" {
+    var loaded = try native.privateKeyFromDer(&fixtures.native_rsa_pkcs1_der);
+    defer native.freeEcKey(&loaded);
+    var key = loaded.rsa_private;
+    const public = key.publicKey();
+
+    classify(&key.d_bytes);
+    classify(&key.phi_minus_one_bytes);
+    var sig_buf: [rsa.max_modulus_len]u8 = undefined;
+    const msg = "memcheck rsa-pss";
+    const sig = try key.signPss(crypto.hash.sha2.Sha256, msg, &sig_buf);
+    var sig_len = sig.len;
+    declassify(&sig_len);
+    declassify(&sig_buf);
+
+    try testing.expectEqual(@as(usize, 256), sig_len);
+    try public.verifyPss(crypto.hash.sha2.Sha256, msg, sig_buf[0..sig_len]);
 }
