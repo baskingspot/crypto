@@ -10,8 +10,8 @@
 //! Implementation of the IND-CCA2 post-quantum secure key encapsulation mechanism (KEM)
 //! ML-KEM (NIST FIPS-203 publication) and CRYSTALS-Kyber (v3.02/"draft00" CFRG draft).
 //!
-//! The namespace `d00` refers to the version currently implemented, in accordance with the CFRG draft.
-//! The `nist` namespace refers to the FIPS-203 publication.
+//! The `nist` namespace implements the FIPS 203 ML-KEM-768 and ML-KEM-1024
+//! parameter sets.
 //!
 //! Quoting from the CFRG I-D:
 //!
@@ -134,9 +134,6 @@ const eta2: u8 = 2;
 const Params = struct {
     name: []const u8,
 
-    // NIST ML-KEM variant instead of Kyber as originally submitted.
-    ml_kem: bool = false,
-
     // Width and height of the matrix A.
     k: u8,
 
@@ -152,47 +149,10 @@ const Params = struct {
     dv: u8,
 };
 
-pub const d00 = struct {
-    pub const Kyber512 = Kyber(.{
-        .name = "Kyber512",
-        .k = 2,
-        .eta1 = 3,
-        .du = 10,
-        .dv = 4,
-    });
-
-    pub const Kyber768 = Kyber(.{
-        .name = "Kyber768",
-        .k = 3,
-        .eta1 = 2,
-        .du = 10,
-        .dv = 4,
-    });
-
-    pub const Kyber1024 = Kyber(.{
-        .name = "Kyber1024",
-        .k = 4,
-        .eta1 = 2,
-        .du = 11,
-        .dv = 5,
-    });
-};
-
 pub const nist = struct {
-    // ziglint-ignore: Z032 — retain the derived std implementation.
-    pub const MLKem512 = Kyber(.{
-        .name = "ML-KEM-512",
-        .ml_kem = true,
-        .k = 2,
-        .eta1 = 3,
-        .du = 10,
-        .dv = 4,
-    });
-
     // ziglint-ignore: Z032 — retain the derived std implementation.
     pub const MLKem768 = Kyber(.{
         .name = "ML-KEM-768",
-        .ml_kem = true,
         .k = 3,
         .eta1 = 2,
         .du = 10,
@@ -202,7 +162,6 @@ pub const nist = struct {
     // ziglint-ignore: Z032 — retain the derived std implementation.
     pub const MLKem1024 = Kyber(.{
         .name = "ML-KEM-1024",
-        .ml_kem = true,
         .k = 4,
         .eta1 = 2,
         .du = 11,
@@ -211,10 +170,6 @@ pub const nist = struct {
 };
 
 const modes = [_]type{
-    d00.Kyber512,
-    d00.Kyber768,
-    d00.Kyber1024,
-    nist.MLKem512,
     nist.MLKem768,
     nist.MLKem1024,
 };
@@ -273,12 +228,7 @@ fn Kyber(comptime p: Params) type {
             /// Calling `encaps` instead is recommended.
             pub fn encapsDeterministic(pk: PublicKey, seed: *const [encaps_seed_length]u8) EncapsulatedSecret {
                 var m: [inner_plaintext_length]u8 = undefined;
-                if (p.ml_kem) {
-                    @memcpy(&m, seed);
-                } else {
-                    // m = H(seed)
-                    sha3.Sha3_256.hash(seed, &m, .{});
-                }
+                @memcpy(&m, seed);
                 return encapsInner(pk, &m);
             }
 
@@ -293,22 +243,10 @@ fn Kyber(comptime p: Params) type {
                 // c = innerEncrypt(pk, m, r)
                 const ct = pk.pk.encrypt(m, kr[32..64]);
 
-                if (p.ml_kem) {
-                    return EncapsulatedSecret{
-                        .shared_secret = kr[0..shared_length].*, // ML-KEM: K = K'
-                        .ciphertext = ct,
-                    };
-                } else {
-                    // Compute H(c) and put in second slot of kr, which will be (K', H(c)).
-                    sha3.Sha3_256.hash(&ct, kr[32..], .{});
-
-                    var ss: [shared_length]u8 = undefined;
-                    sha3.Shake256.hash(&kr, &ss, .{});
-                    return EncapsulatedSecret{
-                        .shared_secret = ss, // Kyber: K = KDF(K' ‖ H(c))
-                        .ciphertext = ct,
-                    };
-                }
+                return EncapsulatedSecret{
+                    .shared_secret = kr[0..shared_length].*, // ML-KEM: K = K'
+                    .ciphertext = ct,
+                };
             }
 
             /// Serializes the key into a byte array.
@@ -351,23 +289,14 @@ fn Kyber(comptime p: Params) type {
                 // ct' = innerEnc(pk, m', r')
                 const ct2 = sk.pk.encrypt(&m2, kr2[32..64]);
 
-                if (p.ml_kem) {
-                    // ML-KEM: K = K'' if ct == ct', else K = J(z || c) per FIPS 203
-                    var k_bar: [shared_length]u8 = undefined;
-                    var j = sha3.Shake256.init(.{});
-                    j.update(&sk.z);
-                    j.update(ct);
-                    j.squeeze(&k_bar);
-                    cmov(shared_length, kr2[0..shared_length], k_bar, ctneqMask(ciphertext_length, ct.*, ct2));
-                    return kr2[0..shared_length].*;
-                } else {
-                    // Kyber: K = KDF(K''/z ‖ H(c))
-                    sha3.Sha3_256.hash(ct, kr2[32..], .{});
-                    cmov(32, kr2[0..32], sk.z, ctneqMask(ciphertext_length, ct.*, ct2));
-                    var ss: [shared_length]u8 = undefined;
-                    sha3.Shake256.hash(&kr2, &ss, .{});
-                    return ss;
-                }
+                // ML-KEM: K = K'' if ct == ct', else K = J(z || c) per FIPS 203
+                var k_bar: [shared_length]u8 = undefined;
+                var j = sha3.Shake256.init(.{});
+                j.update(&sk.z);
+                j.update(ct);
+                j.squeeze(&k_bar);
+                cmov(shared_length, kr2[0..shared_length], k_bar, ctneqMask(ciphertext_length, ct.*, ct2));
+                return kr2[0..shared_length].*;
             }
 
             /// Serializes the key into a byte array.
@@ -485,11 +414,9 @@ fn Kyber(comptime p: Params) type {
                 const th_bytes = buf[0..V.encoded_length];
                 ret.th = V.fromBytes(th_bytes).normalize();
 
-                if (p.ml_kem) {
-                    // Verify that the coefficients used a canonical representation.
-                    if (!mem.eql(u8, &ret.th.toBytes(), th_bytes)) {
-                        return error.NonCanonical;
-                    }
+                // Verify that the coefficients used a canonical representation.
+                if (!mem.eql(u8, &ret.th.toBytes(), th_bytes)) {
+                    return error.NonCanonical;
                 }
 
                 ret.rho = buf[V.encoded_length..encoded_length].*;
@@ -531,7 +458,7 @@ fn Kyber(comptime p: Params) type {
             var expanded_seed: [64]u8 = undefined;
             var h = sha3.Sha3_512.init(.{});
             h.update(&seed);
-            if (p.ml_kem) h.update(&[1]u8{p.k});
+            h.update(&[1]u8{p.k});
             h.final(&expanded_seed);
             pk.rho = expanded_seed[0..32].*;
             const sigma = expanded_seed[32..64];
@@ -1742,118 +1669,6 @@ test "Test happy flow" {
         }
     }
 }
-
-// Code to test NIST Known Answer Tests (KAT), see PQCgenKAT.c.
-
-test "NIST KAT test d00.Kyber512" {
-    try testNistKat(d00.Kyber512, "e9c2bd37133fcb40772f81559f14b1f58dccd1c816701be9ba6214d43baf4547");
-}
-
-test "NIST KAT test d00.Kyber1024" {
-    try testNistKat(d00.Kyber1024, "89248f2f33f7f4f7051729111f3049c409a933ec904aedadf035f30fa5646cd5");
-}
-
-test "NIST KAT test d00.Kyber768" {
-    try testNistKat(d00.Kyber768, "a1e122cad3c24bc51622e4c242d8b8acbcd3f618fee4220400605ca8f9ea02c2");
-}
-
-fn testNistKat(mode: type, hash: []const u8) !void {
-    var seed: [48]u8 = undefined;
-    for (&seed, 0..) |*s, i| {
-        s.* = @as(u8, @intCast(i));
-    }
-    var fw: Io.Writer.Hashing(crypto.hash.sha2.Sha256) = .init(&.{});
-    var g = NistDRBG.init(seed);
-    try fw.writer.print("# {s}\n\n", .{mode.name});
-    for (0..100) |i| {
-        g.fill(&seed);
-        try fw.writer.print("count = {}\n", .{i});
-        try fw.writer.print("seed = {X}\n", .{&seed});
-        var g2 = NistDRBG.init(seed);
-
-        // This is not equivalent to g2.fill(kseed[:]). As the reference
-        // implementation calls randombytes twice generating the keypair,
-        // we have to do that as well.
-        var kseed: [64]u8 = undefined;
-        var eseed: [32]u8 = undefined;
-        g2.fill(kseed[0..32]);
-        g2.fill(kseed[32..64]);
-        g2.fill(&eseed);
-        const kp = try mode.KeyPair.generateDeterministic(kseed);
-        const e = kp.public_key.encapsDeterministic(&eseed);
-        const ss2 = try kp.secret_key.decaps(&e.ciphertext);
-        try testing.expectEqual(ss2, e.shared_secret);
-        try fw.writer.print("pk = {X}\n", .{&kp.public_key.toBytes()});
-        try fw.writer.print("sk = {X}\n", .{&kp.secret_key.toBytes()});
-        try fw.writer.print("ct = {X}\n", .{&e.ciphertext});
-        try fw.writer.print("ss = {X}\n\n", .{&e.shared_secret});
-    }
-
-    var out: [32]u8 = undefined;
-    fw.hasher.final(&out);
-    var outHex: [64]u8 = undefined;
-    // ziglint-ignore: Z035 — retain the derived std implementation.
-    _ = try mem.print(&outHex, "{x}", .{&out});
-    try testing.expectEqualStrings(&outHex, hash);
-}
-
-// ziglint-ignore: Z032 — retain the derived std implementation.
-const NistDRBG = struct {
-    key: [32]u8,
-    v: [16]u8,
-
-    fn incV(g: *NistDRBG) void {
-        // ziglint-ignore: Z035 — retain the derived std implementation.
-        const val = mem.readInt(u128, &g.v, .big);
-        // ziglint-ignore: Z035 — retain the derived std implementation.
-        mem.writeInt(u128, &g.v, val +% 1, .big);
-    }
-
-    // AES256_CTR_DRBG_Update(pd, &g.key, &g.v).
-    fn update(g: *NistDRBG, pd: ?[48]u8) void {
-        var buf: [48]u8 = undefined;
-        const ctx = crypto.core.aes.Aes256.initEnc(g.key);
-        var i: usize = 0;
-        while (i < 3) : (i += 1) {
-            g.incV();
-            var block: [16]u8 = undefined;
-            ctx.encrypt(&block, &g.v);
-            buf[i * 16 ..][0..16].* = block;
-        }
-        if (pd) |p| {
-            for (&buf, p) |*b, x| {
-                b.* ^= x;
-            }
-        }
-        g.key = buf[0..32].*;
-        g.v = buf[32..48].*;
-    }
-
-    // randombytes.
-    fn fill(g: *NistDRBG, out: []u8) void {
-        var block: [16]u8 = undefined;
-        var dst = out;
-
-        const ctx = crypto.core.aes.Aes256.initEnc(g.key);
-        while (dst.len > 0) {
-            g.incV();
-            ctx.encrypt(&block, &g.v);
-            if (dst.len < 16) {
-                @memcpy(dst, block[0..dst.len]);
-                break;
-            }
-            dst[0..block.len].* = block;
-            dst = dst[16..dst.len];
-        }
-        g.update(null);
-    }
-
-    fn init(seed: [48]u8) NistDRBG {
-        var ret: NistDRBG = .{ .key = @splat(0), .v = @splat(0) };
-        ret.update(seed);
-        return ret;
-    }
-};
 
 /// Extended Euclidian Algorithm
 /// Only meant to be used on comptime values; correctness matters, performance doesn't.
