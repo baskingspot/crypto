@@ -8,6 +8,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const assert = std.debug.assert;
 const mem = std.mem;
+const testing = std.testing;
 
 const stdx = @import("stdx");
 const ct = stdx.ct;
@@ -40,7 +41,7 @@ extern fn baskingspot_gcm_init_v8(table: *HTable, h: *const [block_length]u8) ca
 extern fn baskingspot_gcm_gmult_v8(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
 extern fn baskingspot_aes_gcm_enc_kernel(
     input: [*]const u8,
-    len_bits: usize,
+    len_bits: u64,
     output: [*]u8,
     xi: *[block_length]u8,
     counter: *[block_length]u8,
@@ -49,7 +50,7 @@ extern fn baskingspot_aes_gcm_enc_kernel(
 ) callconv(.c) usize;
 extern fn baskingspot_aes_gcm_dec_kernel(
     input: [*]const u8,
-    len_bits: usize,
+    len_bits: u64,
     output: [*]u8,
     xi: *[block_length]u8,
     counter: *[block_length]u8,
@@ -165,6 +166,13 @@ fn finalTag(state: *State, ad_len: usize, message_len: usize) [block_length]u8 {
     return state.xi;
 }
 
+fn kernelBitLength(full_len: usize) u64 {
+    assert(full_len <= std.math.maxInt(u32));
+    const len_bits = @as(u64, full_len) * 8;
+    assert(len_bits <= std.math.maxInt(u64));
+    return len_bits;
+}
+
 fn crypt(
     comptime is_decrypt: bool,
     output: []u8,
@@ -180,10 +188,11 @@ fn crypt(
 
     const full_len = input.len & ~@as(usize, block_length - 1);
     if (full_len != 0) {
+        const full_len_bits = kernelBitLength(full_len);
         const processed = if (is_decrypt)
             baskingspot_aes_gcm_dec_kernel(
                 input.ptr,
-                full_len * 8,
+                full_len_bits,
                 output.ptr,
                 &state.xi,
                 &state.counter,
@@ -193,7 +202,7 @@ fn crypt(
         else
             baskingspot_aes_gcm_enc_kernel(
                 input.ptr,
-                full_len * 8,
+                full_len_bits,
                 output.ptr,
                 &state.xi,
                 &state.counter,
@@ -245,4 +254,11 @@ pub fn decrypt(
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }
+}
+
+test "aarch64 AES-GCM kernel bit length preserves 2 GiB messages" {
+    const full_len: usize = 2 * 1024 * 1024 * 1024;
+    const len_bits = kernelBitLength(full_len);
+    try testing.expect(len_bits >= @as(u64, 1) << 32);
+    try testing.expectEqual(@as(u64, 17_179_869_184), len_bits);
 }
