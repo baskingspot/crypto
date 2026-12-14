@@ -12,8 +12,10 @@ const stdx = @import("stdx");
 const classify = stdx.ct.classify;
 const declassify = stdx.ct.declassify;
 
+const aes_ct = @import("aes_ct.zig");
 const aes_gcm = @import("aes_gcm_native.zig");
 const chacha20_poly1305 = @import("chacha20_poly1305_native.zig");
+const ecdsa = @import("ecdsa.zig");
 const fixtures = @import("fixtures");
 const mlkem_native = @import("mlkem_native.zig");
 const native = @import("backend/native.zig");
@@ -227,4 +229,45 @@ test "ct memcheck: native RSA-PSS blinded private exponentiation" {
 
     try testing.expectEqual(@as(usize, 256), sig_len);
     try public.verifyPss(crypto.hash.sha2.Sha256, msg, sig_buf[0..sig_len]);
+}
+
+test "ct memcheck: native ECDSA P-256 deterministic signing" {
+    if (!p256_nistz.compiled or !p256_nistz.available()) return;
+    const EcdsaP256 = ecdsa.Ecdsa(crypto.ecc.P256, crypto.hash.sha2.Sha256);
+    var secret: [32]u8 = @splat(0x37);
+    secret[0] = 0x19;
+    var expected_buf: EcdsaP256.DerSignatureBuffer = undefined;
+    const expected_sig = try EcdsaP256.sign(&secret, "memcheck ecdsa p256", &expected_buf, .deterministic);
+
+    classify(&secret);
+    var actual_buf: EcdsaP256.DerSignatureBuffer = undefined;
+    const actual_sig = try EcdsaP256.sign(&secret, "memcheck ecdsa p256", &actual_buf, .deterministic);
+    try testing.expectEqualSlices(u8, expected_sig, actual_sig);
+}
+
+test "ct memcheck: native PEM AES-128-CBC and AES-256-CBC decrypt" {
+    const iv: [16]u8 = @splat(0x11);
+    const pt: [16]u8 = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4, 4, 4, 4 };
+    var xored = pt;
+    for (&xored, iv) |*b, v| b.* ^= v;
+
+    var key128: [16]u8 = @splat(0x44);
+    var ct128: [16]u8 = undefined;
+    crypto.core.aes.Aes128.initEnc(key128).encrypt(&ct128, &xored);
+    classify(&key128);
+    var out128: [16]u8 = undefined;
+    const len128 = try native_key_loader.decryptCbc(aes_ct.Aes128DecryptCtx, 16, &key128, iv, &ct128, &out128);
+    declassify(&out128);
+    try testing.expectEqual(@as(usize, 12), len128);
+    try testing.expectEqualSlices(u8, pt[0..12], out128[0..len128]);
+
+    var key256: [32]u8 = @splat(0x55);
+    var ct256: [16]u8 = undefined;
+    crypto.core.aes.Aes256.initEnc(key256).encrypt(&ct256, &xored);
+    classify(&key256);
+    var out256: [16]u8 = undefined;
+    const len256 = try native_key_loader.decryptCbc(aes_ct.Aes256DecryptCtx, 32, &key256, iv, &ct256, &out256);
+    declassify(&out256);
+    try testing.expectEqual(@as(usize, 12), len256);
+    try testing.expectEqualSlices(u8, pt[0..12], out256[0..len256]);
 }

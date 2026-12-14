@@ -59,6 +59,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- Native PBES2 encrypted-PEM AES-128/256-CBC decryption now uses an in-tree constant-time bitsliced AES decryptor (`src/aes_ct.zig`) instead of `std.crypto.core.aes`, eliminating secret-indexed S-box/T-table lookups on baseline CPUs; native ECDSA P-256 signing and PEM AES-CBC decryption now pass Linux Valgrind memcheck with zero errors (#29).
 - Native P-256 public-key derivation (`p256.publicFromSecret`, `p256.rawPublicKeyFromPrivate`) and native ECDSA P-256 signing (`ecdsa.Ecdsa(P256, ...).sign`) now use AWS-LC's `p256-nistz` 7-bit fixed-base assembly on aarch64 and x86_64 Linux, cutting Neoverse-V3 ECDSA P-256 sign time from 111.8 us to 19.5 us (#26).
 - Native RSA private exponentiation now uses an in-tree constant-time finite-field module (`src/ff.zig`) backed by `stdx.ct` value barriers instead of `std.crypto.ff`, passing Linux Valgrind memcheck with zero errors (#28).
 - Native X25519 shared-secret and public-key derivation use AWS-LC's s2n-bignum

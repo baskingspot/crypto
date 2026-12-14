@@ -9,6 +9,8 @@ const crypto = std.crypto;
 const assert = std.debug.assert;
 const testing = std.testing;
 const mem = std.mem;
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const entropy = @import("entropy.zig");
 const p256_nistz = @import("p256_nistz.zig");
 
@@ -29,6 +31,47 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
         const scalar_length = Curve.scalar.encoded_length;
         pub const der_length_max = Scheme.Signature.der_encoded_length_max;
         pub const DerSignatureBuffer = [der_length_max]u8;
+
+        const order_be = blk: {
+            var bytes: [scalar_length]u8 = undefined;
+            mem.writeInt(@Int(.unsigned, scalar_length * 8), &bytes, Curve.scalar.field_order, .big);
+            break :blk bytes;
+        };
+
+        /// Constant-time check for `1 <= bytes < q` (big-endian).
+        fn isValidScalarBe(bytes: *const [scalar_length]u8) bool {
+            var borrow: u8 = 0;
+            var i: usize = scalar_length;
+            while (i > 0) {
+                i -= 1;
+                const diff = @as(i16, bytes[i]) - @as(i16, order_be[i]) - @as(i16, borrow);
+                borrow = @intCast(ct.valueBarrier(@as(u16, @bitCast(diff)) >> 15));
+            }
+            const lt_order: u8 = borrow & 1;
+            const non_zero: u8 = 1 ^ ct.isZero(bytes);
+            return (lt_order & non_zero) != 0;
+        }
+
+        const mont_r = blk: {
+            const R = (1 << (scalar_length * 8)) % Curve.scalar.field_order;
+            var r_bytes: [scalar_length]u8 = undefined;
+            mem.writeInt(@Int(.unsigned, scalar_length * 8), &r_bytes, R, .big);
+            break :blk Scalar.fromBytes(r_bytes, .big) catch unreachable;
+        };
+
+        /// Load a big-endian scalar already known to satisfy `0 <= bytes < q`
+        /// directly into Montgomery form without calling `std`'s branching
+        /// `rejectNonCanonical`.
+        fn scalarFromCanonicalBe(bytes: [scalar_length]u8) Scalar {
+            const limb_count = scalar_length / 8;
+            comptime assert(@TypeOf(Scalar.zero.fe.limbs) == [limb_count]u64);
+            var limbs: [limb_count]u64 = undefined;
+            inline for (0..limb_count) |i| {
+                const start = scalar_length - (i + 1) * 8;
+                limbs[i] = mem.readInt(u64, bytes[start..][0..8], .big);
+            }
+            return (Scalar{ .fe = .{ .limbs = limbs } }).mul(mont_r);
+        }
 
         fn wipe(value: anytype) void {
             crypto.secureZero(u8, mem.asBytes(value));
@@ -90,15 +133,16 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
             fn next(self: *NonceGenerator) Scalar {
                 while (true) {
                     mac(&self.v, &self.k, .{&self.v});
-                    const candidate = Scalar.fromBytes(self.v, .big) catch {
-                        self.reject();
-                        continue;
-                    };
-                    if (candidate.isZero()) {
+                    // RFC 6979 rejection bit (probability ~2^-32 for P-256)
+                    // reveals only whether the DRBG candidate fell outside
+                    // [1, q-1], not its value.
+                    var valid = isValidScalarBe(&self.v);
+                    ct.declassify(&valid);
+                    if (!valid) {
                         self.reject();
                         continue;
                     }
-                    return candidate;
+                    return scalarFromCanonicalBe(self.v);
                 }
             }
         };
@@ -127,10 +171,11 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
             nonce_mode: NonceMode,
         ) Error![]const u8 {
             // RFC 6979 §2.2 — x is non-zero and below the group order.
-            var x = Scalar.fromBytes(secret_key.*, .big) catch
-                return error.InvalidPrivateKey;
+            var key_valid = isValidScalarBe(secret_key);
+            ct.declassify(&key_valid);
+            if (!key_valid) return error.InvalidPrivateKey;
+            var x = scalarFromCanonicalBe(secret_key.*);
             defer wipe(&x);
-            if (x.isZero()) return error.InvalidPrivateKey;
 
             var digest: [Hash.digest_length]u8 = undefined;
             Hash.hash(msg, &digest, .{});
@@ -153,7 +198,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 var k = generator.next();
                 defer wipe(&k);
                 const k_bytes = k.toBytes(.big);
-                const xs = blk: {
+                var xs = blk: {
                     if (comptime build_options.crypto == .native and
                         Curve == crypto.ecc.P256 and p256_nistz.compiled)
                     {
@@ -166,8 +211,13 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                     const p = Curve.basePoint.mul(k_bytes, .big) catch unreachable;
                     break :blk p.affineCoordinates().x.toBytes(.big);
                 };
+                // `xs` is the affine x-coordinate of the public nonce commitment
+                // `R = k*G` whose reduction mod q is emitted directly as `r`.
+                ct.declassify(&xs);
                 const r = reduce(xs);
-                if (r.isZero()) {
+                var r_zero = r.isZero();
+                ct.declassify(&r_zero);
+                if (r_zero) {
                     generator.reject();
                     continue;
                 }
@@ -176,13 +226,19 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 var zrs = h.add(r.mul(x));
                 defer wipe(&zrs);
                 const s = k_inv.mul(zrs);
-                if (s.isZero()) {
+                var s_zero = s.isZero();
+                ct.declassify(&s_zero);
+                if (s_zero) {
                     generator.reject();
                     continue;
                 }
+                var r_bytes = r.toBytes(.big);
+                var s_bytes = s.toBytes(.big);
+                ct.declassify(&r_bytes);
+                ct.declassify(&s_bytes);
                 const signature: Scheme.Signature = .{
-                    .r = r.toBytes(.big),
-                    .s = s.toBytes(.big),
+                    .r = r_bytes,
+                    .s = s_bytes,
                 };
                 return writeDer(signature, out);
             }

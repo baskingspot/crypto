@@ -2,6 +2,7 @@ const backend = @import("backend.zig");
 
 test {
     _ = backend;
+    _ = @import("aes_ct.zig");
     _ = @import("entropy.zig");
     _ = @import("rsa.zig");
     _ = @import("rsa_wycheproof.zig");

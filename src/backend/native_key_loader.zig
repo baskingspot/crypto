@@ -9,6 +9,7 @@ const mem = std.mem;
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
+const aes_ct = @import("../aes_ct.zig");
 const der_codec = @import("../der.zig");
 const rsa = @import("../rsa.zig");
 const encrypted_key = @import("encrypted_key.zig");
@@ -294,8 +295,9 @@ pub fn unpadPkcs7(block: *const [16]u8, total_len: usize) KeyLoadError!usize {
     return length;
 }
 
-fn decryptCbc(
-    comptime Aes: type,
+pub fn decryptCbc(
+    comptime AesDecryptCtx: type,
+    comptime key_len: usize,
     key: []const u8,
     iv: [16]u8,
     ciphertext: []const u8,
@@ -303,12 +305,11 @@ fn decryptCbc(
 ) KeyLoadError!usize {
     if (ciphertext.len == 0 or ciphertext.len % 16 != 0 or ciphertext.len > out.len)
         return error.InvalidPassword;
-    const key_len = Aes.key_bits / 8;
     if (key.len != key_len) return error.InvalidPassword;
     var key_array: [key_len]u8 = undefined;
     @memcpy(&key_array, key);
     defer crypto.secureZero(u8, &key_array);
-    var ctx = Aes.initDec(key_array);
+    var ctx = AesDecryptCtx.init(key_array);
     defer crypto.secureZero(u8, mem.asBytes(&ctx));
 
     var previous = iv;
@@ -345,8 +346,8 @@ fn encryptedPkcs8PrivateKeyFromDer(der: []const u8, password: []const u8) KeyLoa
     var plaintext: [max_private_key_der_len]u8 = undefined;
     defer crypto.secureZero(u8, &plaintext);
     const plaintext_len = switch (pbes2.cipher) {
-        .aes128 => try decryptCbc(crypto.core.aes.Aes128, key[0..16], pbes2.iv, ciphertext, &plaintext),
-        .aes256 => try decryptCbc(crypto.core.aes.Aes256, key[0..32], pbes2.iv, ciphertext, &plaintext),
+        .aes128 => try decryptCbc(aes_ct.Aes128DecryptCtx, 16, key[0..16], pbes2.iv, ciphertext, &plaintext),
+        .aes256 => try decryptCbc(aes_ct.Aes256DecryptCtx, 32, key[0..32], pbes2.iv, ciphertext, &plaintext),
     };
     // One failure category for the whole decrypted path: a distinct
     // InvalidDer for a well-padded but malformed plaintext would give a
