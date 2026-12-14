@@ -10,6 +10,7 @@ const hex = fixtures.hex;
 const stdx = @import("stdx");
 const buffer = stdx.buffer;
 
+const der_codec = @import("../der.zig");
 const rsa = @import("../rsa.zig");
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const native = @import("native.zig");
@@ -169,6 +170,43 @@ test "native RSA loads PEM and DER and signs PSS" {
         error.BufferTooShort,
         native.signatureSign(pem_key, .rsa_pss_sha256, "short", &short, .random),
     );
+}
+
+test "native RSA rejects composite factors at load" {
+    try testing.expectError(
+        error.InvalidPrivateKey,
+        native.privateKeyFromPem(fixtures.rsa_composite_factors_key_pem),
+    );
+}
+
+test "native RSA rejects equal factors and an inconsistent private exponent" {
+    var reader = try der_codec.Reader.sequenceBody(&fixtures.native_rsa_pkcs1_der);
+    try reader.readVersion(0);
+    const modulus = try reader.readPositiveInteger();
+    const exponent = try reader.readPositiveInteger();
+    const private_exponent = try reader.readPositiveInteger();
+    const prime1 = try reader.readPositiveInteger();
+    const prime2 = try reader.readPositiveInteger();
+
+    try testing.expectError(error.InvalidPrivateKey, rsa.PrivateKey.fromBytes(
+        modulus,
+        exponent,
+        private_exponent,
+        prime1,
+        prime1,
+    ));
+
+    var invalid_d: [rsa.max_modulus_len]u8 = @splat(0);
+    const d_offset = invalid_d.len - private_exponent.len;
+    @memcpy(invalid_d[d_offset..], private_exponent);
+    invalid_d[invalid_d.len - 1] ^= 1;
+    try testing.expectError(error.InvalidPrivateKey, rsa.PrivateKey.fromBytes(
+        modulus,
+        exponent,
+        invalid_d[d_offset..],
+        prime1,
+        prime2,
+    ));
 }
 
 test "native RSA-PSS signs and verifies with a 3072-bit key" {

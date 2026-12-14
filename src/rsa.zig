@@ -32,6 +32,15 @@ const WideUint = ff.Uint(2 * max_modulus_bits);
 const Modulus = ff.Modulus(max_modulus_bits);
 const Fe = Modulus.Fe;
 
+// Sixty-four rounds give a 2^-128 Miller-Rabin error budget at every accepted
+// factor size. These fixed public bases avoid randomness during key loading.
+const miller_rabin_bases = [_]u16{
+    2,   3,   5,   7,   11,  13,  17,  19,  23,  29,  31,  37,  41,  43,  47,  53,
+    59,  61,  67,  71,  73,  79,  83,  89,  97,  101, 103, 107, 109, 113, 127, 131,
+    137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223,
+    227, 229, 233, 239, 241, 251, 257, 263, 269, 271, 277, 281, 283, 293, 307, 311,
+};
+
 pub const KeyError = error{
     InvalidEncoding,
     InvalidPublicKey,
@@ -185,7 +194,7 @@ pub const PrivateKey = struct {
 
         const p = Uint.fromBytes(prime1, .big) catch return error.InvalidPrivateKey;
         const q = Uint.fromBytes(prime2, .big) catch return error.InvalidPrivateKey;
-        if (p.isZero() or q.isZero() or !p.isOdd() or !q.isOdd())
+        if (p.isZero() or q.isZero() or !p.isOdd() or !q.isOdd() or p.eql(q))
             return error.InvalidPrivateKey;
         const n_uint = public.n.toUint();
         if (p.compare(n_uint) != .lt or q.compare(n_uint) != .lt)
@@ -203,6 +212,28 @@ pub const PrivateKey = struct {
         var product: WideUint = .zero;
         if (product.mulAddWithOverflow(p_wide, q_wide) != 0 or
             !product.eql(n_wide)) return error.InvalidPrivateKey;
+        if (!isProbablePrime(p) or !isProbablePrime(q))
+            return error.InvalidPrivateKey;
+
+        const one_wide = WideUint.fromPrimitive(u8, 1) catch unreachable;
+        var p_minus_one_wide = p_wide;
+        var q_minus_one_wide = q_wide;
+        if (p_minus_one_wide.subWithOverflow(one_wide) != 0 or
+            q_minus_one_wide.subWithOverflow(one_wide) != 0)
+            return error.InvalidPrivateKey;
+        const d_wide = WideUint.fromBytes(private_exponent, .big) catch
+            return error.InvalidPrivateKey;
+        const e_value = public.e.toPrimitive(u32) catch return error.InvalidPrivateKey;
+        const e_wide = WideUint.fromPrimitive(u32, e_value) catch unreachable;
+        var ed_wide: WideUint = .zero;
+        if (ed_wide.mulAddWithOverflow(d_wide, e_wide) != 0 or
+            ed_wide.subWithOverflow(one_wide) != 0)
+            return error.InvalidPrivateKey;
+        // Congruence modulo both factor-minus-one divisors is equivalent to
+        // congruence modulo lcm(p - 1, q - 1), without dividing by their gcd.
+        if (!isMultiple(ed_wide, p_minus_one_wide) or
+            !isMultiple(ed_wide, q_minus_one_wide))
+            return error.InvalidPrivateKey;
 
         var phi_uint = n_uint;
         if (phi_uint.subWithOverflow(p) != 0 or
@@ -289,6 +320,64 @@ pub const PrivateKey = struct {
     }
 };
 
+fn isProbablePrime(candidate: Uint) bool {
+    const modulus = Modulus.fromUint(candidate) catch return false;
+    const one_uint = Uint.fromPrimitive(u8, 1) catch unreachable;
+    var candidate_minus_one = candidate;
+    if (candidate_minus_one.subWithOverflow(one_uint) != 0) return false;
+    const shifts = candidate_minus_one.trailingZeroBitsPublic();
+    var odd_part = candidate_minus_one;
+    odd_part.shiftRightPublic(shifts);
+
+    var exponent_bytes: [max_modulus_len]u8 = undefined;
+    const exponent_len = (odd_part.bitLenPublic() + 7) / 8;
+    odd_part.toBytes(exponent_bytes[0..exponent_len], .big) catch return false;
+    const one = modulus.one();
+    const minus_one = modulus.reduce(candidate_minus_one);
+
+    for (miller_rabin_bases) |base| {
+        // Tiny candidates are not valid RSA factors, but skipping a base that
+        // is not below the candidate keeps this check well-defined in tests.
+        const a = Fe.fromPrimitive(u16, modulus, base) catch continue;
+        var x = modulus.powSecret(a, exponent_bytes[0..exponent_len]);
+        if (x.eql(one) or x.eql(minus_one)) continue;
+        var reached_minus_one = false;
+        for (1..shifts) |_| {
+            x = modulus.sq(x);
+            if (x.eql(minus_one)) {
+                reached_minus_one = true;
+                break;
+            }
+            if (x.eql(one)) return false;
+        }
+        if (!reached_minus_one) return false;
+    }
+    return true;
+}
+
+// Fixed-width binary long division for the public key-consistency check. ff's
+// Montgomery moduli must be odd, while p - 1 and q - 1 are always even.
+fn isMultiple(value: WideUint, divisor: WideUint) bool {
+    if (divisor.isZero()) return false;
+    var value_bytes: [WideUint.encoded_bytes]u8 = undefined;
+    const value_len = (value.bitLenPublic() + 7) / 8;
+    value.toBytes(value_bytes[0..value_len], .big) catch return false;
+    const one = WideUint.fromPrimitive(u8, 1) catch unreachable;
+    var remainder: WideUint = .zero;
+    for (value_bytes[0..value_len]) |byte| {
+        var bit: u4 = 8;
+        while (bit != 0) {
+            bit -= 1;
+            if (remainder.addWithOverflow(remainder) != 0) return false;
+            if ((byte >> @intCast(bit)) & 1 != 0 and
+                remainder.addWithOverflow(one) != 0) return false;
+            if (remainder.compare(divisor) != .lt)
+                _ = remainder.subWithOverflow(divisor);
+        }
+    }
+    return remainder.isZero();
+}
+
 fn applyPublic(
     comptime modulus_len: usize,
     signature: [modulus_len]u8,
@@ -325,10 +414,19 @@ fn applyPrivate(
     defer crypto.secureZero(u8, mem.asBytes(&r_inverse));
 
     var found_inverse = false;
-    for (0..128) |_| {
-        entropy.fill(&random);
-        const candidate = Fe.fromBytes(key.n, &random, .big) catch continue;
-        if (candidate.isZero()) continue;
+    for (0..2) |_| {
+        // Reject out-of-range encodings without spending an exponentiation.
+        // This sampling bound is independent of the two inverse attempts.
+        var candidate: Fe = key.n.zero;
+        var found_candidate = false;
+        for (0..128) |_| {
+            entropy.fill(&random);
+            candidate = Fe.fromBytes(key.n, &random, .big) catch continue;
+            if (candidate.isZero()) continue;
+            found_candidate = true;
+            break;
+        }
+        if (!found_candidate) return error.SigningFailed;
         const inverse = key.n.powSecret(candidate, key.phi_minus_one_bytes[0..modulus_len]);
         // A non-coprime candidate has no inverse and Euler's theorem yields
         // zero. Check the inverse as well, then retry with a fresh factor;
@@ -508,6 +606,19 @@ fn verifyPssEncoded(
     var expected_h: [h_len]u8 = undefined;
     hashPssMessage(Hash, msg, salt, &expected_h);
     if (!mem.eql(u8, h, &expected_h)) return error.SignatureVerificationFailed;
+}
+
+test "RSA Miller-Rabin accepts primes and rejects strong pseudoprimes" {
+    for ([_]u64{ 3, 5, 97, 4_294_967_291, 18_446_744_073_709_551_557 }) |prime| {
+        const candidate = Uint.fromPrimitive(u64, prime) catch unreachable;
+        try testing.expect(isProbablePrime(candidate));
+    }
+    // 2047 and 3215031751 are strong pseudoprimes to early small bases;
+    // 341550071728321 passes the first seven prime bases.
+    for ([_]u64{ 1, 9, 2047, 3_215_031_751, 341_550_071_728_321 }) |composite| {
+        const candidate = Uint.fromPrimitive(u64, composite) catch unreachable;
+        try testing.expect(!isProbablePrime(candidate));
+    }
 }
 
 test "RSA public key DER requires positive minimal integers and exact length" {
