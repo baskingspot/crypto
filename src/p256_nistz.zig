@@ -25,8 +25,8 @@ const aarch64_linux = cpu.aarch64_linux;
 const x86_64_linux = cpu.x86_64_linux;
 pub const compiled = aarch64_linux or x86_64_linux;
 
-const FieldElement = [4]u64;
-const Point = extern struct {
+pub const FieldElement = [4]u64;
+pub const Point = extern struct {
     x: FieldElement,
     y: FieldElement,
     z: FieldElement,
@@ -117,7 +117,7 @@ pub fn available() bool {
     return true;
 }
 
-fn boothRecodeW5(in: u64) u64 {
+pub fn boothRecodeW5(in: u64) u64 {
     const s = ~((in >> 5) -% 1);
     var d = (1 << 6) -% in -% 1;
     d = (d & s) | (in & ~s);
@@ -125,7 +125,7 @@ fn boothRecodeW5(in: u64) u64 {
     return (d << 1) + (s & 1);
 }
 
-fn boothRecodeW7(in: u64) u64 {
+pub fn boothRecodeW7(in: u64) u64 {
     const s = ~((in >> 7) -% 1);
     var d = (1 << 8) -% in -% 1;
     d = (d & s) | (in & ~s);
@@ -133,17 +133,17 @@ fn boothRecodeW7(in: u64) u64 {
     return (d << 1) + (s & 1);
 }
 
-fn copyConditional(dst: *FieldElement, src: *const FieldElement, move: u64) void {
+pub fn copyConditional(dst: *FieldElement, src: *const FieldElement, move: u64) void {
     const mask1 = @as(u64, 0) -% move;
     const mask2 = ~mask1;
     inline for (0..4) |i| dst[i] = (src[i] & mask1) ^ (dst[i] & mask2);
 }
 
-fn selectW5(out: *Point, table: *const [16]Point, wvalue: u64) void {
+pub fn selectW5(out: *Point, table: *const [16]Point, wvalue: u64) void {
     baskingspot_p256_nistz256_select_w5(out, table, @intCast(wvalue >> 1));
 }
 
-fn selectW7(out: *AffinePoint, table: *const [64]AffinePoint, wvalue: u64) void {
+pub fn selectW7(out: *AffinePoint, table: *const [64]AffinePoint, wvalue: u64) void {
     baskingspot_p256_nistz256_select_w7(out, table, @intCast(wvalue >> 1));
 }
 

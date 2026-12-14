@@ -84,6 +84,11 @@ fmt:
     oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     just --fmt
 
+[doc("Run constant-time checks under Valgrind memcheck (Linux only): a branch or table index on classified secret bytes fails the run")]
+[group("test")]
+memcheck:
+    zig build memcheck
+
 [doc("Fuzz the native key loaders with an iteration budget, for example `just fuzz 10M`. Uses the built-in test runner, which testingx does not replace in fuzz mode")]
 [group("test")]
 fuzz LIMIT="10M":

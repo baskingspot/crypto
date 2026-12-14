@@ -440,7 +440,9 @@ pub fn decryptCached(
 ) crypto.errors.AuthenticationError!void {
     var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, cached);
     defer crypto.secureZero(u8, &computed_tag);
-    if (!crypto.timing_safe.eql([block_length]u8, computed_tag, tag)) {
+    var valid = crypto.timing_safe.eql([block_length]u8, computed_tag, tag);
+    crypto.timing_safe.declassify(&valid);
+    if (!valid) {
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }

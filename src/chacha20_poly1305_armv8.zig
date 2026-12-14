@@ -111,7 +111,9 @@ pub fn decrypt(
         ad.len,
         &data,
     );
-    if (!crypto.timing_safe.eql([tag_length]u8, data.out.tag, tag)) {
+    var valid = crypto.timing_safe.eql([tag_length]u8, data.out.tag, tag);
+    crypto.timing_safe.declassify(&valid);
+    if (!valid) {
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }

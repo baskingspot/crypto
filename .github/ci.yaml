@@ -5,5 +5,7 @@ jobs:
   - recipe: ci
   - recipe: ci
     runners: [ubuntu-26.04-arm]
+  - recipe: memcheck
+    runners: [ubuntu-26.04, ubuntu-26.04-arm]
   - recipe: test
     runners: [macos-26]

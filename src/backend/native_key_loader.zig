@@ -425,6 +425,27 @@ fn deriveKey(
     }
 }
 
+/// Constant-time PKCS#7 padding check over the final 16-byte CBC block.
+/// Returns the unpadded length when padding is valid, or `InvalidPassword`.
+pub fn unpadPkcs7(block: *const [16]u8, total_len: usize) KeyLoadError!usize {
+    const pad = block[15];
+    const valid_low: u8 = (pad | (@as(u8, 0) -% pad)) >> 7;
+    const valid_high: u8 = 1 ^ @as(u8, @truncate((@as(u16, 16) -% pad) >> 15));
+    var diff: u8 = 0;
+    for (block, 0..) |byte, i| {
+        const from_end: u8 = @intCast(16 - i);
+        const in_pad: u8 = @as(u8, @truncate((@as(u16, pad) -% from_end) >> 15)) -% 1;
+        diff |= (byte ^ pad) & in_pad;
+    }
+    const diff_zero: u8 = 1 ^ ((diff | (@as(u8, 0) -% diff)) >> 7);
+    var valid: u8 = valid_low & valid_high & diff_zero;
+    crypto.timing_safe.declassify(&valid);
+    if (valid == 0) return error.InvalidPassword;
+    var length: usize = total_len - pad;
+    crypto.timing_safe.declassify(&length);
+    return length;
+}
+
 fn decryptCbc(
     comptime Aes: type,
     key: []const u8,
@@ -453,13 +474,7 @@ fn decryptCbc(
         previous = block;
     }
 
-    const pad = out[ciphertext.len - 1];
-    if (pad == 0 or pad > 16) return error.InvalidPassword;
-    const plaintext_len = ciphertext.len - pad;
-    for (out[plaintext_len..ciphertext.len]) |byte| {
-        if (byte != pad) return error.InvalidPassword;
-    }
-    return plaintext_len;
+    return unpadPkcs7(out[ciphertext.len - 16 ..][0..16], ciphertext.len);
 }
 
 fn encryptedPkcs8PrivateKeyFromDer(der: []const u8, password: []const u8) KeyLoadError!pkey {

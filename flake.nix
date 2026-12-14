@@ -22,6 +22,7 @@
       perSystem =
         {
           config,
+          lib,
           pkgs,
           ...
         }:
@@ -75,10 +76,13 @@
                 config.devShells.base
                 config.devShells."zig-0-17"
               ];
-              packages = packages ++ [
-                config.packages."ziglint-0-17"
-                pkgs.pkg-config
-              ];
+              packages =
+                packages
+                ++ [
+                  config.packages."ziglint-0-17"
+                  pkgs.pkg-config
+                ]
+                ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.valgrind ];
               shellHook = ''
                 ${commonHook}
                 export PKG_CONFIG_PATH=${pkgConfigPath}''${PKG_CONFIG_PATH:+:''${PKG_CONFIG_PATH}}

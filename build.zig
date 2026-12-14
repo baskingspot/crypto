@@ -169,6 +169,56 @@ pub fn build(b: *Build) void {
     run_fuzz_tests.has_side_effects = true;
     b.step("fuzz", "Fuzz the native key loaders (built-in runner)").dependOn(&run_fuzz_tests.step);
 
+    // Constant-time checks under Valgrind memcheck. `classify` marks secret
+    // bytes undefined, so a branch on one, or a memory access indexed by one,
+    // fails the run. Linux only: Valgrind is not available on macOS.
+    const memcheck_step = b.step(
+        "memcheck",
+        "Run constant-time tests under Valgrind memcheck (Linux only)",
+    );
+    if (b.graph.host.result.os.tag == .linux) {
+        var host_query = b.graph.host.query;
+        host_query.cpu_model = .baseline;
+        const memcheck_target = b.resolveTargetQuery(host_query);
+        const memcheck_options = b.addOptions();
+        memcheck_options.addOption(CryptoBackend, "crypto", .native);
+        memcheck_options.addOption(bool, "crypto_approved_only", false);
+        const memcheck_mod = b.createModule(.{
+            .root_source_file = b.path("src/ct_memcheck_tests.zig"),
+            .target = memcheck_target,
+            .optimize = .fast,
+            .valgrind = true,
+        });
+        wireModule(b, memcheck_mod, .{
+            .target = memcheck_target,
+            .build_options = memcheck_options,
+            .include_native_asm = true,
+            .crypto_lib = null,
+            .openssl_c = null,
+        });
+        const ct_tests = b.addTest(.{
+            .root_module = memcheck_mod,
+            .filters = &.{"ct memcheck:"},
+            .use_llvm = true,
+        });
+        const run_memcheck = b.addSystemCommand(&.{
+            "valgrind",
+            "--error-exitcode=1",
+            "--leak-check=full",
+            "--errors-for-leak-kinds=definite",
+        });
+        run_memcheck.addFileArg(ct_tests.getEmittedBin());
+        run_memcheck.has_side_effects = true;
+        memcheck_step.dependOn(&run_memcheck.step);
+    } else {
+        const skip = b.addSystemCommand(&.{
+            "sh",
+            "-c",
+            "echo 'memcheck: Linux only' >&2; exit 1",
+        });
+        memcheck_step.dependOn(&skip.step);
+    }
+
     if (b.lazyImport(@This(), "testingx")) |testingx| {
         const testingx_dependency = testingx_dep orelse unreachable;
         // The bench suite gets its own fast-mode module. The exported module
@@ -176,7 +226,7 @@ pub fn build(b: *Build) void {
         const bench_openssl_c: ?*Build.Module = if (crypto_lib) |lib|
             translate_c.addOpenSslModule(b, .{
                 .target = target,
-                .optimize = .ReleaseFast,
+                .optimize = .fast,
                 .crypto_lib = lib,
             })
         else
@@ -184,7 +234,7 @@ pub fn build(b: *Build) void {
         const bench_mod = b.createModule(.{
             .root_source_file = b.path("src/root.zig"),
             .target = target,
-            .optimize = .ReleaseFast,
+            .optimize = .fast,
         });
         wireModule(b, bench_mod, .{
             .target = target,

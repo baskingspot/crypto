@@ -358,12 +358,12 @@ fn Kyber(comptime p: Params) type {
                     j.update(&sk.z);
                     j.update(ct);
                     j.squeeze(&k_bar);
-                    cmov(shared_length, kr2[0..shared_length], k_bar, ctneq(ciphertext_length, ct.*, ct2));
+                    cmov(shared_length, kr2[0..shared_length], k_bar, ctneqMask(ciphertext_length, ct.*, ct2));
                     return kr2[0..shared_length].*;
                 } else {
                     // Kyber: K = KDF(K''/z ‖ H(c))
                     sha3.Sha3_256.hash(ct, kr2[32..], .{});
-                    cmov(32, kr2[0..32], sk.z, ctneq(ciphertext_length, ct.*, ct2));
+                    cmov(32, kr2[0..32], sk.z, ctneqMask(ciphertext_length, ct.*, ct2));
                     var ss: [shared_length]u8 = undefined;
                     sha3.Shake256.hash(&kr2, &ss, .{});
                     return ss;
@@ -1508,14 +1508,21 @@ fn Mat(comptime k: u8) type {
     };
 }
 
-// Returns `true` if a ≠ b.
-fn ctneq(comptime len: usize, a: [len]u8, b: [len]u8) u1 {
-    return 1 - @intFromBool(crypto.timing_safe.eql([len]u8, a, b));
+// Returns 0xff if a != b, 0x00 if a == b, with a compiler barrier so the
+// optimizer cannot lower the implicit-rejection select into a branch.
+fn ctneqMask(comptime len: usize, a: [len]u8, b: [len]u8) u8 {
+    var acc: u8 = 0;
+    for (a, b) |x, y| acc |= x ^ y;
+    var barrier: usize = acc;
+    asm (""
+        : [v] "+r" (barrier),
+    );
+    const nz: u8 = @truncate((barrier | (@as(usize, 0) -% barrier)) >> (@bitSizeOf(usize) - 1));
+    return @as(u8, 0) -% nz;
 }
 
-// Copy src into dst given b = 1.
-fn cmov(comptime len: usize, dst: *[len]u8, src: [len]u8, b: u1) void {
-    const mask = @as(u8, 0) -% b;
+// Copy src into dst given mask = 0xff (leave dst unchanged given mask = 0x00).
+fn cmov(comptime len: usize, dst: *[len]u8, src: [len]u8, mask: u8) void {
     for (0..len) |i| {
         dst[i] ^= mask & (dst[i] ^ src[i]);
     }

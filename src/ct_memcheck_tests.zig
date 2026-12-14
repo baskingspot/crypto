@@ -1,0 +1,194 @@
+//! Constant-time verification under Valgrind memcheck (`just memcheck`).
+//!
+//! `std.crypto.timing_safe.classify` marks secret bytes as undefined in
+//! Valgrind's shadow memory; any conditional branch or secret-indexed memory
+//! load fails the run. Declassify outputs only after the constant-time
+//! operation finishes, before asserting correctness.
+const std = @import("std");
+const crypto = std.crypto;
+const mem = std.mem;
+const testing = std.testing;
+const classify = crypto.timing_safe.classify;
+const declassify = crypto.timing_safe.declassify;
+
+const aes_gcm = @import("aes_gcm_native.zig");
+const chacha20_poly1305 = @import("chacha20_poly1305_native.zig");
+const mlkem_native = @import("mlkem_native.zig");
+const native_key_loader = @import("backend/native_key_loader.zig");
+const p256_nistz = @import("p256_nistz.zig");
+const p256_nistz_table = @import("p256_nistz_table.zig");
+const x25519_s2n = @import("x25519_s2n_bignum.zig");
+
+test "ct memcheck: native AES-128-GCM and AES-256-GCM seal and open" {
+    var key128: [16]u8 = @splat(0x42);
+    var key256: [32]u8 = @splat(0x24);
+    var plaintext: [256]u8 = undefined;
+    for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 31 +% 7);
+    const ad = "memcheck aead ad";
+    const nonce: [12]u8 = @splat(0x11);
+
+    classify(&key128);
+    classify(&key256);
+    classify(&plaintext);
+
+    var ct128: [256]u8 = undefined;
+    var tag128: [16]u8 = undefined;
+    aes_gcm.Aes128Gcm.encrypt(&ct128, &tag128, &plaintext, ad, nonce, key128);
+    declassify(&ct128);
+    declassify(&tag128);
+
+    var pt128: [256]u8 = undefined;
+    try aes_gcm.Aes128Gcm.decrypt(&pt128, &ct128, tag128, ad, nonce, key128);
+    declassify(&pt128);
+
+    var bad_tag128 = tag128;
+    bad_tag128[0] ^= 1;
+    var bad_pt128: [256]u8 = @splat(0xaa);
+    try testing.expectError(
+        error.AuthenticationFailed,
+        aes_gcm.Aes128Gcm.decrypt(&bad_pt128, &ct128, bad_tag128, ad, nonce, key128),
+    );
+
+    var ct256: [256]u8 = undefined;
+    var tag256: [16]u8 = undefined;
+    aes_gcm.Aes256Gcm.encrypt(&ct256, &tag256, &plaintext, ad, nonce, key256);
+    declassify(&ct256);
+    declassify(&tag256);
+
+    var pt256: [256]u8 = undefined;
+    try aes_gcm.Aes256Gcm.decrypt(&pt256, &ct256, tag256, ad, nonce, key256);
+    declassify(&pt256);
+
+    declassify(&plaintext);
+    try testing.expectEqualSlices(u8, &plaintext, &pt128);
+    try testing.expectEqualSlices(u8, &plaintext, &pt256);
+}
+
+test "ct memcheck: native ChaCha20-Poly1305 seal and open" {
+    var key: [32]u8 = @splat(0x5a);
+    var plaintext: [300]u8 = undefined;
+    for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 19 +% 3);
+    const ad = "memcheck chacha ad";
+    const nonce: [12]u8 = @splat(0x33);
+
+    classify(&key);
+    classify(&plaintext);
+
+    var ct: [300]u8 = undefined;
+    var tag: [16]u8 = undefined;
+    chacha20_poly1305.encrypt(&ct, &tag, &plaintext, ad, nonce, key);
+    declassify(&ct);
+    declassify(&tag);
+
+    var pt: [300]u8 = undefined;
+    try chacha20_poly1305.decrypt(&pt, &ct, tag, ad, nonce, key);
+    declassify(&pt);
+
+    var bad_tag = tag;
+    bad_tag[0] ^= 1;
+    var bad_pt: [300]u8 = @splat(0xaa);
+    try testing.expectError(
+        error.AuthenticationFailed,
+        chacha20_poly1305.decrypt(&bad_pt, &ct, bad_tag, ad, nonce, key),
+    );
+
+    declassify(&plaintext);
+    try testing.expectEqualSlices(u8, &plaintext, &pt);
+}
+
+test "ct memcheck: native X25519 public recovery and shared secret" {
+    var secret: [32]u8 = @splat(0x77);
+    const peer_secret: [32]u8 = @splat(0x55);
+    const peer_public = crypto.dh.X25519.recoverPublicKey(peer_secret);
+    const expected_pub = crypto.dh.X25519.recoverPublicKey(secret);
+    const expected_shared = try crypto.dh.X25519.scalarmult(secret, peer_public);
+
+    classify(&secret);
+    var actual_pub = if (comptime x25519_s2n.compiled)
+        x25519_s2n.publicFromPrivate(&secret)
+    else
+        crypto.dh.X25519.recoverPublicKey(secret);
+    declassify(&actual_pub);
+    try testing.expectEqualSlices(u8, &expected_pub, &actual_pub);
+
+    var actual_shared: [32]u8 = undefined;
+    if (comptime x25519_s2n.compiled) {
+        try x25519_s2n.sharedSecret(&actual_shared, &secret, &peer_public);
+    } else {
+        actual_shared = try crypto.dh.X25519.scalarmult(secret, peer_public);
+    }
+    declassify(&actual_shared);
+    try testing.expectEqualSlices(u8, &expected_shared, &actual_shared);
+}
+
+test "ct memcheck: native ML-KEM-768 and ML-KEM-1024 decapsulation" {
+    inline for (.{ mlkem_native.nist.MLKem768, mlkem_native.nist.MLKem1024 }) |Kem| {
+        const seed: [64]u8 = @splat(0x31);
+        const m: [32]u8 = @splat(0x52);
+        const kp = try Kem.KeyPair.generateDeterministic(seed);
+        const enc = kp.public_key.encapsDeterministic(&m);
+
+        var sk = kp.secret_key;
+        classify(&sk);
+
+        var valid_ss = try sk.decaps(&enc.ciphertext);
+        declassify(&valid_ss);
+        try testing.expectEqualSlices(u8, &enc.shared_secret, &valid_ss);
+
+        var bad_ct = enc.ciphertext;
+        bad_ct[0] ^= 0x80;
+        var rejected_ss = try sk.decaps(&bad_ct);
+        declassify(&rejected_ss);
+        try testing.expect(!mem.eql(u8, &enc.shared_secret, &rejected_ss));
+    }
+}
+
+test "ct memcheck: PKCS#7 CBC unpadding scans full block without secret branches" {
+    var good_block: [16]u8 = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4, 4, 4, 4 };
+    classify(&good_block);
+    try testing.expectEqual(@as(usize, 28), try native_key_loader.unpadPkcs7(&good_block, 32));
+
+    var bad_block: [16]u8 = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4, 5, 4, 4 };
+    classify(&bad_block);
+    try testing.expectError(error.InvalidPassword, native_key_loader.unpadPkcs7(&bad_block, 32));
+
+    var zero_pad: [16]u8 = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0, 0 };
+    classify(&zero_pad);
+    try testing.expectError(error.InvalidPassword, native_key_loader.unpadPkcs7(&zero_pad, 32));
+
+    var over_pad: [16]u8 = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 17, 17, 17 };
+    classify(&over_pad);
+    try testing.expectError(error.InvalidPassword, native_key_loader.unpadPkcs7(&over_pad, 32));
+}
+
+test "ct memcheck: P-256 nistz Booth recoding and table selection" {
+    if (comptime !p256_nistz.compiled) return error.SkipZigTest;
+    if (!p256_nistz.available()) return error.SkipZigTest;
+
+    var w5: u64 = 0x2b;
+    var w7: u64 = 0xa5;
+    classify(&w5);
+    classify(&w7);
+
+    const rec5 = p256_nistz.boothRecodeW5(w5);
+    const rec7 = p256_nistz.boothRecodeW7(w7);
+
+    var table5: [16]p256_nistz.Point align(64) = @splat(.{
+        .x = .{ 1, 2, 3, 4 },
+        .y = .{ 5, 6, 7, 8 },
+        .z = .{ 9, 10, 11, 12 },
+    });
+    var selected5: p256_nistz.Point align(32) = undefined;
+    p256_nistz.selectW5(&selected5, &table5, rec5);
+    var copy_dst: p256_nistz.FieldElement = .{ 0, 0, 0, 0 };
+    p256_nistz.copyConditional(&copy_dst, &selected5.x, rec5 & 1);
+
+    var selected7: p256_nistz_table.AffinePoint align(32) = undefined;
+    p256_nistz.selectW7(&selected7, &p256_nistz_table.precomputed[0], rec7);
+
+    declassify(&selected5);
+    declassify(&copy_dst);
+    declassify(&selected7);
+    try testing.expectEqual(@as(u64, 1), selected5.x[0]);
+    try testing.expect((selected7.x[0] | selected7.x[1] | selected7.x[2] | selected7.x[3]) != 0);
+}

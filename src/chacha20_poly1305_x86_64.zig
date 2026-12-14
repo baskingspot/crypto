@@ -304,7 +304,9 @@ pub fn decryptKernel(
         // destroy the ciphertext and failed opens never expose plaintext.
         poly.update(ciphertext);
         const expected_tag = poly.final(ad.len, ciphertext.len);
-        if (!crypto.timing_safe.eql([tag_length]u8, expected_tag, tag)) {
+        var valid = crypto.timing_safe.eql([tag_length]u8, expected_tag, tag);
+        crypto.timing_safe.declassify(&valid);
+        if (!valid) {
             crypto.secureZero(u8, plaintext);
             return error.AuthenticationFailed;
         }
@@ -337,7 +339,9 @@ pub fn decryptKernel(
             &data,
         );
     }
-    if (!crypto.timing_safe.eql([tag_length]u8, data.out.tag, tag)) {
+    var valid = crypto.timing_safe.eql([tag_length]u8, data.out.tag, tag);
+    crypto.timing_safe.declassify(&valid);
+    if (!valid) {
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }

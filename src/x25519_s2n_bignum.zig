@@ -98,7 +98,9 @@ fn sharedSecretVariant(
     }
 
     // RFC 7748 §6.1: the assembly deliberately leaves this check to its caller.
-    if (crypto.timing_safe.eql([32]u8, out.*, @splat(0))) return error.IdentityElement;
+    var is_zero = crypto.timing_safe.eql([32]u8, out.*, @splat(0));
+    crypto.timing_safe.declassify(&is_zero);
+    if (is_zero) return error.IdentityElement;
 }
 
 pub fn sharedSecret(
