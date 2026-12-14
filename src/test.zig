@@ -4,6 +4,7 @@ test {
     _ = backend;
     _ = @import("aes_ct.zig");
     _ = @import("entropy.zig");
+    _ = @import("mldsa_native.zig");
     _ = @import("rsa.zig");
     _ = @import("rsa_wycheproof.zig");
     _ = @import("backend/native.zig");

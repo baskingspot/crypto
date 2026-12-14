@@ -146,7 +146,15 @@ secret selection, comparison, and fixed-window `cmov` routes through `stdx.ct`
 masks and `valueBarrier`, and `Modulus.powSecret` accepts pre-validated secret
 exponent bytes directly.
 
-The original Zig MIT license applies to both derived files.
+`src/mldsa_native.zig` is derived from **Zig 0.17.1** `lib/std/crypto/ml_dsa.zig`.
+SHAKE-128 and SHAKE-256 route through `src/mlkem_keccak.zig`, `expandS` uses
+constant-time oblivious butterfly compaction, `sampleInBallSecret` scans and
+shuffles obliviously with SIMD masks so `c_tilde` stays classified across
+rejected attempts, and signing evaluates all four Fiat-Shamir checks with
+branchless `stdx.ct` masks before declassifying only the combined retry bit and
+the accepted signature.
+
+The original Zig MIT license applies to all three derived files.
 
 ### Zig MIT License
 

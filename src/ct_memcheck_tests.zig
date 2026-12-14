@@ -4,22 +4,25 @@
 //! memory; any conditional branch or secret-indexed memory load fails the run.
 //! Declassify outputs only after the constant-time operation finishes, before
 //! asserting correctness.
+
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
+
+const fixtures = @import("fixtures");
 const stdx = @import("stdx");
 const classify = stdx.ct.classify;
 const declassify = stdx.ct.declassify;
 
 const aes_ct = @import("aes_ct.zig");
 const aes_gcm = @import("aes_gcm_native.zig");
-const chacha20_poly1305 = @import("chacha20_poly1305_native.zig");
-const ecdsa = @import("ecdsa.zig");
-const fixtures = @import("fixtures");
-const mlkem_native = @import("mlkem_native.zig");
 const native = @import("backend/native.zig");
 const native_key_loader = @import("backend/native_key_loader.zig");
+const chacha20_poly1305 = @import("chacha20_poly1305_native.zig");
+const ecdsa = @import("ecdsa.zig");
+const mldsa_native = @import("mldsa_native.zig");
+const mlkem_native = @import("mlkem_native.zig");
 const p256_nistz = @import("p256_nistz.zig");
 const p256_nistz_table = @import("p256_nistz_table.zig");
 const rsa = @import("rsa.zig");
@@ -270,4 +273,25 @@ test "ct memcheck: native PEM AES-128-CBC and AES-256-CBC decrypt" {
     declassify(&out256);
     try testing.expectEqual(@as(usize, 12), len256);
     try testing.expectEqualSlices(u8, pt[0..12], out256[0..len256]);
+}
+
+test "ct memcheck: native ML-DSA-44, ML-DSA-65, and ML-DSA-87 signing" {
+    inline for (.{
+        mldsa_native.MLDSA44,
+        mldsa_native.MLDSA65,
+        mldsa_native.MLDSA87,
+    }) |M| {
+        var seed: [32]u8 = @splat(0x42);
+        var noise: [32]u8 = @splat(0x99);
+        const pk = M.publicKeyFromSeed(&seed);
+        var expected_sig: [M.signature_length]u8 = undefined;
+        try M.signWithContext(&seed, "memcheck mldsa", "ctx", noise, &expected_sig);
+
+        classify(&seed);
+        classify(&noise);
+        var actual_sig: [M.signature_length]u8 = undefined;
+        try M.signWithContext(&seed, "memcheck mldsa", "ctx", noise, &actual_sig);
+        try testing.expectEqualSlices(u8, &expected_sig, &actual_sig);
+        try M.verifyWithContext(&pk, "memcheck mldsa", &actual_sig, "ctx");
+    }
 }

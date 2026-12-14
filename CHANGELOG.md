@@ -10,7 +10,9 @@ All notable changes to crypto are recorded here. The format follows
 - `crypto.sign` supports Ed25519 on native, OpenSSL 3.5/4.1, AWS-LC, and
   BoringSSL: raw-seed and raw-public key construction, public-key extraction,
   deterministic signing, verification, and `supportsScheme(.ed25519)`. Existing
-  PKCS#8 PEM/DER Ed25519 keys sign through the same facade.
+  PKCS#8 PEM/DER Ed25519 keys sign through the same facade. `crypto.sign.verify`
+  verifies ECDSA P-256/P-384 and RSA-PSS SHA-256 on the libcrypto lanes as well
+  as native; all lanes retain the strict std Ed25519 verifier.
 - Named fixed-size buffer aliases and length constants across the public facade (`crypto.aead.{KeyBuffer,Nonce,Tag}`, `crypto.x25519.{SecretKey,PublicKey,SharedSecret}`, `crypto.p256`/`p384.{Scalar,PublicKey,SharedSecret}`, `crypto.kem.{PublicKeyBuffer,CiphertextBuffer,SharedSecret}`, `crypto.mldsa.{Seed,PublicKeyBuffer,SignatureBuffer}`, `crypto.sign.{EcdsaP256SignatureBuffer,EcdsaP384SignatureBuffer,SignatureBuffer}`, and `crypto.ParameterSet.{max_public_key_len,max_ciphertext_len,shared_secret_len,seed_len}`).
 - Native RSA supports RSA-PSS signing and verification and PKCS#1 v1.5
   verification with SHA-256/384/512, plus PKCS#1 and PKCS#8 private-key loading
@@ -55,10 +57,11 @@ All notable changes to crypto are recorded here. The format follows
 - ML-DSA context strings: `crypto.mldsa.verifyWithContext` and
   `signWithContext` carry the FIPS 204 context up to `max_context_len` (255)
   bytes. The plain `verify` and `sign` calls keep the empty-context form.
-- PBES2-encrypted PKCS#8 PEM loading: `crypto.sign.privateKeyFromPemWithPassword` decrypts PBKDF2 with HMAC-SHA1/224/256/384/512 and AES-128/256-CBC on native and the libcrypto backends.
+- PBES2-encrypted PKCS#8 PEM loading: `crypto.sign.privateKeyFromPemWithPassword` decrypts PBKDF2 with HMAC-SHA1/224/256/384/512 and constant-time bitsliced AES-128/256-CBC on native and the libcrypto backends, rejecting iteration counts above 1,000,000 or malformed PBES2 parameters with `InvalidDer` before key derivation or libcrypto dispatch (#29).
 
 ### Changed
 
+- Native ML-DSA-44, ML-DSA-65, and ML-DSA-87 signing and verification now use an in-tree constant-time implementation (`src/mldsa_native.zig`) over `stdx.ct` and `src/mlkem_keccak.zig` instead of `std.crypto.sign.mldsa`, eliminating secret rejection-sampling and short-circuit norm-check branches and passing Linux Valgrind memcheck across all three parameter sets with zero errors (#30).
 - Native PBES2 encrypted-PEM AES-128/256-CBC decryption now uses an in-tree constant-time bitsliced AES decryptor (`src/aes_ct.zig`) instead of `std.crypto.core.aes`, eliminating secret-indexed S-box/T-table lookups on baseline CPUs; native ECDSA P-256 signing and PEM AES-CBC decryption now pass Linux Valgrind memcheck with zero errors (#29).
 - Native P-256 public-key derivation (`p256.publicFromSecret`, `p256.rawPublicKeyFromPrivate`) and native ECDSA P-256 signing (`ecdsa.Ecdsa(P256, ...).sign`) now use AWS-LC's `p256-nistz` 7-bit fixed-base assembly on aarch64 and x86_64 Linux, cutting Neoverse-V3 ECDSA P-256 sign time from 111.8 us to 19.5 us (#26).
 - Native RSA private exponentiation now uses an in-tree constant-time finite-field module (`src/ff.zig`) backed by `stdx.ct` value barriers instead of `std.crypto.ff`, passing Linux Valgrind memcheck with zero errors (#28).
@@ -94,8 +97,6 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
-- `crypto.sign.privateKeyFromPemWithPassword` rejects a PBES2/PBKDF2 iteration count above 1,000,000 with `InvalidDer` on every backend before key derivation or libcrypto dispatch, so a hostile encrypted PEM cannot burn CPU. Malformed PBES2 parameters receive the same error; valid encrypted keys still load.
-- `crypto.sign.verify` now verifies ECDSA P-256/P-384 and RSA-PSS SHA-256 on the libcrypto lanes as well as native; all lanes retain the strict std Ed25519 verifier.
 - Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - The native DER reader rejects an element whose declared length overruns the
   buffer, and a dispatch element after the version is checked for presence.

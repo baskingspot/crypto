@@ -3,31 +3,35 @@
 //! This backend is for development and iteration, not production: no
 //! independent security review exists. Legacy encrypted PEM remains
 //! unsupported; PBES2 PKCS#8 is supported.
+
 const std = @import("std");
 const crypto = std.crypto;
+const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
-const assert = std.debug.assert;
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
-const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
-const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
-const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
-const CurveId = @import("../types.zig").CurveId;
-const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const aes_gcm = @import("../aes_gcm_native.zig");
 const aes_gcm_x86_64 = @import("../aes_gcm_x86_64.zig");
 const chacha20_poly1305 = @import("../chacha20_poly1305_native.zig");
 const ecdsa = @import("../ecdsa.zig");
 const entropy = @import("../entropy.zig");
-const key_loader = @import("native_key_loader.zig");
+const mldsa_native = @import("../mldsa_native.zig");
+const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
+const mlkem_keccak = @import("../mlkem_keccak.zig");
+const mlkem_native = @import("../mlkem_native.zig");
+const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const p256_nistz = @import("../p256_nistz.zig");
 const rsa = @import("../rsa.zig");
 const sha2_native = @import("../sha2_native.zig");
+const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
+const CurveId = @import("../types.zig").CurveId;
+const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const x25519_s2n = @import("../x25519_s2n_bignum.zig");
-const mlkem_keccak = @import("../mlkem_keccak.zig");
-const mlkem_native = @import("../mlkem_native.zig");
+const key_loader = @import("native_key_loader.zig");
+
 const MlKem768 = if (mlkem_keccak.compiled)
     mlkem_native.nist.MLKem768
 else
@@ -344,23 +348,22 @@ pub fn mldsaVerify(
     switch (parameter_set) {
         inline .mldsa44, .mldsa65, .mldsa87 => |set| {
             const M = switch (set) {
-                .mldsa44 => crypto.sign.mldsa.MLDSA44,
-                .mldsa65 => crypto.sign.mldsa.MLDSA65,
-                .mldsa87 => crypto.sign.mldsa.MLDSA87,
+                .mldsa44 => mldsa_native.MLDSA44,
+                .mldsa65 => mldsa_native.MLDSA65,
+                .mldsa87 => mldsa_native.MLDSA87,
             };
-            if (public_key.len != M.PublicKey.encoded_length or
-                signature.len != M.Signature.encoded_length)
+            if (public_key.len != M.public_key_length or
+                signature.len != M.signature_length)
                 return error.InvalidEncoding;
 
             // FIPS 204 §5.5 — a signature whose encoded z or hint is invalid
             // is a verification failure, not a backend fault.
-            const sig = M.Signature.fromBytes(
-                signature[0..M.Signature.encoded_length].*,
+            M.verifyWithContext(
+                public_key[0..M.public_key_length],
+                message,
+                signature[0..M.signature_length],
+                context,
             ) catch return error.SignatureVerificationFailed;
-            const pk = try M.PublicKey.fromBytes(
-                public_key[0..M.PublicKey.encoded_length].*,
-            );
-            sig.verifyWithContext(message, pk, context) catch return error.SignatureVerificationFailed;
         },
     }
 }
@@ -370,8 +373,7 @@ pub const MldsaSignError = error{
     LibcryptoFailed,
 };
 
-/// FIPS 204 is in Zig 0.17.0's standard library for all three sets, so the
-/// native backend claims no signing capability gap here.
+/// In-tree constant-time FIPS 204 covers all three sets on native.
 pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
     _ = parameter_set;
     return true;
@@ -392,23 +394,23 @@ pub fn mldsaSign(
     switch (parameter_set) {
         inline .mldsa44, .mldsa65, .mldsa87 => |set| {
             const M = switch (set) {
-                .mldsa44 => crypto.sign.mldsa.MLDSA44,
-                .mldsa65 => crypto.sign.mldsa.MLDSA65,
-                .mldsa87 => crypto.sign.mldsa.MLDSA87,
+                .mldsa44 => mldsa_native.MLDSA44,
+                .mldsa65 => mldsa_native.MLDSA65,
+                .mldsa87 => mldsa_native.MLDSA87,
             };
-            if (out.len < M.Signature.encoded_length) return error.BufferTooShort;
+            if (out.len < M.signature_length) return error.BufferTooShort;
 
-            var keys = M.newKeyFromSeed(seed);
-            defer crypto.secureZero(u8, mem.asBytes(&keys));
             var noise: [M.noise_length]u8 = undefined;
             defer crypto.secureZero(u8, &noise);
             entropy.fill(&noise);
-            var signer = keys.sk.signerWithContext(noise, context) catch return error.LibcryptoFailed;
-            defer crypto.secureZero(u8, mem.asBytes(&signer));
-            signer.update(message);
-            const bytes = signer.finalize().toBytes();
-            @memcpy(out[0..bytes.len], &bytes);
-            return out[0..bytes.len];
+            M.signWithContext(
+                seed,
+                message,
+                context,
+                noise,
+                out[0..M.signature_length],
+            ) catch return error.LibcryptoFailed;
+            return out[0..M.signature_length];
         },
     }
 }

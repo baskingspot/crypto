@@ -3,14 +3,17 @@
 //! The supported TLS schemes have qlen == hlen: P-256/SHA-256 and
 //! P-384/SHA-384. `random` adds fresh OS entropy as RFC 6979 §3.6 additional
 //! data. `deterministic` omits it and produces the RFC's published answers.
+
 const std = @import("std");
-const build_options = @import("build_options");
 const crypto = std.crypto;
 const assert = std.debug.assert;
-const testing = std.testing;
 const mem = std.mem;
+const testing = std.testing;
+const build_options = @import("build_options");
+
 const stdx = @import("stdx");
 const ct = stdx.ct;
+
 const entropy = @import("entropy.zig");
 const p256_nistz = @import("p256_nistz.zig");
 
@@ -48,7 +51,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 borrow = @intCast(ct.valueBarrier(@as(u16, @bitCast(diff)) >> 15));
             }
             const lt_order: u8 = borrow & 1;
-            const non_zero: u8 = 1 ^ ct.isZero(bytes);
+            const non_zero: u8 = ct.isNonZero(bytes) & 1;
             return (lt_order & non_zero) != 0;
         }
 
