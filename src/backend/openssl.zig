@@ -29,6 +29,7 @@ pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
         .rsa_pss_sha384,
         .rsa_pss_sha512,
         => true,
+        .ed25519 => !build_options.crypto_approved_only,
         else => false,
     };
 }
@@ -379,7 +380,7 @@ pub fn digestSignOnce(
     var len: usize = out.len;
     if (c.EVP_DigestSign(ctx, out.ptr, &len, message.ptr, message.len) != 1)
         return error.LibcryptoFailed;
-    if (len != out.len) return error.LibcryptoFailed;
+    if (len > out.len) return error.LibcryptoFailed;
     return out[0..len];
 }
 
@@ -1038,6 +1039,41 @@ pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) SignatureError!*pkey {
     };
 }
 
+/// RFC 8410 §7 — Ed25519 private keys carry the 32-byte seed, not an expanded
+/// secret scalar. The provider derives and stores the corresponding public key.
+pub fn privateKeyFromEd25519Seed(seed: *const [32]u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    return c.EVP_PKEY_new_raw_private_key(
+        c.EVP_PKEY_ED25519,
+        null,
+        seed,
+        seed.len,
+    ) orelse error.LibcryptoFailed;
+}
+
+pub fn publicKeyFromEd25519Raw(public_key: *const [32]u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    return c.EVP_PKEY_new_raw_public_key(
+        c.EVP_PKEY_ED25519,
+        null,
+        public_key,
+        public_key.len,
+    ) orelse error.LibcryptoFailed;
+}
+
+pub fn ed25519RawPublicKeyFromPrivate(key: *const pkey) SignatureError![32]u8 {
+    errqEnter();
+    defer errqExit();
+    var public_key: [32]u8 = undefined;
+    var len: usize = public_key.len;
+    if (c.EVP_PKEY_get_raw_public_key(key, &public_key, &len) != 1)
+        return error.LibcryptoFailed;
+    if (len != public_key.len) return error.LibcryptoFailed;
+    return public_key;
+}
+
 /// ECDSA uses the in-tree signer on every backend. Libcrypto still owns key
 /// owns key parsing and storage; this call borrows its scalar and checks the
 /// curve before handing fixed-width bytes to the signer. The Zig copy is
@@ -1095,6 +1131,12 @@ pub fn signatureSign(
             out,
             nonce_mode,
         ),
+        .ed25519 => {
+            // RFC 8032 PureEdDSA is deterministic and uses a one-shot NULL-md
+            // EVP operation; DigestSignUpdate/Final are not valid for Ed25519.
+            if (out.len < 64) return error.BufferTooShort;
+            return digestSignOnce(key, msg, "", out);
+        },
         else => {},
     }
 
@@ -1115,4 +1157,24 @@ pub fn signatureSign(
     var len: usize = out.len;
     if (c.EVP_DigestSignFinal(ctx, out.ptr, &len) != 1) return error.LibcryptoFailed;
     return out[0..len];
+}
+
+/// Ed25519 verification shares the one-shot NULL-digest EVP sequence on all
+/// three libcrypto families. Other schemes retain their existing native
+/// verifier and libcrypto test helpers rather than widening this seam here.
+pub fn signatureVerify(
+    key: *pkey,
+    scheme: SignatureAlgorithm,
+    msg: []const u8,
+    signature: []const u8,
+) SignatureError!void {
+    errqEnter();
+    defer errqExit();
+    switch (scheme) {
+        .ed25519 => {
+            if (signature.len != 64) return error.InvalidEncoding;
+            return digestVerifyOnce(key, msg, signature, "");
+        },
+        else => return error.UnsupportedSignatureAlgorithm,
+    }
 }

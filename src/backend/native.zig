@@ -54,6 +54,7 @@ pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
         .rsa_pss_sha256,
         .rsa_pss_sha384,
         .rsa_pss_sha512,
+        .ed25519,
         => true,
         else => false,
     };
@@ -416,6 +417,7 @@ pub const pkey = union(enum) {
     p384_private: [48]u8,
     p384_public: [97]u8,
     ed25519_private: ed25519.KeyPair,
+    ed25519_public: [ed25519.public_length]u8,
     rsa_private: rsa.PrivateKey,
     rsa_public: rsa.PublicKey,
 };
@@ -761,7 +763,7 @@ pub fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
     return switch (key) {
         .p256_private, .p256_public => .ecdsa_p256_sha256,
         .p384_private, .p384_public => .ecdsa_p384_sha384,
-        .ed25519_private => .ed25519,
+        .ed25519_private, .ed25519_public => .ed25519,
         .rsa_private, .rsa_public => .rsa_pss_sha256,
     };
 }
@@ -772,6 +774,28 @@ pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) ScalarKeyError!pkey {
         // a private key, and that is not a provider failure.
         error.IdentityElement => error.InvalidPrivateKey,
         error.LibcryptoFailed => error.LibcryptoFailed,
+    };
+}
+
+pub fn privateKeyFromEd25519Seed(
+    seed: *const [ed25519.seed_length]u8,
+) SignatureError!pkey {
+    const pair = ed25519.keyPairFromSeed(seed) catch return error.LibcryptoFailed;
+    return .{ .ed25519_private = pair };
+}
+
+pub fn publicKeyFromEd25519Raw(
+    public_key: *const [ed25519.public_length]u8,
+) SignatureError!pkey {
+    return .{ .ed25519_public = public_key.* };
+}
+
+pub fn ed25519RawPublicKeyFromPrivate(
+    key: pkey,
+) SignatureError![ed25519.public_length]u8 {
+    return switch (key) {
+        .ed25519_private => |pair| pair.public_key.toBytes(),
+        else => error.LibcryptoFailed,
     };
 }
 
@@ -833,6 +857,11 @@ pub fn signatureSign(
             ),
             else => error.LibcryptoFailed,
         },
+        .ed25519_private => |*pair| switch (scheme) {
+            // PureEdDSA is deterministic; NonceMode does not alter its encoding.
+            .ed25519 => ed25519.sign(pair, msg, out),
+            else => error.LibcryptoFailed,
+        },
         .rsa_private => |*private| signatureSignRsaPss(private, scheme, msg, out),
         else => error.LibcryptoFailed,
     };
@@ -873,6 +902,17 @@ pub fn signatureVerify(
                 msg,
                 signature,
             ),
+            else => error.LibcryptoFailed,
+        },
+        .ed25519_private => |*pair| switch (scheme) {
+            .ed25519 => {
+                const public_key = pair.public_key.toBytes();
+                return ed25519.verify(&public_key, msg, signature);
+            },
+            else => error.LibcryptoFailed,
+        },
+        .ed25519_public => |*public_key| switch (scheme) {
+            .ed25519 => ed25519.verify(public_key, msg, signature),
             else => error.LibcryptoFailed,
         },
         .rsa_private => |*private| {

@@ -7,6 +7,10 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `crypto.sign` supports Ed25519 on native, OpenSSL 3.5/4.1, AWS-LC, and
+  BoringSSL: raw-seed and raw-public key construction, public-key extraction,
+  deterministic signing, verification, and `supportsScheme(.ed25519)`. Existing
+  PKCS#8 PEM/DER Ed25519 keys sign through the same facade.
 - Named fixed-size buffer aliases and length constants across the public facade (`crypto.aead.{KeyBuffer,Nonce,Tag}`, `crypto.x25519.{SecretKey,PublicKey,SharedSecret}`, `crypto.p256`/`p384.{Scalar,PublicKey,SharedSecret}`, `crypto.kem.{PublicKeyBuffer,CiphertextBuffer,SharedSecret}`, `crypto.mldsa.{Seed,PublicKeyBuffer,SignatureBuffer}`, `crypto.sign.{EcdsaP256SignatureBuffer,EcdsaP384SignatureBuffer,SignatureBuffer}`, and `crypto.ParameterSet.{max_public_key_len,max_ciphertext_len,shared_secret_len,seed_len}`).
 - Native RSA supports RSA-PSS signing and verification and PKCS#1 v1.5
   verification with SHA-256/384/512, plus PKCS#1 and PKCS#8 private-key loading

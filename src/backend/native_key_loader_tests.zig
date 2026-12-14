@@ -105,7 +105,7 @@ test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
 }
 
 // RFC 8410 §3 and §7 — the nested OCTET STRING contains an Ed25519 seed.
-// Scheme inference still rejects it for CertificateVerify at the facade.
+// Scheme inference identifies it for CertificateVerify at the facade.
 test "native PKCS#8 loads the same Ed25519 seed from PEM and DER" {
     var pem_key = try native.privateKeyFromPem(fixtures.ed25519_key_pem);
     defer native.freeEcKey(&pem_key);
