@@ -10,6 +10,8 @@
 // Entry points are namespaced and hidden, OpenSSL capability-vector dispatch is
 // removed (Zig performs CPUID/XCR0 dispatch), trailing whitespace is normalized,
 // and .note.GNU-stack is added. CFI and the AES-GCM arithmetic are unchanged.
+// The H-power stack scrub in both encrypt/decrypt epilogues runs unconditionally
+// and the vector registers are cleared before return; see THIRD_PARTY_NOTICES.md.
 // See THIRD_PARTY_NOTICES.md for provenance.
 
 .text
@@ -2180,6 +2182,68 @@ skip_iv_len_12_init_IV:
 	vmovdqa64	%zmm0,576(%rsp)
 	vmovdqa64	%zmm0,640(%rsp)
 	vmovdqa64	%zmm0,704(%rsp)
+	vpxorq	%zmm1,%zmm1,%zmm1
+	vpxorq	%zmm2,%zmm2,%zmm2
+	vpxorq	%zmm3,%zmm3,%zmm3
+	vpxorq	%zmm4,%zmm4,%zmm4
+	vpxorq	%zmm5,%zmm5,%zmm5
+	vpxorq	%zmm6,%zmm6,%zmm6
+	vpxorq	%zmm7,%zmm7,%zmm7
+	vpxorq	%zmm8,%zmm8,%zmm8
+	vpxorq	%zmm9,%zmm9,%zmm9
+	vpxorq	%zmm10,%zmm10,%zmm10
+	vpxorq	%zmm11,%zmm11,%zmm11
+	vpxorq	%zmm12,%zmm12,%zmm12
+	vpxorq	%zmm13,%zmm13,%zmm13
+	vpxorq	%zmm14,%zmm14,%zmm14
+	vpxorq	%zmm15,%zmm15,%zmm15
+	vpxorq	%zmm16,%zmm16,%zmm16
+	vpxorq	%zmm17,%zmm17,%zmm17
+	vpxorq	%zmm18,%zmm18,%zmm18
+	vpxorq	%zmm19,%zmm19,%zmm19
+	vpxorq	%zmm20,%zmm20,%zmm20
+	vpxorq	%zmm21,%zmm21,%zmm21
+	vpxorq	%zmm22,%zmm22,%zmm22
+	vpxorq	%zmm23,%zmm23,%zmm23
+	vpxorq	%zmm24,%zmm24,%zmm24
+	vpxorq	%zmm25,%zmm25,%zmm25
+	vpxorq	%zmm26,%zmm26,%zmm26
+	vpxorq	%zmm27,%zmm27,%zmm27
+	vpxorq	%zmm28,%zmm28,%zmm28
+	vpxorq	%zmm29,%zmm29,%zmm29
+	vpxorq	%zmm30,%zmm30,%zmm30
+	vpxorq	%zmm31,%zmm31,%zmm31
+	vpxorq	%zmm1,%zmm1,%zmm1
+	vpxorq	%zmm2,%zmm2,%zmm2
+	vpxorq	%zmm3,%zmm3,%zmm3
+	vpxorq	%zmm4,%zmm4,%zmm4
+	vpxorq	%zmm5,%zmm5,%zmm5
+	vpxorq	%zmm6,%zmm6,%zmm6
+	vpxorq	%zmm7,%zmm7,%zmm7
+	vpxorq	%zmm8,%zmm8,%zmm8
+	vpxorq	%zmm9,%zmm9,%zmm9
+	vpxorq	%zmm10,%zmm10,%zmm10
+	vpxorq	%zmm11,%zmm11,%zmm11
+	vpxorq	%zmm12,%zmm12,%zmm12
+	vpxorq	%zmm13,%zmm13,%zmm13
+	vpxorq	%zmm14,%zmm14,%zmm14
+	vpxorq	%zmm15,%zmm15,%zmm15
+	vpxorq	%zmm16,%zmm16,%zmm16
+	vpxorq	%zmm17,%zmm17,%zmm17
+	vpxorq	%zmm18,%zmm18,%zmm18
+	vpxorq	%zmm19,%zmm19,%zmm19
+	vpxorq	%zmm20,%zmm20,%zmm20
+	vpxorq	%zmm21,%zmm21,%zmm21
+	vpxorq	%zmm22,%zmm22,%zmm22
+	vpxorq	%zmm23,%zmm23,%zmm23
+	vpxorq	%zmm24,%zmm24,%zmm24
+	vpxorq	%zmm25,%zmm25,%zmm25
+	vpxorq	%zmm26,%zmm26,%zmm26
+	vpxorq	%zmm27,%zmm27,%zmm27
+	vpxorq	%zmm28,%zmm28,%zmm28
+	vpxorq	%zmm29,%zmm29,%zmm29
+	vpxorq	%zmm30,%zmm30,%zmm30
+	vpxorq	%zmm31,%zmm31,%zmm31
 .Lskip_hkeys_cleanup_5:
 	vzeroupper
 	leaq	(%rbp),%rsp
@@ -69870,9 +69934,7 @@ baskingspot_aes_gcm_encrypt_avx512:
 .L_enc_dec_done_334:
 	jmp	.Lexit_gcm_encrypt
 .Lexit_gcm_encrypt:
-	cmpq	$256,%r8
-	jbe	.Lskip_hkeys_cleanup_496
-	vpxor	%xmm0,%xmm0,%xmm0
+	vpxorq	%zmm0,%zmm0,%zmm0
 	vmovdqa64	%zmm0,0(%rsp)
 	vmovdqa64	%zmm0,64(%rsp)
 	vmovdqa64	%zmm0,128(%rsp)
@@ -135816,9 +135878,7 @@ baskingspot_aes_gcm_decrypt_avx512:
 .L_enc_dec_done_821:
 	jmp	.Lexit_gcm_decrypt
 .Lexit_gcm_decrypt:
-	cmpq	$256,%r8
-	jbe	.Lskip_hkeys_cleanup_983
-	vpxor	%xmm0,%xmm0,%xmm0
+	vpxorq	%zmm0,%zmm0,%zmm0
 	vmovdqa64	%zmm0,0(%rsp)
 	vmovdqa64	%zmm0,64(%rsp)
 	vmovdqa64	%zmm0,128(%rsp)

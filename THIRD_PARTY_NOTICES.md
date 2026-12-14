@@ -348,7 +348,9 @@ initialization, set-IV, AAD, encrypt/decrypt, finalization, and multiply entry
 points. The additional SSE file retains generated CFI, and both new entries
 have a non-executable-stack note. OpenSSL capability-vector dispatch is
 replaced by Zig CPUID/XCR0 detection. The stitched arithmetic and hardware key
-expansion are unchanged.
+expansion are unchanged. The encrypt/decrypt epilogue H-power scrub is local:
+the upstream gate on the consumed length register is removed so the twelve zero
+stores always run, and the vector registers are cleared before return.
 
 ### AWS-LC NOTICE
 
