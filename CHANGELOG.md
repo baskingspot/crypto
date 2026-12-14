@@ -91,6 +91,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- `crypto.sign.privateKeyFromPemWithPassword` rejects a PBES2/PBKDF2 iteration count above 1,000,000 with `InvalidDer` on every backend before key derivation or libcrypto dispatch, so a hostile encrypted PEM cannot burn CPU. Malformed PBES2 parameters receive the same error; valid encrypted keys still load.
 - `crypto.sign.verify` now verifies ECDSA P-256/P-384 and RSA-PSS SHA-256 on the libcrypto lanes as well as native; all lanes retain the strict std Ed25519 verifier.
 - Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - The native DER reader rejects an element whose declared length overruns the

@@ -19,6 +19,7 @@ pub const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
 pub const CurveId = @import("types.zig").CurveId;
 pub const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
 const backend_native = @import("backend/native.zig");
+const encrypted_key = @import("backend/encrypted_key.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
 const backend_aws_lc = if (native_selected) struct {} else @import("backend/aws_lc.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
@@ -364,12 +365,32 @@ pub const sign = struct {
 
     /// PBES2/PBKDF2 encrypted PKCS#8 PEM. A wrong password is
     /// `InvalidPassword` on native and `LibcryptoFailed` on the providers.
-    pub const PasswordLoadError = LoadError || error{InvalidPassword};
+    /// A zero or greater-than-1,000,000 PBKDF2 iteration count, and malformed
+    /// PBES2 parameters, return `InvalidDer` before any provider derives a key.
+    pub const PasswordLoadError = LoadError || error{ InvalidPassword, InvalidDer };
 
     pub inline fn privateKeyFromPemWithPassword(
         pem: []const u8,
         password: []const u8,
     ) PasswordLoadError!pkey {
+        if (comptime native_selected) {
+            // The native implementation uses this same parser. Preflighting it
+            // here gives every lane one rejection point without changing the
+            // native loader's detailed PEM errors.
+            try encrypted_key.checkPem(pem);
+        } else {
+            encrypted_key.checkPem(pem) catch |err| switch (err) {
+                error.InvalidDer => return error.InvalidDer,
+                // Preserve libcrypto's existing armor and unsupported-algorithm
+                // errors. Only malformed PBES2 and the work-factor bound gain a
+                // provider-independent error at this seam.
+                error.EncryptedPrivateKeyUnsupported,
+                error.InvalidPemEncoding,
+                error.PemLabelMismatch,
+                error.PrivateKeyTooLarge,
+                => {},
+            };
+        }
         return Impl.privateKeyFromPemWithPassword(pem, password);
     }
 

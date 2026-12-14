@@ -4,6 +4,7 @@ const testing = std.testing;
 
 const backend = @import("../backend.zig");
 const backend_native = @import("native.zig");
+const encrypted_key = @import("encrypted_key.zig");
 const types = @import("../types.zig");
 const fixtures = @import("fixtures");
 const P256 = std.crypto.ecc.P256;
@@ -732,6 +733,40 @@ test "backend.sign: decrypts a PBES2 encrypted PKCS#8 PEM" {
     // The exact error differs by backend (native padding/parse, provider
     // decrypt failure); the requirement is that the wrong password rejects.
     if (rejected) |_| return error.AcceptedWrongPassword else |_| {}
+}
+
+// The facade parses PBES2 before dispatch, so a hostile work factor cannot
+// reach native PBKDF2 or any libcrypto family. These fixtures use the same
+// password as the valid encrypted key above and reject without deriving it.
+test "backend.sign: PBES2 work factor and parameters are bounded on every lane" {
+    try testing.expectError(
+        error.InvalidDer,
+        backend.sign.privateKeyFromPemWithPassword(
+            fixtures.ec_p256_key_encrypted_high_iteration_pem, // 1,000,001
+            "crypto-test",
+        ),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        backend.sign.privateKeyFromPemWithPassword(
+            fixtures.ec_p256_key_encrypted_malformed_params_pem,
+            "crypto-test",
+        ),
+    );
+}
+
+// Neither privateKeyFromDer implementation accepts EncryptedPrivateKeyInfo:
+// there is no password argument. It therefore cannot reach PBKDF2 at all.
+test "backend.sign: encrypted PKCS8 DER is rejected without a password" {
+    const pem = fixtures.ec_p256_key_encrypted_high_iteration_pem;
+    const block = (try encrypted_key.parsePemBlock(pem, 0)).?;
+    var der: [encrypted_key.max_private_key_der_len]u8 = undefined;
+    const der_len = try encrypted_key.decodeBase64(&der, block.body);
+    if (backend.sign.privateKeyFromDer(der[0..der_len])) |loaded| {
+        var key = loaded;
+        backend.sign.freeKey(&key);
+        return error.AcceptedEncryptedDer;
+    } else |_| {}
 }
 
 // The security audit's confirmed DER-reader payloads. Each one is 5-6 bytes;
