@@ -252,6 +252,7 @@ pub fn build(b: *Build) void {
             "--leak-check=full",
             "--errors-for-leak-kinds=definite",
         });
+        run_memcheck.addPrefixedFileArg("--suppressions=", b.path("src/valgrind.supp"));
         run_memcheck.addFileArg(ct_tests.getEmittedBin());
         run_memcheck.has_side_effects = true;
         memcheck_step.dependOn(&run_memcheck.step);

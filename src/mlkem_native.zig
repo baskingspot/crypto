@@ -374,17 +374,28 @@ fn Kyber(comptime p: Params) type {
             }
 
             /// Deserializes the key from a byte array.
+            ///
+            /// FIPS 203 section 7.3 checks: dk_PKE must be the canonical
+            /// encoding of hat(s), and the stored H(ek) must equal the hash of
+            /// the stored encapsulation key.
             pub fn fromBytes(buf: *const [encoded_length]u8) errors.NonCanonicalError!SecretKey {
                 var ret: SecretKey = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&ret));
                 comptime var s: usize = 0;
-                ret.sk = InnerSk.fromBytes(buf[s .. s + InnerSk.encoded_length]);
+                const sk_bytes = buf[s .. s + InnerSk.encoded_length];
+                ret.sk = InnerSk.fromBytes(sk_bytes);
+                if (!mem.eql(u8, &ret.sk.toBytes(), sk_bytes)) return error.NonCanonical;
                 s += InnerSk.encoded_length;
                 ret.pk = try InnerPk.fromBytes(buf[s .. s + InnerPk.encoded_length]);
                 s += InnerPk.encoded_length;
                 ret.hpk = buf[s..][0..h_length].*;
                 s += h_length;
                 ret.z = buf[s..][0..shared_length].*;
+                const pk_bytes = ret.pk.toBytes();
+                var hpk: [h_length]u8 = undefined;
+                defer crypto.secureZero(u8, &hpk);
+                sha3.Sha3_256.hash(&pk_bytes, &hpk, .{});
+                if (!mem.eql(u8, &ret.hpk, &hpk)) return error.NonCanonical;
                 return ret;
             }
         };
@@ -2035,6 +2046,25 @@ test "Test happy flow" {
                 try testing.expectEqual(e.shared_secret, try sk.decaps(&e.ciphertext));
             }
         }
+    }
+}
+
+test "SecretKey.fromBytes rejects non-canonical dk and mismatched H(ek)" {
+    var seed: [64]u8 = undefined;
+    for (&seed, 0..) |*s, i| s.* = @intCast(i);
+    inline for (modes) |mode| {
+        const kp = try mode.KeyPair.generateDeterministic(seed);
+        const bytes = kp.secret_key.toBytes();
+        _ = try mode.SecretKey.fromBytes(&bytes);
+        // FIPS 203 section 7.3: the stored H(ek) must hash the stored pk.
+        var bad_hpk = bytes;
+        bad_hpk[bad_hpk.len - 64] ^= 1;
+        try testing.expectError(error.NonCanonical, mode.SecretKey.fromBytes(&bad_hpk));
+        // A dk_PKE coefficient at 0xFFF is not a canonical NTT coefficient.
+        var bad_sk = bytes;
+        bad_sk[0] = 0xff;
+        bad_sk[1] = (bad_sk[1] & 0xf0) | 0x0f;
+        try testing.expectError(error.NonCanonical, mode.SecretKey.fromBytes(&bad_sk));
     }
 }
 

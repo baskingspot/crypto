@@ -269,6 +269,28 @@ test "ct memcheck: P-256 nistz fixed-base scalar multiplication" {
     try testing.expectEqualSlices(u8, &expected, &actual);
 }
 
+test "ct memcheck: P-256 nistz ECDH shared secret" {
+    if (comptime !p256_nistz.compiled) return error.SkipZigTest;
+    if (!p256_nistz.available()) return error.SkipZigTest;
+
+    const P256 = crypto.ecc.P256;
+    var scalar: [32]u8 = @splat(0x42);
+    scalar[0] = 0x11;
+    const peer_secret: [32]u8 = @splat(0x37);
+    const point = try P256.basePoint.mul(peer_secret, .big);
+    const expected = try point.mul(scalar, .big);
+
+    classify(&scalar);
+    var actual: [32]u8 = undefined;
+    try p256_nistz.sharedSecret(point, &scalar, &actual);
+    declassify(&actual);
+    try testing.expectEqualSlices(
+        u8,
+        &expected.affineCoordinates().x.toBytes(.big),
+        &actual,
+    );
+}
+
 test "ct memcheck: native RSA-PSS blinded private exponentiation" {
     var loaded = try native.privateKeyFromDer(&fixtures.native_rsa_pkcs1_der);
     defer native.freeEcKey(&loaded);

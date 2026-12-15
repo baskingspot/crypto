@@ -24,7 +24,8 @@ fn fill() void {
 
 fn seal(b: *testingx.B, suite: crypto.AeadAlgorithm, comptime len: usize) !void {
     fill();
-    var ctx = try crypto.aead.init(suite, key[0..suite.keyLen()]);
+    var ctx: crypto.aead.Context = undefined;
+    try crypto.aead.initInto(&ctx, suite, key[0..suite.keyLen()]);
     defer crypto.aead.deinit(&ctx);
 
     var sink: usize = 0;
@@ -39,7 +40,8 @@ fn seal(b: *testingx.B, suite: crypto.AeadAlgorithm, comptime len: usize) !void 
 
 fn open(b: *testingx.B, suite: crypto.AeadAlgorithm, comptime len: usize) !void {
     fill();
-    var ctx = try crypto.aead.init(suite, key[0..suite.keyLen()]);
+    var ctx: crypto.aead.Context = undefined;
+    try crypto.aead.initInto(&ctx, suite, key[0..suite.keyLen()]);
     defer crypto.aead.deinit(&ctx);
     try crypto.aead.encrypt(&ctx, ciphertext[0..len], &tag, plaintext[0..len], aad, &nonce);
 

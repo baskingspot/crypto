@@ -243,13 +243,12 @@ pub fn kernelName() []const u8 {
     };
 }
 
-pub fn expandKey(secret: anytype) AesKey {
+pub fn expandKeyInto(out: *AesKey, secret: anytype) void {
     comptime assert(secret.len == 16 or secret.len == 32);
-    var result: AesKey = .{ .round_keys = @splat(@splat(0)), .rounds = 0 };
-    const status = baskingspot_aes_set_encrypt_key_x86_64(&secret, secret.len * 8, &result);
+    out.* = .{ .round_keys = @splat(@splat(0)), .rounds = 0 };
+    const status = baskingspot_aes_set_encrypt_key_x86_64(&secret, secret.len * 8, out);
     assert(status == 0);
-    assert(result.rounds == if (comptime secret.len == 16) 9 else 13);
-    return result;
+    assert(out.rounds == if (comptime secret.len == 16) 9 else 13);
 }
 
 pub fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_length]u8 {
@@ -267,26 +266,26 @@ pub const CachedKey = struct {
     table: HTable align(64),
     avx512: bool,
 
-    pub fn init(secret: anytype) CachedKey {
-        var result: CachedKey = undefined;
-        result.key = expandKey(secret);
-        result.avx512 = kernelPath() == kernel_avx512;
-        if (result.avx512) {
+    pub fn initInto(out: *CachedKey, secret: anytype) void {
+        expandKeyInto(&out.key, secret);
+        out.avx512 = kernelPath() == kernel_avx512;
+        if (out.avx512) {
             var context: GcmContext = undefined;
             defer crypto.secureZero(u8, mem.asBytes(&context));
-            baskingspot_aes_gcm_init_avx512(&result.key, &context);
-            result.table = context.table;
-            return result;
+            baskingspot_aes_gcm_init_avx512(&out.key, &context);
+            out.table = context.table;
+            return;
         }
 
-        const h = encryptBlock(&result.key, &@splat(0));
+        var h = encryptBlock(&out.key, &@splat(0));
+        defer crypto.secureZero(u8, &h);
         // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
         var h_swapped: [block_length]u8 = undefined;
+        defer crypto.secureZero(u8, &h_swapped);
         inline for (0..2) |half| {
             inline for (0..8) |i| h_swapped[half * 8 + i] = h[half * 8 + 7 - i];
         }
-        baskingspot_gcm_init_x86_64(&result.table, &h_swapped);
-        return result;
+        baskingspot_gcm_init_x86_64(&out.table, &h_swapped);
     }
 };
 
@@ -547,7 +546,8 @@ pub fn encrypt(
     npub: [12]u8,
     key: anytype,
 ) void {
-    var cached: CachedKey = .init(key);
+    var cached: CachedKey = undefined;
+    CachedKey.initInto(&cached, key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     encryptCached(ciphertext, tag, plaintext, ad, npub, &cached);
 }
@@ -560,7 +560,8 @@ pub fn decrypt(
     npub: [12]u8,
     key: anytype,
 ) crypto.errors.AuthenticationError!void {
-    var cached: CachedKey = .init(key);
+    var cached: CachedKey = undefined;
+    CachedKey.initInto(&cached, key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     return decryptCached(plaintext, ciphertext, tag, ad, npub, &cached);
 }
@@ -573,7 +574,8 @@ test "x86_64 AES-GCM kernel is available on a capable host" {
 test "x86_64 batched GHASH matches iterated multiplication" {
     if (comptime !compiled) return error.SkipZigTest;
     if (kernelPath() != kernel_sse) return error.SkipZigTest;
-    var cached: CachedKey = .init(@as([16]u8, @splat(0x42)));
+    var cached: CachedKey = undefined;
+    CachedKey.initInto(&cached, @as([16]u8, @splat(0x42)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var blocks: [16 * block_length]u8 = undefined;
     for (&blocks, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
@@ -597,7 +599,8 @@ test "AVX-512 epilogue zeroes the H powers on every exit" {
     if (comptime !compiled) return error.SkipZigTest;
     if (kernelPath() != kernel_avx512) return error.SkipZigTest;
 
-    var cached: CachedKey = .init(@as([32]u8, @splat(0x5c)));
+    var cached: CachedKey = undefined;
+    CachedKey.initInto(&cached, @as([32]u8, @splat(0x5c)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var input: [1024]u8 = undefined;
     for (&input, 0..) |*byte, i| byte.* = @truncate(i *% 7 +% 3);
@@ -634,7 +637,8 @@ test "AVX-512 epilogue zeroes the H powers on every exit" {
 test "x86_64 four-block CTR matches block encryption across wrap" {
     if (comptime !compiled) return error.SkipZigTest;
     if (kernelPath() != kernel_sse) return error.SkipZigTest;
-    var cached: CachedKey = .init(@as([16]u8, @splat(0x24)));
+    var cached: CachedKey = undefined;
+    CachedKey.initInto(&cached, @as([16]u8, @splat(0x24)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     const input: [4 * block_length]u8 = @splat(0xa5);
     var counter: [block_length]u8 = @splat(0x5a);

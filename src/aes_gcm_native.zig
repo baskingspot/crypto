@@ -355,7 +355,11 @@ fn expectStitchedDifferential(
     for (&aad, 0..) |*byte, i| byte.* = @truncate(i *% 19 +% 7);
     var cached: if (x86_64.compiled) ?x86_64.CachedKey else void =
         if (comptime x86_64.compiled)
-            if (x86_64.available()) x86_64.CachedKey.init(key) else null
+            if (x86_64.available()) blk: {
+                var c: x86_64.CachedKey = undefined;
+                x86_64.CachedKey.initInto(&c, key);
+                break :blk c;
+            } else null
         else {};
 
     for (lengths) |len| {
@@ -481,7 +485,8 @@ fn expectFips197KeySchedule(
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
         0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     };
-    const key128 = Impl.expandKey(secret128);
+    var key128: Impl.AesKey = undefined;
+    Impl.expandKeyInto(&key128, secret128);
     const expected_128_keys = [11][16]u8{
         .{
             0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
@@ -544,7 +549,8 @@ fn expectFips197KeySchedule(
         0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
         0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
     };
-    const key256 = Impl.expandKey(secret256);
+    var key256: Impl.AesKey = undefined;
+    Impl.expandKeyInto(&key256, secret256);
     const expected_256_keys = [15][16]u8{
         .{
             0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,

@@ -134,16 +134,15 @@ fn unroll8Available() bool {
     return unroll8_available_cache.get(detectUnroll8Available);
 }
 
-pub fn expandKey(secret: anytype) AesKey {
+pub fn expandKeyInto(out: *AesKey, secret: anytype) void {
     comptime assert(secret.len == 16 or secret.len == 32);
-    var result: AesKey = .{ .round_keys = @splat(@splat(0)), .rounds = 0 };
+    out.* = .{ .round_keys = @splat(@splat(0)), .rounds = 0 };
     if (comptime secret.len == 16) {
-        baskingspot_aes128_set_encrypt_key_v8(&secret, &result);
+        baskingspot_aes128_set_encrypt_key_v8(&secret, out);
     } else {
-        baskingspot_aes256_set_encrypt_key_v8(&secret, &result);
+        baskingspot_aes256_set_encrypt_key_v8(&secret, out);
     }
-    assert(result.rounds == if (comptime secret.len == 16) 10 else 14);
-    return result;
+    assert(out.rounds == if (comptime secret.len == 16) 10 else 14);
 }
 
 pub fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_length]u8 {
@@ -214,30 +213,29 @@ pub const CachedKey = struct {
     unroll8_table: HTable align(16),
     has_unroll8: bool,
 
-    fn initKernels(secret: anytype, cache_4x: bool, cache_unroll8: bool) CachedKey {
+    fn initKernelsInto(out: *CachedKey, secret: anytype, cache_4x: bool, cache_unroll8: bool) void {
         assert(cache_4x or cache_unroll8);
-        var result: CachedKey = undefined;
-        result.key = expandKey(secret);
-        const h = encryptBlock(&result.key, &@splat(0));
+        expandKeyInto(&out.key, secret);
+        var h = encryptBlock(&out.key, &@splat(0));
+        defer crypto.secureZero(u8, &h);
         // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
         inline for (0..2) |half| {
-            inline for (0..8) |i| result.h[half * 8 + i] = h[half * 8 + 7 - i];
+            inline for (0..8) |i| out.h[half * 8 + i] = h[half * 8 + 7 - i];
         }
-        if (cache_4x) baskingspot_gcm_init_v8(&result.table, &result.h);
-        result.has_unroll8 = cache_unroll8;
+        if (cache_4x) baskingspot_gcm_init_v8(&out.table, &out.h);
+        out.has_unroll8 = cache_unroll8;
         if (cache_unroll8) {
-            baskingspot_gcm_unroll8_init_v8(&result.unroll8_table, &result.h);
+            baskingspot_gcm_unroll8_init_v8(&out.unroll8_table, &out.h);
         }
-        return result;
     }
 
-    pub fn init(secret: anytype) CachedKey {
-        return initKernels(secret, true, unroll8Available());
+    pub fn initInto(out: *CachedKey, secret: anytype) void {
+        initKernelsInto(out, secret, true, unroll8Available());
     }
 
-    fn initForLength(secret: anytype, message_len: usize) CachedKey {
+    fn initForLengthInto(out: *CachedKey, secret: anytype, message_len: usize) void {
         const use_unroll8 = unroll8Available() and message_len >= unroll8_threshold;
-        return initKernels(secret, !use_unroll8, use_unroll8);
+        initKernelsInto(out, secret, !use_unroll8, use_unroll8);
     }
 };
 
@@ -471,7 +469,8 @@ pub fn encrypt(
     npub: [12]u8,
     key: anytype,
 ) void {
-    var cached: CachedKey = .initForLength(key, plaintext.len);
+    var cached: CachedKey = undefined;
+    CachedKey.initForLengthInto(&cached, key, plaintext.len);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     encryptCached(ciphertext, tag, plaintext, ad, npub, &cached);
 }
@@ -484,7 +483,8 @@ pub fn decrypt(
     npub: [12]u8,
     key: anytype,
 ) crypto.errors.AuthenticationError!void {
-    var cached: CachedKey = .initForLength(key, ciphertext.len);
+    var cached: CachedKey = undefined;
+    CachedKey.initForLengthInto(&cached, key, ciphertext.len);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     return decryptCached(plaintext, ciphertext, tag, ad, npub, &cached);
 }
@@ -505,7 +505,8 @@ fn expectKernelDifferential(comptime Gcm: type, key: [Gcm.key_length]u8) !void {
         0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5,
         0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
     };
-    var cached: CachedKey = .init(key);
+    var cached: CachedKey = undefined;
+    CachedKey.initInto(&cached, key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var plaintext: [max_message]u8 = undefined;
     var aad: [1000]u8 = undefined;

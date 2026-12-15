@@ -288,6 +288,12 @@ pub const aead = struct {
         return Impl.aeadInit(suite, key_bytes);
     }
 
+    /// Initialise caller-owned context storage in place, avoiding a by-value
+    /// copy of the expanded key schedule and tables.
+    pub inline fn initInto(ctx: *Context, suite: AeadAlgorithm, key_bytes: []const u8) Error!void {
+        return Impl.aeadInitInto(ctx, suite, key_bytes);
+    }
+
     pub inline fn deinit(ctx: *Context) void {
         Impl.aeadDeinit(ctx);
         ctx.* = undefined;

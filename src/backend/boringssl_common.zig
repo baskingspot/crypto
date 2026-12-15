@@ -113,10 +113,9 @@ fn aeadCipher(suite: AeadAlgorithm) *const c.EVP_AEAD {
     } orelse unreachable;
 }
 
-pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
+pub fn aeadInitInto(ctx: *AeadContext, suite: AeadAlgorithm, key_bytes: []const u8) AeadError!void {
     compat.errqEnter();
     defer compat.errqExit();
-    var ctx: AeadContext = undefined;
     c.EVP_AEAD_CTX_zero(&ctx.ctx);
     if (c.EVP_AEAD_CTX_init(
         &ctx.ctx,
@@ -130,6 +129,11 @@ pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadConte
         c.EVP_AEAD_CTX_zero(&ctx.ctx);
         return error.AeadSetupFailed;
     }
+}
+
+pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
+    var ctx: AeadContext = undefined;
+    try aeadInitInto(&ctx, suite, key_bytes);
     return ctx;
 }
 

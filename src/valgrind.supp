@@ -1,0 +1,14 @@
+# Valgrind suppressions for the constant-time suite.
+#
+# baskingspot_p256_nistz256_point_add has one branch on the exceptional-case
+# predicate (~is_equal(U1,U2) | in1infty | in2infty | ~is_equal(S1,S2)),
+# inherited unchanged from AWS-LC's p256-armv8-asm.pl / p256-x86_64-asm.pl
+# (#57). For valid ECDH scalars the add path is always taken. The variable
+# point path in src/ct_memcheck_tests.zig still exercises every other branch
+# and memory access with the scalar classified, so any new secret-dependent
+# branch outside this one function still fails the run.
+{
+   p256_nistz_point_add_exception_branch
+   Memcheck:Cond
+   fun:baskingspot_p256_nistz256_point_add
+}

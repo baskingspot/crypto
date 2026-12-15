@@ -167,10 +167,10 @@ fn aeadKeyLen(suite: AeadAlgorithm) usize {
     return suite.keyLen();
 }
 
-pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
+pub fn aeadInitInto(ctx: *AeadContext, suite: AeadAlgorithm, key_bytes: []const u8) AeadError!void {
     const key_len = aeadKeyLen(suite);
     if (key_bytes.len != key_len) return error.AeadSetupFailed;
-    var ctx: AeadContext = .{
+    ctx.* = .{
         .suite = suite,
         .key = @splat(0),
         .arm_key = if (comptime aes_gcm_armv8.compiled) null else {},
@@ -179,22 +179,43 @@ pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadConte
     @memcpy(ctx.key[0..key_len], key_bytes);
     if (comptime aes_gcm_armv8.compiled) {
         if (aes_gcm_armv8.available()) {
-            ctx.arm_key = switch (suite) {
-                .aes_128_gcm => aes_gcm_armv8.CachedKey.init(ctx.key[0..16].*),
-                .aes_256_gcm => aes_gcm_armv8.CachedKey.init(ctx.key),
-                .chacha20_poly1305 => null,
-            };
+            switch (suite) {
+                .aes_128_gcm => {
+                    var c: aes_gcm_armv8.CachedKey = undefined;
+                    aes_gcm_armv8.CachedKey.initInto(&c, ctx.key[0..16].*);
+                    ctx.arm_key = c;
+                },
+                .aes_256_gcm => {
+                    var c: aes_gcm_armv8.CachedKey = undefined;
+                    aes_gcm_armv8.CachedKey.initInto(&c, ctx.key);
+                    ctx.arm_key = c;
+                },
+                .chacha20_poly1305 => {},
+            }
         }
     }
     if (comptime aes_gcm_x86_64.compiled) {
         if (aes_gcm_x86_64.available()) {
-            ctx.x86_key = switch (suite) {
-                .aes_128_gcm => aes_gcm_x86_64.CachedKey.init(ctx.key[0..16].*),
-                .aes_256_gcm => aes_gcm_x86_64.CachedKey.init(ctx.key),
-                .chacha20_poly1305 => null,
-            };
+            switch (suite) {
+                .aes_128_gcm => {
+                    var c: aes_gcm_x86_64.CachedKey = undefined;
+                    aes_gcm_x86_64.CachedKey.initInto(&c, ctx.key[0..16].*);
+                    ctx.x86_key = c;
+                },
+                .aes_256_gcm => {
+                    var c: aes_gcm_x86_64.CachedKey = undefined;
+                    aes_gcm_x86_64.CachedKey.initInto(&c, ctx.key);
+                    ctx.x86_key = c;
+                },
+                .chacha20_poly1305 => {},
+            }
         }
     }
+}
+
+pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
+    var ctx: AeadContext = undefined;
+    try aeadInitInto(&ctx, suite, key_bytes);
     return ctx;
 }
 

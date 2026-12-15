@@ -609,7 +609,8 @@ fn cmdSeal(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     const tag_ptr: *crypto.aead.Tag =
         boxed[crypto.aead.nonce_len + plaintext.len ..][0..crypto.aead.tag_len];
 
-    var ctx = try crypto.aead.init(alg, key);
+    var ctx: crypto.aead.Context = undefined;
+    try crypto.aead.initInto(&ctx, alg, key);
     defer crypto.aead.deinit(&ctx);
     try crypto.aead.encrypt(&ctx, ct_slice, tag_ptr, plaintext, aad, &nonce);
 
@@ -695,7 +696,8 @@ fn cmdOpen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         gpa.free(plaintext);
     }
 
-    var ctx = try crypto.aead.init(alg, key);
+    var ctx: crypto.aead.Context = undefined;
+    try crypto.aead.initInto(&ctx, alg, key);
     defer crypto.aead.deinit(&ctx);
     crypto.aead.decrypt(&ctx, plaintext, ct_slice, tag_ptr, aad, nonce) catch {
         err.print("scute open: authentication failed\n", .{});

@@ -823,7 +823,7 @@ fn aeadCipher(suite: AeadAlgorithm) *const c.EVP_CIPHER {
     } orelse unreachable;
 }
 
-pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
+pub fn aeadInitInto(ctx: *AeadContext, suite: AeadAlgorithm, key_bytes: []const u8) AeadError!void {
     errqEnter();
     defer errqExit();
     const cipher = aeadCipher(suite);
@@ -849,7 +849,13 @@ pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadConte
     if (c.EVP_DecryptInit_ex(dec, null, null, key_bytes.ptr, null) != 1)
         return error.AeadSetupFailed;
 
-    return .{ .enc = enc, .dec = dec };
+    ctx.* = .{ .enc = enc, .dec = dec };
+}
+
+pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
+    var ctx: AeadContext = undefined;
+    try aeadInitInto(&ctx, suite, key_bytes);
+    return ctx;
 }
 
 // The backend boundary rejects slices that cannot satisfy the cipher's

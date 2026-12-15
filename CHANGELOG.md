@@ -18,7 +18,7 @@ All notable changes to crypto are recorded here. The format follows
   PKCS#8 PEM/DER Ed25519 keys sign through the same facade. `crypto.sign.verify`
   verifies ECDSA P-256/P-384 and RSA-PSS SHA-256 on the libcrypto lanes as well
   as native; all lanes retain the strict std Ed25519 verifier.
-- Named fixed-size buffer aliases and length constants across the public facade (`crypto.aead.{KeyBuffer,Nonce,Tag}`, `crypto.x25519.{SecretKey,PublicKey,SharedSecret}`, `crypto.p256`/`p384.{Scalar,PublicKey,SharedSecret}`, `crypto.kem.{PublicKeyBuffer,CiphertextBuffer,SharedSecret}`, `crypto.mldsa.{Seed,PublicKeyBuffer,SignatureBuffer}`, `crypto.sign.{EcdsaP256SignatureBuffer,EcdsaP384SignatureBuffer,SignatureBuffer}`, and `crypto.ParameterSet.{max_public_key_len,max_ciphertext_len,shared_secret_len,seed_len}`).
+- Named fixed-size buffer aliases and length constants across the public facade (`crypto.aead.{KeyBuffer,Nonce,Tag}`, `crypto.x25519.{SecretKey,PublicKey,SharedSecret}`, `crypto.p256`/`p384.{Scalar,PublicKey,SharedSecret}`, `crypto.kem.{PublicKeyBuffer,CiphertextBuffer,SharedSecret}`, `crypto.mldsa.{Seed,PublicKeyBuffer,SignatureBuffer}`, `crypto.sign.{EcdsaP256SignatureBuffer,EcdsaP384SignatureBuffer,SignatureBuffer}`, and `crypto.ParameterSet.{max_public_key_len,max_ciphertext_len,shared_secret_len,seed_len}`). `crypto.aead.initInto` initialises caller-owned AEAD context storage (#54).
 - Native RSA supports RSA-PSS signing and verification and PKCS#1 v1.5
   verification with SHA-256/384/512, plus PKCS#1 and PKCS#8 private-key loading
   for 2048-4096-bit moduli. `crypto.rsa` exposes the allocation-free primitive,
@@ -111,6 +111,9 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- ML-KEM `SecretKey.fromBytes` now enforces the FIPS 203 section 7.3 checks: the dk_PKE encoding must be canonical and the stored H(ek) must hash the stored encapsulation key (#55).
+- AEAD context construction writes the expanded AES key schedule and GHASH tables into caller storage instead of returning them by value; temporary H values are wiped. caller-owned contexts use `initInto` (#54).
+- The constant-time memcheck suite now exercises P-256 ECDH with the scalar classified. A narrow suppression covers only the exceptional-case equality/infinity branch inherited from AWS-LC's `point_add` (#57).
 - ECDSA verification rejects non-canonical DER INTEGER encodings (extra leading zeroes, missing sign padding) on every lane, matching RFC 3279 canonical DER.
 - The DER reader's `parseU32` accepts valid positive INTEGERs that require a sign pad (for example PBKDF2 iteration counts 128-255 and 32768-65535) and rejects negative encodings.
 - RSA `PublicKey.fromBytes` rejects zero-padded moduli instead of failing later in a PSS assertion.

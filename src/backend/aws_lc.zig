@@ -294,6 +294,7 @@ pub const AeadContext = common.AeadContext;
 pub const aead_tag_len = common.aead_tag_len;
 pub const aead_nonce_len = common.aead_nonce_len;
 pub const aeadInit = common.aeadInit;
+pub const aeadInitInto = common.aeadInitInto;
 pub const aeadDeinit = common.aeadDeinit;
 pub const aeadEncrypt = common.aeadEncrypt;
 pub const aeadDecrypt = common.aeadDecrypt;
