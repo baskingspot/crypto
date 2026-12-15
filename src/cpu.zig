@@ -99,6 +99,16 @@ pub fn aarch64HasNeon() bool {
     return false;
 }
 
+/// True when the host supports ARMv8.2 SHA3/EOR3 instructions.
+pub fn aarch64HasSha3() bool {
+    if (comptime aarch64_macos) {
+        return darwinSysctlBool("hw.optional.arm.FEAT_SHA3") or
+            darwinSysctlBool("hw.optional.armv8_2_sha3");
+    }
+    if (comptime aarch64_linux) return armHwcap() & linux.HWCAP.SHA3 != 0;
+    return false;
+}
+
 /// True when the host supports ARMv8.2 SHA-512 hardware instructions.
 pub fn aarch64HasSha512() bool {
     if (comptime aarch64_macos) {

@@ -87,10 +87,11 @@ All notable changes to crypto are recorded here. The format follows
   about 25 us to 14 us and decapsulation from 41 us to 20 us on the benchmark
   host. The handle grows to the provider key-pair size.
 - Native AES-128-GCM and AES-256-GCM seal and open use stitched hardware
-  kernels on supported aarch64 and x86_64 Linux targets. x86_64 prefers
-  OpenSSL 3.5.9's AVX-512/VAES kernel when CPUID and OS ZMM-state detection
-  allow it, then the AWS-LC SSE 6x kernel; other targets and CPUs retain the
-  existing path (#21).
+  kernels on supported aarch64 and x86_64 Linux targets. aarch64 prefers
+  OpenSSL 3.5.9's unroll8 EOR3 kernel when SHA3 is available, then the AWS-LC
+  4x kernel. x86_64 prefers OpenSSL 3.5.9's AVX-512/VAES kernel when CPUID and
+  OS ZMM-state detection allow it, then the AWS-LC SSE 6x kernel; other targets
+  and CPUs retain the existing path (#21, #50).
 - Native x86_64 AES-GCM contexts cache the expanded AES key and GHASH H table,
   removing key-dependent setup from each seal and open without allocation (#21).
 - Native x86_64 AES-GCM without AVX-512 now keeps the cached H table out of
