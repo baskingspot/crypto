@@ -112,8 +112,9 @@ All notable changes to crypto are recorded here. The format follows
 ### Fixed
 
 - ML-KEM `SecretKey.fromBytes` now enforces the FIPS 203 section 7.3 checks: the dk_PKE encoding must be canonical and the stored H(ek) must hash the stored encapsulation key (#55).
-- AEAD context construction writes the expanded AES key schedule and GHASH tables into caller storage instead of returning them by value; temporary H values are wiped. caller-owned contexts use `initInto` (#54).
+- AEAD context construction writes the expanded AES key schedule and GHASH tables into caller storage instead of returning them by value, and temporary H values are wiped (#54).
 - The constant-time memcheck suite now exercises P-256 ECDH with the scalar classified. A narrow suppression covers only the exceptional-case equality/infinity branch inherited from AWS-LC's `point_add` (#57).
+- Native ML-DSA key expansion and signing build the expanded key in caller-owned storage, use in-place polynomial arithmetic, and wipe secret temporaries so `K`, raw `s1`, and NTT key vectors do not remain on the dead stack (#53).
 - ECDSA verification rejects non-canonical DER INTEGER encodings (extra leading zeroes, missing sign padding) on every lane, matching RFC 3279 canonical DER.
 - The DER reader's `parseU32` accepts valid positive INTEGERs that require a sign pad (for example PBKDF2 iteration counts 128-255 and 32768-65535) and rejects negative encodings.
 - RSA `PublicKey.fromBytes` rejects zero-padded moduli instead of failing later in a PSS assertion.

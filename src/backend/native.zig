@@ -474,7 +474,7 @@ pub fn mldsaPublicFromSeed(
                 .mldsa87 => mldsa_native.MLDSA87,
             };
             if (out.len < M.public_key_length) return error.BufferTooShort;
-            out[0..M.public_key_length].* = M.publicKeyFromSeed(seed);
+            M.publicKeyFromSeedInto(seed, out[0..M.public_key_length]);
             return out[0..M.public_key_length];
         },
     }
