@@ -109,6 +109,42 @@ extern fn baskingspot_poly1305_emit_ifma(
     nonce: [*]const u8,
 ) callconv(.c) void;
 
+// Test-only shims: switch to a private stack, paint it, call the stitched
+// kernel, and report whether the 320-byte frame came back zero (#56). See
+// `src/asm/chacha20_poly1305_scrub_probe_x86_64.S`.
+extern fn baskingspot_chacha20_poly1305_scrub_probe_seal_sse(
+    out_ciphertext: [*]u8,
+    plaintext: [*]const u8,
+    plaintext_len: usize,
+    ad: [*]const u8,
+    ad_len: usize,
+    data: *SealData,
+) callconv(.c) i64;
+extern fn baskingspot_chacha20_poly1305_scrub_probe_open_sse(
+    out_plaintext: [*]u8,
+    ciphertext: [*]const u8,
+    plaintext_len: usize,
+    ad: [*]const u8,
+    ad_len: usize,
+    data: *OpenData,
+) callconv(.c) i64;
+extern fn baskingspot_chacha20_poly1305_scrub_probe_seal_avx2(
+    out_ciphertext: [*]u8,
+    plaintext: [*]const u8,
+    plaintext_len: usize,
+    ad: [*]const u8,
+    ad_len: usize,
+    data: *SealData,
+) callconv(.c) i64;
+extern fn baskingspot_chacha20_poly1305_scrub_probe_open_avx2(
+    out_plaintext: [*]u8,
+    ciphertext: [*]const u8,
+    plaintext_len: usize,
+    ad: [*]const u8,
+    ad_len: usize,
+    data: *OpenData,
+) callconv(.c) i64;
+
 fn nonceCounter(npub: [nonce_length]u8, initial: u32) [4]u32 {
     return .{
         initial,
@@ -625,4 +661,96 @@ test "x86_64 ChaCha20-Poly1305 kernel is available on a capable host" {
     if (comptime !compiled) return error.SkipZigTest;
     try testing.expect(available());
     print("ChaCha20-Poly1305 x86_64 kernel: {s}\n", .{kernelName()});
+}
+
+test "stitched epilogues zero the kernel frame on every exit" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (!kernelAvailable(.sse)) return error.SkipZigTest;
+
+    const key: [key_length]u8 = @splat(0x5c);
+    const nonce: [nonce_length]u8 = @splat(0x24);
+    const ad = "stitched scrub probe associated data";
+    var source: [1024]u8 = undefined;
+    for (&source, 0..) |*byte, i| byte.* = @truncate(i *% 7 +% 3);
+
+    inline for (.{ Kernel.sse, Kernel.avx2 }) |kernel| {
+        if (kernelAvailable(kernel)) {
+            // The lengths straddle the <=128 early entries, the SSE 256-byte
+            // main loop, and the AVX2 192/320/384/512 tail selectors.
+            const lengths = [_]usize{ 0, 1, 127, 128, 129, 193, 256, 320, 321, 512, 513, 1024 };
+            for (lengths) |len| {
+                var expected: [1024]u8 = undefined;
+                var expected_tag: [tag_length]u8 = undefined;
+                Reference.encrypt(
+                    expected[0..len],
+                    &expected_tag,
+                    source[0..len],
+                    ad,
+                    nonce,
+                    key,
+                );
+
+                var ciphertext: [1024]u8 = undefined;
+                var seal_data: SealData = .{ .in = .{
+                    .key = key,
+                    .counter = 0,
+                    .nonce = nonce,
+                    .extra_ciphertext = &expected_tag,
+                    .extra_ciphertext_len = 0,
+                } };
+                defer crypto.secureZero(u8, mem.asBytes(&seal_data));
+                const seal_result = if (comptime kernel == .avx2)
+                    baskingspot_chacha20_poly1305_scrub_probe_seal_avx2(
+                        &ciphertext,
+                        &source,
+                        len,
+                        ad.ptr,
+                        ad.len,
+                        &seal_data,
+                    )
+                else
+                    baskingspot_chacha20_poly1305_scrub_probe_seal_sse(
+                        &ciphertext,
+                        &source,
+                        len,
+                        ad.ptr,
+                        ad.len,
+                        &seal_data,
+                    );
+                try testing.expectEqual(@as(i64, -1), seal_result);
+                // The probe stacks must not change the AEAD output.
+                try testing.expectEqualSlices(u8, expected[0..len], ciphertext[0..len]);
+                try testing.expectEqualSlices(u8, &expected_tag, &seal_data.out.tag);
+
+                var opened: [1024]u8 = undefined;
+                var open_data: OpenData = .{ .in = .{
+                    .key = key,
+                    .counter = 0,
+                    .nonce = nonce,
+                } };
+                defer crypto.secureZero(u8, mem.asBytes(&open_data));
+                const open_result = if (comptime kernel == .avx2)
+                    baskingspot_chacha20_poly1305_scrub_probe_open_avx2(
+                        &opened,
+                        &ciphertext,
+                        len,
+                        ad.ptr,
+                        ad.len,
+                        &open_data,
+                    )
+                else
+                    baskingspot_chacha20_poly1305_scrub_probe_open_sse(
+                        &opened,
+                        &ciphertext,
+                        len,
+                        ad.ptr,
+                        ad.len,
+                        &open_data,
+                    );
+                try testing.expectEqual(@as(i64, -1), open_result);
+                try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
+                try testing.expectEqualSlices(u8, &expected_tag, &open_data.out.tag);
+            }
+        }
+    }
 }

@@ -287,8 +287,11 @@ The files retain the source copyright and SPDX headers and record the Zig
 changes. The stitched seal/open arithmetic is unchanged; symbols are
 namespaced, the `OPENSSL_ia32cap_P` dependency is replaced by Zig CPU dispatch,
 and the C composition is translated to Zig with `extra_ciphertext_len` fixed to
-zero. The AWS-LC notice and CloudFlare/Google ISC license are reproduced with
-the aarch64 kernels below.
+zero. As a local security modification (#56), both shared seal/open epilogues
+zero the 320-byte stack frame (ChaCha key copy, Poly1305 r/s, counters,
+keystream) before restoring `rsp` and returning; the SSE and AVX2 entries
+return through them, and CFI is unchanged. The AWS-LC notice and
+CloudFlare/Google ISC license are reproduced with the aarch64 kernels below.
 
 ## AWS-LC ChaCha20-Poly1305 aarch64 kernels
 

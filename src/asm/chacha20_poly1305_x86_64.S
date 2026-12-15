@@ -6,7 +6,11 @@
 // Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
 // generated assembly is checked in, symbols are namespaced, and the
 // OPENSSL_ia32cap_P dispatch is replaced by standalone SSE4.1 and AVX2
-// entries. The stitched seal/open arithmetic is otherwise unchanged.
+// entries. The stitched seal/open arithmetic is otherwise unchanged. As a
+// local security modification (#56), both shared epilogues zero the 320-byte
+// stack frame (ChaCha key copy, Poly1305 r/s, counters, keystream) before
+// restoring rsp; the SSE and AVX2 entries return through them. See
+// THIRD_PARTY_NOTICES.md.
 
 .text
 chacha20_poly1305_constants:
@@ -1831,6 +1835,33 @@ baskingspot_chacha20_poly1305_open_sse:
 
 	addq	0+0+16(%rbp),%r10
 	adcq	8+0+16(%rbp),%r11
+
+	// Local modification (#56): zero the 320-byte frame holding the ChaCha
+	// key copy, Poly1305 r/s, counters, and keystream before restoring rsp.
+	// The SSE and AVX2 entries share this epilogue; the AVX2 paths execute
+	// vzeroupper before jumping into the SSE tail, so legacy SSE is safe.
+	// %rsp is 16-byte aligned by the ABI; only dead %xmm0 is clobbered.
+	pxor	%xmm0,%xmm0
+	movdqa	%xmm0,0(%rsp)
+	movdqa	%xmm0,16(%rsp)
+	movdqa	%xmm0,32(%rsp)
+	movdqa	%xmm0,48(%rsp)
+	movdqa	%xmm0,64(%rsp)
+	movdqa	%xmm0,80(%rsp)
+	movdqa	%xmm0,96(%rsp)
+	movdqa	%xmm0,112(%rsp)
+	movdqa	%xmm0,128(%rsp)
+	movdqa	%xmm0,144(%rsp)
+	movdqa	%xmm0,160(%rsp)
+	movdqa	%xmm0,176(%rsp)
+	movdqa	%xmm0,192(%rsp)
+	movdqa	%xmm0,208(%rsp)
+	movdqa	%xmm0,224(%rsp)
+	movdqa	%xmm0,240(%rsp)
+	movdqa	%xmm0,256(%rsp)
+	movdqa	%xmm0,272(%rsp)
+	movdqa	%xmm0,288(%rsp)
+	movdqa	%xmm0,304(%rsp)
 
 .cfi_remember_state
 	addq	$288 + 0 + 32,%rsp
@@ -3893,6 +3924,33 @@ process_extra_in_trailer:
 
 	addq	0+0+16(%rbp),%r10
 	adcq	8+0+16(%rbp),%r11
+
+	// Local modification (#56): zero the 320-byte frame holding the ChaCha
+	// key copy, Poly1305 r/s, counters, and keystream before restoring rsp.
+	// The SSE and AVX2 entries share this epilogue; the AVX2 paths execute
+	// vzeroupper before jumping into the SSE tail, so legacy SSE is safe.
+	// %rsp is 16-byte aligned by the ABI; only dead %xmm0 is clobbered.
+	pxor	%xmm0,%xmm0
+	movdqa	%xmm0,0(%rsp)
+	movdqa	%xmm0,16(%rsp)
+	movdqa	%xmm0,32(%rsp)
+	movdqa	%xmm0,48(%rsp)
+	movdqa	%xmm0,64(%rsp)
+	movdqa	%xmm0,80(%rsp)
+	movdqa	%xmm0,96(%rsp)
+	movdqa	%xmm0,112(%rsp)
+	movdqa	%xmm0,128(%rsp)
+	movdqa	%xmm0,144(%rsp)
+	movdqa	%xmm0,160(%rsp)
+	movdqa	%xmm0,176(%rsp)
+	movdqa	%xmm0,192(%rsp)
+	movdqa	%xmm0,208(%rsp)
+	movdqa	%xmm0,224(%rsp)
+	movdqa	%xmm0,240(%rsp)
+	movdqa	%xmm0,256(%rsp)
+	movdqa	%xmm0,272(%rsp)
+	movdqa	%xmm0,288(%rsp)
+	movdqa	%xmm0,304(%rsp)
 
 .cfi_remember_state
 	addq	$288 + 0 + 32,%rsp
