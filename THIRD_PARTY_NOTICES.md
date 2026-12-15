@@ -113,13 +113,17 @@ AWS-LC notice and OpenSSL Apache License 2.0 are reproduced below.
 
 ## OpenSSL aarch64 ChaCha20 and Poly1305 kernels
 
-`src/asm/chacha20_armv8_openssl.S`, `src/asm/poly1305_armv8_openssl.S`, and the
-large-message composition in `src/chacha20_poly1305_armv8.zig` are derived from
-**OpenSSL 3.5.9**:
+`src/asm/chacha20_armv8_openssl.S`,
+`src/asm/chacha20_sve2_armv8_openssl.S`, `src/asm/poly1305_armv8_openssl.S`,
+and the large-message composition in `src/chacha20_poly1305_armv8.zig` are
+derived from **OpenSSL 3.5.9**:
 
 - `crypto/chacha/asm/chacha-armv8.pl` (OpenSSL Apache-2.0),
   generated for GNU as with
   `perl crypto/chacha/asm/chacha-armv8.pl linux64 chacha-armv8.s`
+- `crypto/chacha/asm/chacha-armv8-sve.pl` (OpenSSL Apache-2.0),
+  generated for GNU as with
+  `perl crypto/chacha/asm/chacha-armv8-sve.pl linux64 chacha-armv8-sve.s`
 - `crypto/poly1305/asm/poly1305-armv8.pl` (OpenSSL Apache-2.0),
   generated for GNU as with
   `perl crypto/poly1305/asm/poly1305-armv8.pl linux64 poly1305-armv8.s`
@@ -127,12 +131,14 @@ large-message composition in `src/chacha20_poly1305_armv8.zig` are derived from
   (OpenSSL Apache-2.0), whose separate encrypt/authenticate passes and AEAD
   padding are translated to Zig.
 
-The ChaCha20 port retains the scalar tail, 4+1 NEON tail, and 6+2 NEON 512-byte
-core. The Poly1305 port retains scalar short-block support, the four-block
-radix-2^26 NEON pass, and both emit paths. Symbols and local labels are
-namespaced, OpenSSL capability dispatch and PAC/BTI wrappers are removed, and
-ELF/Mach-O platform macros and CFI are added. The arithmetic is otherwise
-unchanged. The OpenSSL Apache License 2.0 is reproduced below.
+The NEON ChaCha20 port retains the scalar tail, 4+1 NEON tail, and 6+2 NEON
+512-byte core. The SVE2 port retains the runtime-vector-length 4-block core and
+scalar mixin block, with a read-only-counter wrapper and NEON residual tail.
+The Poly1305 port retains scalar short-block support, the four-block radix-2^26
+NEON pass, and both emit paths. Symbols and local labels are namespaced,
+OpenSSL capability dispatch and PAC/BTI wrappers are removed, and ELF/Mach-O
+platform macros and CFI are added. The arithmetic is otherwise unchanged. The
+OpenSSL Apache License 2.0 is reproduced below.
 
 ## OpenSSL Keccak-f[1600] kernels
 
