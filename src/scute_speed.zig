@@ -1,6 +1,6 @@
 //! OpenSSL `speed`-inspired benchmark runner for `scute`.
 //!
-//! Measures every primitive exposed by the active `baskingspot/crypto` backend
+//! Measures every primitive exposed by the native `baskingspot/crypto` backend
 //! across the six classic OpenSSL block sizes (16..16384 bytes) for symmetric
 //! ciphers and hashes, plus ops/sec and latency for asymmetric and PQC curves,
 //! signatures, and KEMs.

@@ -91,8 +91,8 @@ test-boringssl:
 [group("lint")]
 lint:
     ziglint
-    baskingspot-lint src examples build.zig
-    ziglint fmt --check src examples build.zig build.zig.zon
+    baskingspot-lint src build.zig
+    ziglint fmt --check src build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     actionlint
@@ -102,7 +102,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src examples build.zig build.zig.zon
+    ziglint fmt src build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
     just --fmt
@@ -128,28 +128,36 @@ check-macos-asm:
         zig cc -target aarch64-macos -c "$f" -o "$tmpdir/$(basename "$f").o"
     done
 
-[doc("Build the scute example CLI without running it")]
-[group("example")]
-check-example:
-    zig build example-scute-bin
+[doc("Build and install scute, then run its info command")]
+[group("test")]
+check-scute:
+    zig build -Doptimize=fast
+    ./zig-out/bin/scute info > /dev/null
 
-[doc("Run the scute example CLI on the native backend (fast mode): e.g. `just scute speed` or `just scute info`")]
-[group("example")]
+[doc("Build the scute Nix package in the sandbox with no network, and run it")]
+[group("test")]
+package:
+    nix build .#scute --print-build-logs
+    ./result/bin/scute info > /dev/null
+
+[doc("Run the scute CLI (fast mode): e.g. `just scute speed` or `just scute info`")]
+[group("tool")]
 scute *ARGS:
-    zig build example-scute -Doptimize=fast -- {{ ARGS }}
+    zig build run -Doptimize=fast -- {{ ARGS }}
 
-[doc("Run the scute example CLI on the OpenSSL backend (fast mode): e.g. `just scute-openssl speed`")]
-[group("example")]
-scute-openssl *ARGS:
-    PKG_CONFIG_PATH="$CRYPTO_OPENSSL_PKG_CONFIG_PATH" zig build example-scute -Dcrypto=openssl -Doptimize=fast -- {{ ARGS }}
+[doc("Regenerate build.zig.zon.nix, the scute package's Zig dependencies, after a dependency bump")]
+[group("build")]
+zon2nix:
+    zon2nix --17 --nix=build.zig.zon.nix build.zig.zon
+    nix fmt build.zig.zon.nix
 
-[doc("Every backend's unit suite (including safe and approved-only), example build, and lint, without benchmarks")]
+[doc("Every backend's unit suite (including safe and approved-only), scute build, and lint, without benchmarks")]
 [group("ci")]
-check: test-native test-baseline test-safe test-entropy-unsupported check-macos-asm test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-example lint
+check: test-native test-baseline test-safe test-entropy-unsupported check-macos-asm test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-scute lint
 
 [doc("Every backend's unit suite, lint, bounded parser fuzzing, and same-host benchmark comparison")]
 [group("ci")]
-ci: cpu check bench-compare
+ci: cpu check package bench-compare
     # 100k safe-mode iterations per CI lane bound the parser fuzz budget; use `just fuzz LIMIT` for longer local runs.
     just fuzz 100k
 

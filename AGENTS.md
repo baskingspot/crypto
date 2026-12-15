@@ -8,7 +8,7 @@ Crypto primitives for Zig with a native or libcrypto backend behind one interfac
 
 ## Environment
 
-Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: `nix develop` provides Zig, `ziglint`, `baskingspot-lint`, and the base tools, and nothing comes from the system PATH. The justfile is the command interface: `just test`, `just test-safe`, `just test-fast`, `just check`, `just bench`, `just fuzz`, `just lint`, `just ci`. `just test-openssl`, `just test-openssl-approved`, `just test-openssl-4`, `just test-aws-lc`, `just test-aws-lc-approved`, and `just test-boringssl` run the same suite against one library. `just check` runs every test suite and lint; `just ci` runs CPU diagnostics, `just check`, and `just bench-compare`. The OpenSSL lane runs 3.5 LTS and 4.1 side by side, because nixpkgs' plain `openssl` is still 3.5. Run `just fmt` before you commit.
+Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: `nix develop` provides Zig, `ziglint`, `baskingspot-lint`, and the base tools, and nothing comes from the system PATH. The justfile is the command interface: `just test`, `just test-safe`, `just test-fast`, `just check`, `just bench`, `just fuzz`, `just lint`, `just scute`, `just package`, `just ci`. `just test-openssl`, `just test-openssl-approved`, `just test-openssl-4`, `just test-aws-lc`, `just test-aws-lc-approved`, and `just test-boringssl` run the same suite against one library. `just check` runs every test suite and lint; `just ci` runs CPU diagnostics, `just check`, and `just bench-compare`. The OpenSSL lane runs 3.5 LTS and 4.1 side by side, because nixpkgs' plain `openssl` is still 3.5. Run `just fmt` before you commit.
 
 ## Project state
 
@@ -24,6 +24,7 @@ A repo that must also build on the previous release follows the dual-version pat
 
 ## Rules
 
+- `scute` is the native CLI in `src/main.zig`; `zig build` installs it to `zig-out/bin/scute`. It always links the native backend regardless of `-Dcrypto`, and on Linux it is static and libc-free. `nix/package.nix` builds the same binary; `just package` runs that build in the sandbox, and `just zon2nix` regenerates `build.zig.zon.nix` after a dependency bump.
 - Commit messages are one line, `area: summary`, and every commit is signed. Do not rewrite pushed history.
 - Gate commands on their exit codes, and claim only what you ran.
 - Format with `ziglint fmt` and lint with `ziglint`. `just fmt` and `just lint` run both.

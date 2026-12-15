@@ -4,16 +4,14 @@ Crypto primitives for Zig with a native or libcrypto backend behind one interfac
 
 This project is incubating. It is unstable, its API will change, and it is not ready to depend on.
 
-The provider is chosen at build time. `native` uses `std.crypto` and in-tree
-primitives and needs no headers or library. `auto` detects OpenSSL, AWS-LC, or
-BoringSSL from the selected headers, and `openssl`, `aws-lc`, and `boringssl`
-name a family explicitly. The default is `native`.
+The provider is chosen at build time. `native` is the default and production
+target; it uses `std.crypto` and in-tree primitives and needs no headers or
+library. `auto` detects OpenSSL, AWS-LC, or BoringSSL from the selected headers,
+and `openssl`, `aws-lc`, and `boringssl` name a family explicitly.
 
-**The `native` backend is for development and iteration, not production.** It
-has no independent security review. On aarch64 and x86_64 Linux, native AEAD,
-SHA-2, X25519, P-256 ECDH, and ML-KEM dispatch to hardware assembly kernels;
-other targets retain pure-Zig fallbacks. Production builds must select
-`-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
+On aarch64 and x86_64 Linux, native AEAD, SHA-2, X25519, P-256 ECDH, and
+ML-KEM dispatch to hardware assembly kernels; other targets retain pure-Zig
+fallbacks.
 
 ## Install
 
@@ -34,6 +32,29 @@ exe.root_module.addImport("crypto", crypto.module("crypto"));
 `.openssl` or `.aws-lc` to pin the family. An explicit libcrypto backend needs
 `pkg-config` and the library's headers and library on the search path. The
 devshell provides all three families.
+
+## scute
+
+`scute` is the native command-line tool built from this repo, in the shape of
+OpenSSL's command line: `info`, `speed`, `rand`, `dgst`, `kdf`, `seal`, `open`,
+`keygen`, `key-encode`, `dh`, `sign`, `verify`, `key-inspect`, and `kem`. It
+always links the native backend; `-Dcrypto` and `-Dcrypto-approved-only`
+configure the library module only. On Linux the binary is static and libc-free.
+
+Install it with Zig:
+
+```sh
+zig build -Doptimize=fast --prefix $HOME/.local
+```
+
+Run it from the checkout with `just scute info`, or with Nix:
+
+```sh
+nix run github:baskingspot/crypto -- info
+```
+
+`nix build .#scute` builds the same binary in the sandbox; `just package` runs
+that build and `just zon2nix` regenerates its dependency pins after a bump.
 
 ## Surface
 
@@ -61,7 +82,8 @@ devshell provides all three families.
 `just test-aws-lc` and `just test-openssl` run the unit suite against one
 family. `just bench` measures the primitives, `just bench-openssl` measures the
 same rows against OpenSSL, and `just fuzz LIMIT` fuzzes the native key loaders
-with the built-in runner.
+with the built-in runner. `just scute` runs the native CLI, and `just package`
+builds the Nix package.
 
 ## License
 

@@ -1,5 +1,5 @@
 .{
-    .paths = .{ "build.zig", "examples", "src" },
+    .paths = .{ "build.zig", "src" },
     .rules = .{
         .Z024 = .{ .max_length = 100 },
     },

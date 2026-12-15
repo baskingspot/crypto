@@ -6,6 +6,12 @@
       url = "github:baskingspot/nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Generates build.zig.zon.nix: the scute package's Zig dependencies as
+    # fixed-output fetches, so the Nix build needs no network.
+    zon2nix = {
+      url = "github:jcollie/zon2nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -24,6 +30,7 @@
           config,
           lib,
           pkgs,
+          system,
           ...
         }:
         let
@@ -80,6 +87,7 @@
                 packages
                 ++ [
                   pkgs.pkg-config
+                  inputs.zon2nix.packages.${system}.zon2nix
                 ]
                 ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.valgrind ];
               shellHook = ''
@@ -97,6 +105,11 @@
           };
         in
         {
+          packages = rec {
+            scute = pkgs.callPackage ./nix/package.nix { };
+            default = scute;
+          };
+
           devShells = {
             default = opensslShell;
             openssl = opensslShell;

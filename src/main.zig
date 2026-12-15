@@ -1,22 +1,23 @@
-//! `scute`: an OpenSSL-inspired CLI built on `baskingspot/crypto` and `baskingspot/cli`.
+//! `scute`: the native OpenSSL-inspired CLI built on `baskingspot/crypto` and
+//! `baskingspot/cli`.
 //!
-//!     just scute info
-//!     just scute speed
-//!     just scute speed aes-256-gcm sha256 p256 ml-kem
-//!     just scute rand --bytes 32
-//!     just scute dgst --sha256 README.md
-//!     just scute seal --alg aes-256-gcm --key <64-hex> --in plain.txt --out box.bin
-//!     just scute open --alg aes-256-gcm --key <64-hex> --in box.bin --out plain.txt
-//!     just scute keygen --alg ed25519
-//!     just scute dh --alg x25519 --secret <hex> --peer <hex>
-//!     just scute sign --alg ml-dsa-65 --key <64-hex> --in msg.txt --out sig.bin
-//!     just scute verify --alg ml-dsa-65 --pub <hex> --sig sig.bin --in msg.txt
-//!     just scute key-encode --alg p256 --secret <hex> --out key
-//!     just scute key-inspect --key-pem key.key [--pass secret] [--cert leaf.der] [--raw]
-//!     just scute kem --alg ml-kem-768 roundtrip
+//!     scute info
+//!     scute speed
+//!     scute speed aes-256-gcm sha256 p256 ml-kem
+//!     scute rand --bytes 32
+//!     scute dgst --sha256 README.md
+//!     scute seal --alg aes-256-gcm --key <64-hex> --in plain.txt --out box.bin
+//!     scute open --alg aes-256-gcm --key <64-hex> --in box.bin --out plain.txt
+//!     scute keygen --alg ed25519
+//!     scute dh --alg x25519 --secret <hex> --peer <hex>
+//!     scute sign --alg ml-dsa-65 --key <64-hex> --in msg.txt --out sig.bin
+//!     scute verify --alg ml-dsa-65 --pub <hex> --sig sig.bin --in msg.txt
+//!     scute key-encode --alg p256 --secret <hex> --out key
+//!     scute key-inspect --key-pem key.key [--pass secret] [--cert leaf.der] [--raw]
+//!     scute kem --alg ml-kem-768 roundtrip
 //!
-//! Runs against whichever `-Dcrypto` backend the binary was built with (native
-//! by default; `just scute-openssl ...` runs the same CLI against OpenSSL).
+//! Always linked with the native backend. `zig build -Doptimize=fast` installs
+//! the binary as `zig-out/bin/scute`; on Linux it is static and libc-free.
 
 const std = @import("std");
 const Io = std.Io;

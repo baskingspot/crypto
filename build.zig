@@ -326,17 +326,35 @@ pub fn build(b: *Build) void {
         b.step("bench", "Run crypto benchmarks").dependOn(&run_bench.step);
     }
 
-    // `scute`: OpenSSL-inspired example CLI over the active crypto backend.
-    // Lazy `cli` keeps it out of every library consumer's fetch graph.
-    const scute_bin_step = b.step("example-scute-bin", "Build the scute example CLI");
-    const scute_run_step = b.step("example-scute", "Run the scute example CLI");
+    // `scute` is the native command-line tool. It always links the native
+    // backend, independent of -Dcrypto, and requires no libc or libcrypto on
+    // Linux. Lazy `cli` keeps it out of every library consumer's fetch graph.
     if (b.dependencyLazy("cli", .{ .target = target, .optimize = optimize }) catch null) |cli_dep| {
-        const scute_mod = b.createModule(.{
-            .root_source_file = b.path("examples/scute.zig"),
+        const scute_options = b.addOptions();
+        scute_options.addOption(CryptoBackend, "crypto", .native);
+        scute_options.addOption(bool, "crypto_approved_only", false);
+        const scute_crypto_mod = b.createModule(.{
+            .root_source_file = b.path("src/root.zig"),
             .target = target,
             .optimize = optimize,
+        });
+        wireModule(b, scute_crypto_mod, .{
+            .target = target,
+            .build_options = scute_options,
+            .stdx_mod = stdx_mod,
+            .arch_mod = arch_mod,
+            .include_native_asm = true,
+            .include_boringssl_abi = false,
+            .crypto_lib = null,
+            .openssl_c = null,
+        });
+        const scute_mod = b.createModule(.{
+            .root_source_file = b.path("src/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = false,
             .imports = &.{
-                .{ .name = "crypto", .module = mod },
+                .{ .name = "crypto", .module = scute_crypto_mod },
                 .{ .name = "stdx", .module = stdx_mod },
                 .{ .name = "cli", .module = cli_dep.module("cli") },
             },
@@ -345,10 +363,11 @@ pub fn build(b: *Build) void {
             .name = "scute",
             .root_module = scute_mod,
         });
-        scute_bin_step.dependOn(&scute.step);
+        b.installArtifact(scute);
 
         const run_scute = b.addRunArtifact(scute);
         run_scute.addPassthruArgs();
-        scute_run_step.dependOn(&run_scute.step);
+        run_scute.step.dependOn(b.getInstallStep());
+        b.step("run", "Run the scute command-line tool").dependOn(&run_scute.step);
     }
 }
