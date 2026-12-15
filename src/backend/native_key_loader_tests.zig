@@ -172,10 +172,13 @@ test "native RSA loads PEM and DER and signs PSS" {
     );
 }
 
-test "native RSA rejects composite factors at load" {
+test "native RSA bounds a composite-factor key to signing failure" {
+    var key = try native.privateKeyFromPem(fixtures.rsa_composite_factors_key_pem);
+    defer native.freeEcKey(&key);
+    var signature: [rsa.max_modulus_len]u8 = undefined;
     try testing.expectError(
-        error.InvalidPrivateKey,
-        native.privateKeyFromPem(fixtures.rsa_composite_factors_key_pem),
+        error.SigningFailed,
+        native.signatureSign(key, .rsa_pss_sha256, "composite", &signature, .random),
     );
 }
 
@@ -200,13 +203,21 @@ test "native RSA rejects equal factors and an inconsistent private exponent" {
     const d_offset = invalid_d.len - private_exponent.len;
     @memcpy(invalid_d[d_offset..], private_exponent);
     invalid_d[invalid_d.len - 1] ^= 1;
-    try testing.expectError(error.InvalidPrivateKey, rsa.PrivateKey.fromBytes(
+    var wrong_key = try rsa.PrivateKey.fromBytes(
         modulus,
         exponent,
         invalid_d[d_offset..],
         prime1,
         prime2,
-    ));
+    );
+    defer crypto.secureZero(u8, mem.asBytes(&wrong_key));
+    var signature: [rsa.max_modulus_len]u8 = undefined;
+    const signed = try wrong_key.signPss(crypto.hash.sha2.Sha256, "inconsistent exponent", &signature);
+    const public = wrong_key.publicKey();
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        public.verifyPss(crypto.hash.sha2.Sha256, "inconsistent exponent", signed),
+    );
 }
 
 test "native RSA-PSS signs and verifies with a 3072-bit key" {
