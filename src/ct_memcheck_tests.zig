@@ -105,6 +105,38 @@ test "ct memcheck: native ChaCha20-Poly1305 seal and open" {
     try testing.expectEqualSlices(u8, &plaintext, &pt);
 }
 
+test "ct memcheck: native ChaCha20-Poly1305 two-pass seal and open" {
+    var key: [32]u8 = @splat(0x6b);
+    var plaintext: [8193]u8 = undefined;
+    for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 23 +% 5);
+    const ad = "memcheck chacha two-pass ad";
+    const nonce: [12]u8 = @splat(0x44);
+
+    classify(&key);
+    classify(&plaintext);
+
+    var ct: [8193]u8 = undefined;
+    var tag: [16]u8 = undefined;
+    chacha20_poly1305.encrypt(&ct, &tag, &plaintext, ad, nonce, key);
+    declassify(&ct);
+    declassify(&tag);
+
+    var pt: [8193]u8 = undefined;
+    try chacha20_poly1305.decrypt(&pt, &ct, tag, ad, nonce, key);
+    declassify(&pt);
+
+    var bad_tag = tag;
+    bad_tag[0] ^= 1;
+    var bad_pt: [8193]u8 = @splat(0xaa);
+    try testing.expectError(
+        error.AuthenticationFailed,
+        chacha20_poly1305.decrypt(&bad_pt, &ct, bad_tag, ad, nonce, key),
+    );
+
+    declassify(&plaintext);
+    try testing.expectEqualSlices(u8, &plaintext, &pt);
+}
+
 test "ct memcheck: native X25519 public recovery and shared secret" {
     var secret: [32]u8 = @splat(0x77);
     const peer_secret: [32]u8 = @splat(0x55);

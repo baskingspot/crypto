@@ -239,6 +239,24 @@ fn polyUpdatePadded(ctx: *PolyContext, input: []const u8) void {
     }
 }
 
+fn polyFinish(
+    ctx: *PolyContext,
+    ad_len: usize,
+    ciphertext_len: usize,
+    key: *const [32]u8,
+) [tag_length]u8 {
+    var lengths: [16]u8 = undefined;
+    mem.writeInt(u64, lengths[0..8], @intCast(ad_len), .little);
+    mem.writeInt(u64, lengths[8..16], @intCast(ciphertext_len), .little);
+    baskingspot_poly1305_blocks_neon(ctx, &lengths, lengths.len, 1);
+    crypto.secureZero(u8, &lengths);
+
+    var tag: [tag_length]u8 = undefined;
+    const s: *const [tag_length]u8 = key[16..32];
+    baskingspot_poly1305_emit_neon(ctx, &tag, s);
+    return tag;
+}
+
 fn polyTag(ciphertext: []const u8, ad: []const u8, key: *const [32]u8) [tag_length]u8 {
     var ctx: PolyContext = undefined;
     polyInit(&ctx, key);
@@ -246,16 +264,7 @@ fn polyTag(ciphertext: []const u8, ad: []const u8, key: *const [32]u8) [tag_leng
 
     polyUpdatePadded(&ctx, ad);
     polyUpdatePadded(&ctx, ciphertext);
-    var lengths: [16]u8 = undefined;
-    mem.writeInt(u64, lengths[0..8], @intCast(ad.len), .little);
-    mem.writeInt(u64, lengths[8..16], @intCast(ciphertext.len), .little);
-    baskingspot_poly1305_blocks_neon(&ctx, &lengths, lengths.len, 1);
-    crypto.secureZero(u8, &lengths);
-
-    var tag: [tag_length]u8 = undefined;
-    const s: *const [tag_length]u8 = key[16..32];
-    baskingspot_poly1305_emit_neon(&ctx, &tag, s);
-    return tag;
+    return polyFinish(&ctx, ad.len, ciphertext.len, key);
 }
 
 fn encryptTwoPass(
@@ -268,8 +277,15 @@ fn encryptTwoPass(
 ) void {
     var poly_key = derivePolyKey(npub, key);
     defer crypto.secureZero(u8, &poly_key);
+    var ctx: PolyContext = undefined;
+    polyInit(&ctx, &poly_key);
+    defer crypto.secureZero(u8, mem.asBytes(&ctx));
+    // Authenticate the AAD before the output pass: `ad` may alias `ciphertext`,
+    // and the stitched kernel and x86 paths have the same ordering.
+    polyUpdatePadded(&ctx, ad);
     chacha20(ciphertext, plaintext, npub, key, 1);
-    tag.* = polyTag(ciphertext, ad, &poly_key);
+    polyUpdatePadded(&ctx, ciphertext);
+    tag.* = polyFinish(&ctx, ad.len, ciphertext.len, &poly_key);
 }
 
 fn decryptTwoPass(
@@ -460,7 +476,7 @@ test "ChaCha20-Poly1305 two-pass NEON matches std and stitched kernels" {
             try expectTwoPassMatches(len, aad_len, &source, &aad_bytes, nonce, key);
         }
     }
-    for ([_]usize{ 128, 255, 256, 1024, 16384 }) |len| {
+    for ([_]usize{ 128, 255, 256, 1024, 8193, 8255, 8704 + 17, 16383, 16384 }) |len| {
         for (aad_lengths) |aad_len| {
             try expectTwoPassMatches(len, aad_len, &source, &aad_bytes, nonce, key);
         }
@@ -468,6 +484,19 @@ test "ChaCha20-Poly1305 two-pass NEON matches std and stitched kernels" {
     // Exercise the exact threshold, including exact-alias operation and the
     // authenticate-before-decrypt failure contract.
     try expectTwoPassMatches(two_pass_threshold, 17, &source, &aad_bytes, nonce, key);
+
+    var ciphertext: [two_pass_threshold]u8 = undefined;
+    var tag: [tag_length]u8 = undefined;
+    encrypt(&ciphertext, &tag, source[0..two_pass_threshold], aad_bytes[0..17], nonce, key);
+
+    var tampered_ciphertext = ciphertext;
+    tampered_ciphertext[two_pass_threshold / 2] ^= 1;
+    var opened: [two_pass_threshold]u8 = undefined;
+    try expectFailedOpenZero(&opened, &tampered_ciphertext, tag, aad_bytes[0..17], nonce, key);
+
+    var tampered_ad: [33]u8 = aad_bytes;
+    tampered_ad[16] ^= 1;
+    try expectFailedOpenZero(&opened, &ciphertext, tag, tampered_ad[0..17], nonce, key);
 }
 
 test "ChaCha20-Poly1305 stitched kernels support in-place operation" {
