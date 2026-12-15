@@ -41,6 +41,7 @@ const ModuleWiring = struct {
     target: Build.ResolvedTarget,
     build_options: *Build.Step.Options,
     stdx_mod: *Build.Module,
+    arch_mod: *Build.Module,
     include_native_asm: bool,
     include_boringssl_abi: bool,
     crypto_lib: ?[]const u8,
@@ -68,6 +69,7 @@ fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget
 fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {
     mod.addOptions("build_options", wiring.build_options);
     mod.addImport("stdx", wiring.stdx_mod);
+    mod.addImport("arch", wiring.arch_mod);
     if (wiring.include_native_asm) addNativeAssembly(b, mod, wiring.target);
     if (wiring.crypto_lib) |lib| {
         mod.link_libc = true;
@@ -128,6 +130,10 @@ pub fn build(b: *Build) void {
 
     const stdx_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
     const stdx_mod = stdx_dep.module("stdx");
+    const arch_mod = b.dependency(
+        "arch",
+        .{ .target = target, .optimize = optimize },
+    ).module("arch");
 
     const mod = b.addModule("crypto", .{
         .root_source_file = b.path("src/root.zig"),
@@ -138,6 +144,7 @@ pub fn build(b: *Build) void {
         .target = target,
         .build_options = build_options,
         .stdx_mod = stdx_mod,
+        .arch_mod = arch_mod,
         .include_native_asm = native_crypto,
         .include_boringssl_abi = boringssl_abi,
         .crypto_lib = crypto_lib,
@@ -165,6 +172,7 @@ pub fn build(b: *Build) void {
         .target = target,
         .build_options = build_options,
         .stdx_mod = stdx_mod,
+        .arch_mod = arch_mod,
         .include_native_asm = true,
         .include_boringssl_abi = boringssl_abi,
         .crypto_lib = crypto_lib,
@@ -219,6 +227,10 @@ pub fn build(b: *Build) void {
             .optimize = .fast,
             .valgrind = true,
         });
+        const memcheck_arch = b.dependency("arch", .{
+            .target = memcheck_target,
+            .optimize = .fast,
+        }).module("arch");
         const memcheck_mod = b.createModule(.{
             .root_source_file = b.path("src/ct_memcheck_tests.zig"),
             .target = memcheck_target,
@@ -229,6 +241,7 @@ pub fn build(b: *Build) void {
             .target = memcheck_target,
             .build_options = memcheck_options,
             .stdx_mod = memcheck_stdx,
+            .arch_mod = memcheck_arch,
             .include_native_asm = true,
             .include_boringssl_abi = false,
             .crypto_lib = null,
@@ -280,6 +293,10 @@ pub fn build(b: *Build) void {
             .target = target,
             .optimize = .fast,
         }).module("stdx");
+        const bench_arch = b.dependency("arch", .{
+            .target = target,
+            .optimize = .fast,
+        }).module("arch");
         const bench_mod = b.createModule(.{
             .root_source_file = b.path("src/root.zig"),
             .target = target,
@@ -289,6 +306,7 @@ pub fn build(b: *Build) void {
             .target = target,
             .build_options = build_options,
             .stdx_mod = bench_stdx,
+            .arch_mod = bench_arch,
             .include_native_asm = native_crypto,
             .include_boringssl_abi = boringssl_abi,
             .crypto_lib = crypto_lib,

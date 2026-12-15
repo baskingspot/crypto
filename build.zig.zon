@@ -18,6 +18,10 @@
             .url = "https://baskingspot.dev/stdx/v0.9.0.tar.gz",
             .hash = "stdx-0.9.0-CcWegtThFwARvox8LunoU1ss7b8GUI_gb_ci1qrwTxyJ",
         },
+        .arch = .{
+            .url = "git+https://github.com/baskingspot/arch#2f5b8cc74dd9a7516d3e53663d4b0ed6e2b1bc8c",
+            .hash = "arch-0.0.0-cFqf7OnrAAD-vkjFZGv-mXSS-E68jjjxbjj1q8ELRc29",
+        },
     },
     .paths = .{
         "LICENSE",

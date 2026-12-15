@@ -12,6 +12,7 @@ const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 
+const arch = @import("arch");
 const stdx = @import("stdx");
 const buffer = stdx.buffer;
 
@@ -39,43 +40,31 @@ extern fn baskingspot_sha512_block_data_order_avx2(
     blocks: usize,
 ) callconv(.c) void;
 
-var sha256_available_cache: cpu.FeatureCache = .empty;
-var sha512_available_cache: cpu.FeatureCache = .empty;
-
 fn detectShaNi() bool {
-    if (cpu.cpuid(0, 0).eax < 7) return false;
     // Intel SDM, CPUID leaf 7 subleaf 0: EBX bit 29 enumerates SHA-NI.
     // SHA-NI uses legacy XMM state, so it needs no OSXSAVE/XGETBV check.
-    return cpu.cpuid(7, 0).ebx & (1 << 29) != 0;
+    return arch.x86_64.detect().has(.sha);
 }
 
 fn detectArmv8Sha512() bool {
-    return cpu.aarch64HasSha512();
+    return arch.aarch64.detect().has(.sha512);
 }
 
 fn detectX86Avx2Sha512() bool {
-    const max_leaf = cpu.cpuid(0, 0).eax;
-    const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
-    const osxsave = basic.ecx & (1 << 27) != 0;
-    const avx = basic.ecx & (1 << 28) != 0;
-    const ymm_saved = osxsave and avx and cpu.xgetbv0() & cpu.xcr0_ymm == cpu.xcr0_ymm;
-    const extended = if (max_leaf >= 7) cpu.cpuid(7, 0) else mem.zeroes(cpu.CpuidLeaf);
+    const info = arch.x86_64.detect();
     // The kernel uses ANDN (BMI1), RORX (BMI2), and AVX2. AVX2 alone does not
     // architecturally guarantee either BMI extension or OS YMM state support.
-    const required = (1 << 3) | (1 << 5) | (1 << 8);
-    return ymm_saved and extended.ebx & required == required;
+    return info.has(.avx2) and info.has(.bmi) and info.has(.bmi2);
 }
 
 pub fn sha256Available() bool {
     if (comptime !sha256_compiled) return false;
-    return sha256_available_cache.get(detectShaNi);
+    return detectShaNi();
 }
 
 pub fn sha512Available() bool {
     if (comptime !sha512_compiled) return false;
-    return sha512_available_cache.get(
-        if (comptime armv8_compiled) detectArmv8Sha512 else detectX86Avx2Sha512,
-    );
+    return if (comptime armv8_compiled) detectArmv8Sha512() else detectX86Avx2Sha512();
 }
 
 fn compressSha256(state: *[8]u32, input: [*]const u8, blocks: usize) void {

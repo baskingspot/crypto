@@ -10,6 +10,7 @@ const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 
+const arch = @import("arch");
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
@@ -113,25 +114,23 @@ extern fn baskingspot_unroll8_eor3_aes_gcm_dec_256_kernel(
 /// the kernels. Other aarch64 targets and targets without AES+PMULL retain the
 /// generic native implementation; SHA3/EOR3 selects unroll8 over the 4x
 /// fallback. Detection runs once; every later call reads an atomic.
-var available_cache: cpu.FeatureCache = .empty;
-var unroll8_available_cache: cpu.FeatureCache = .empty;
-
 fn detectAvailable() bool {
-    return cpu.aarch64HasAesPmull();
+    const info = arch.aarch64.detect();
+    return info.has(.aes) and info.has(.pmull);
 }
 
 fn detectUnroll8Available() bool {
-    return cpu.aarch64HasAesPmull() and cpu.aarch64HasSha3();
+    return detectAvailable() and arch.aarch64.detect().has(.sha3);
 }
 
 pub fn available() bool {
     if (comptime !compiled) return false;
-    return available_cache.get(detectAvailable);
+    return detectAvailable();
 }
 
 fn unroll8Available() bool {
     if (comptime !compiled) return false;
-    return unroll8_available_cache.get(detectUnroll8Available);
+    return detectUnroll8Available();
 }
 
 pub fn expandKey(secret: anytype) AesKey {
