@@ -272,10 +272,9 @@ fn Kyber(comptime p: Params) type {
                 g.final(&kr);
 
                 // c = innerEncrypt(pk, m, r)
-                const ct = pk.pk.encrypt(m, kr[32..64]);
+                pk.pk.encryptInto(m, kr[32..64], &out.ciphertext);
 
-                out.shared_secret = kr[0..shared_length].*; // ML-KEM: K = K'
-                out.ciphertext = ct;
+                @memcpy(&out.shared_secret, kr[0..shared_length]); // ML-KEM: K = K'
             }
 
             /// Serializes the key into a byte array.
@@ -342,7 +341,9 @@ fn Kyber(comptime p: Params) type {
                 g.final(&kr2);
 
                 // ct' = innerEnc(pk, m', r')
-                const ct2 = sk.pk.encrypt(&m2, kr2[32..64]);
+                var ct2: [ciphertext_length]u8 = undefined;
+                defer crypto.secureZero(u8, &ct2);
+                sk.pk.encryptInto(&m2, kr2[32..64], &ct2);
 
                 // ML-KEM: K = K'' if ct == ct', else K = J(z || c) per FIPS 203
                 var k_bar: [shared_length]u8 = undefined;
@@ -352,8 +353,8 @@ fn Kyber(comptime p: Params) type {
                 j.update(&sk.z);
                 j.update(ct);
                 j.squeeze(&k_bar);
-                cmov(shared_length, kr2[0..shared_length], &k_bar, ctneqMask(ciphertext_length, ct.*, ct2));
-                out.* = kr2[0..shared_length].*;
+                cmov(shared_length, kr2[0..shared_length], &k_bar, ctneqMask(ciphertext_length, ct, &ct2));
+                @memcpy(out, kr2[0..shared_length]);
             }
 
             /// Serializes the key into a byte array.
@@ -408,8 +409,8 @@ fn Kyber(comptime p: Params) type {
                 );
                 out.secret_key.pk = out.public_key.pk;
 
-                // Copy over z from seed.
-                out.secret_key.z = seed[inner_seed_length..seed_length].*;
+                // Copy over z without materializing an array temporary.
+                @memcpy(&out.secret_key.z, seed[inner_seed_length..seed_length]);
 
                 // Compute H(pk)
                 sha3.Sha3_256.hash(&out.public_key.pk.toBytes(), &out.secret_key.hpk, .{});
@@ -445,16 +446,18 @@ fn Kyber(comptime p: Params) type {
 
             const encoded_length = V.encoded_length + 32;
 
-            fn encrypt(
+            fn encryptInto(
                 pk: *const InnerPk,
                 pt: *const [inner_plaintext_length]u8,
                 seed: *const [32]u8,
-            ) [ciphertext_length]u8 {
-                // Sample r, e₁ and e₂ appropriately
+                out: *[ciphertext_length]u8,
+            ) void {
+                // Sample r, e₁ and e₂ appropriately.
                 var rh: V = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&rh));
                 V.noiseInto(p.eta1, 0, seed, &rh);
-                rh = rh.ntt().barrettReduce();
+                rh.ntt();
+                rh.barrettReduce();
                 var e1: V = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&e1));
                 V.noiseInto(eta2, p.k, seed, &e1);
@@ -469,20 +472,33 @@ fn Kyber(comptime p: Params) type {
                     // Note that coefficients of r are bounded by q and those of Aᵀ
                     // are bounded by 4.5q and so their product is bounded by 2¹⁵q
                     // as required for multiplication.
-                    u.ps[i] = pk.aT.rows[i].dotHat(&rh);
+                    pk.aT.rows[i].dotHatInto(&rh, &u.ps[i]);
                 }
 
                 // Aᵀ and r were not in Montgomery form, so the Montgomery
                 // multiplications in the inner product added a factor R⁻¹ which
                 // the InvNTT cancels out.
-                u = u.barrettReduce().invNTT().add(e1).normalize();
+                u.barrettReduce();
+                u.invNTT();
+                u.add(&e1);
+                u.normalize();
 
-                // Next, compute v = <t, r> + e₂ + Decompress_q(m, 1)
-                var v = pk.th.dotHat(&rh).barrettReduce().invNTT()
-                    .add(Poly.decompress(1, pt)).add(e2).normalize();
+                // Next, compute v = <t, r> + e₂ + Decompress_q(m, 1).
+                var v: Poly = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&v));
+                pk.th.dotHatInto(&rh, &v);
+                v.barrettReduce();
+                v.invNTT();
+                var message: Poly = undefined;
+                defer crypto.secureZero(u8, mem.asBytes(&message));
+                Poly.decompressInto(1, pt, &message);
+                v.add(&message);
+                v.add(&e2);
+                v.normalize();
 
-                return u.compress(p.du) ++ v.compress(p.dv);
+                const vu_size = comptime V.compressedSize(p.du);
+                u.compressInto(p.du, out[0..vu_size]);
+                v.compressInto(p.dv, out[vu_size..ciphertext_length]);
             }
 
             fn toBytes(pk: InnerPk) [encoded_length]u8 {
@@ -493,7 +509,8 @@ fn Kyber(comptime p: Params) type {
                 var ret: InnerPk = undefined;
 
                 const th_bytes = buf[0..V.encoded_length];
-                ret.th = V.fromBytes(th_bytes).normalize();
+                ret.th = V.fromBytes(th_bytes);
+                ret.th.normalize();
 
                 // Verify that the coefficients used a canonical representation.
                 if (!mem.eql(u8, &ret.th.toBytes(), th_bytes)) {
@@ -516,17 +533,26 @@ fn Kyber(comptime p: Params) type {
                 ct: *const [ciphertext_length]u8,
                 out: *[inner_plaintext_length]u8,
             ) void {
-                const u = V.decompress(p.du, ct[0..comptime V.compressedSize(p.du)]);
-                const v = Poly.decompress(
+                var u: V = undefined;
+                defer crypto.secureZero(u8, mem.asBytes(&u));
+                V.decompressInto(p.du, ct[0..comptime V.compressedSize(p.du)], &u);
+                var message: Poly = undefined;
+                defer crypto.secureZero(u8, mem.asBytes(&message));
+                Poly.decompressInto(
                     p.dv,
                     ct[comptime V.compressedSize(p.du)..ciphertext_length],
+                    &message,
                 );
 
-                // Compute m = v - <s, u>
-                var uh = u.ntt();
-                defer crypto.secureZero(u8, mem.asBytes(&uh));
-                var message = v.sub(sk.sh.dotHat(&uh).barrettReduce().invNTT()).normalize();
-                defer crypto.secureZero(u8, mem.asBytes(&message));
+                // Compute m = v - <s, NTT(u)> without return-value copies.
+                u.ntt();
+                var su: Poly = undefined;
+                defer crypto.secureZero(u8, mem.asBytes(&su));
+                sk.sh.dotHatInto(&u, &su);
+                su.barrettReduce();
+                su.invNTT();
+                message.sub(&su);
+                message.normalize();
                 message.compressInto(1, out);
             }
 
@@ -540,7 +566,8 @@ fn Kyber(comptime p: Params) type {
             fn fromBytes(buf: *const [encoded_length]u8) InnerSk {
                 var ret: InnerSk = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&ret));
-                ret.sh = V.fromBytes(buf).normalize();
+                ret.sh = V.fromBytes(buf);
+                ret.sh.normalize();
                 return ret;
             }
         };
@@ -562,14 +589,16 @@ fn Kyber(comptime p: Params) type {
             var sh: V = undefined;
             defer crypto.secureZero(u8, mem.asBytes(&sh));
             V.noiseInto(p.eta1, 0, sigma, &sh);
-            sh = sh.ntt().normalize();
+            sh.ntt();
+            sh.normalize();
             sk.sh = sh;
 
             var eh: V = undefined; // sample blind e.
             defer crypto.secureZero(u8, mem.asBytes(&eh));
             V.noiseInto(p.eta1, p.k, sigma, &eh);
-            eh = eh.ntt();
+            eh.ntt();
             var th: V = undefined;
+            defer crypto.secureZero(u8, mem.asBytes(&th));
 
             // Next, we compute t = A s + e.
             for (0..p.k) |i| {
@@ -580,10 +609,13 @@ fn Kyber(comptime p: Params) type {
                 // multiplications in the inner product added a factor R⁻¹ which
                 // we'll cancel out with toMont().  This will also ensure the
                 // coefficients of th are bounded in absolute value by q.
-                th.ps[i] = pk.aT.rows[i].dotHat(&sk.sh).toMont();
+                pk.aT.rows[i].dotHatInto(&sk.sh, &th.ps[i]);
+                th.ps[i].toMont();
             }
 
-            pk.th = th.add(eh).normalize(); // bounded by 8q
+            th.add(&eh);
+            th.normalize();
+            pk.th = th; // bounded by 8q
             pk.aT = pk.aT.transpose();
         }
     };
@@ -875,22 +907,18 @@ const Poly = struct {
     const encoded_length = N / 2 * 3;
     const zero: Poly = .{ .cs = @splat(0) };
 
-    // Add two polynomials (coefficients not normalized)
-    fn add(a: Poly, b: Poly) Poly {
-        var ret: Poly = undefined;
+    // Add b to a in place (coefficients not normalized).
+    fn add(a: *Poly, b: *const Poly) void {
         for (0..N) |i| {
-            ret.cs[i] = a.cs[i] + b.cs[i];
+            a.cs[i] += b.cs[i];
         }
-        return ret;
     }
 
-    // Subtract two polynomials (coefficients not normalized)
-    fn sub(a: Poly, b: Poly) Poly {
-        var ret: Poly = undefined;
+    // Subtract b from a in place (coefficients not normalized).
+    fn sub(a: *Poly, b: *const Poly) void {
         for (0..N) |i| {
-            ret.cs[i] = a.cs[i] - b.cs[i];
+            a.cs[i] -= b.cs[i];
         }
-        return ret;
     }
 
     // Executes a forward "NTT" on p.
@@ -899,7 +927,7 @@ const Poly = struct {
     // coefficients are in absolute value ≤7q.  If the input is in Montgomery
     // form, then the result is in Montgomery form and so (by linearity of the NTT)
     // if the input is in regular form, then the result is also in regular form.
-    fn ntt(a: Poly) Poly {
+    fn ntt(p: *Poly) void {
         // Note that ℤ_q does not have a primitive 512ᵗʰ root of unity (as 512
         // does not divide into q-1) and so we cannot do a regular NTT.  ℤ_q
         // does have a primitive 256ᵗʰ root of unity, the smallest of which
@@ -949,7 +977,6 @@ const Poly = struct {
         //  (a, b) ↦ (a + ζb, a - ζb)
         //
         // for the appropriate power ζ for that column and row group.
-        var p = a;
         var k: usize = 0; // index into zetas
 
         var l = N >> 1;
@@ -983,8 +1010,6 @@ const Poly = struct {
                 }
             }
         }
-
-        return p;
     }
 
     // Executes an inverse "NTT" on p and multiply by the Montgomery factor R.
@@ -994,10 +1019,9 @@ const Poly = struct {
     // form, then the result is in Montgomery form and so (by linearity)
     // if the input is in regular form, then the result is also in regular form.
     // ziglint-ignore: Z032 — retain the derived std implementation.
-    fn invNTT(a: Poly) Poly {
+    fn invNTT(p: *Poly) void {
         var k: usize = 127; // index into zetas
         var r: usize = 0; // index into invNTTReductions
-        var p = a;
 
         // We basically do the oppposite of NTT, but postpone dividing by 2 in the
         // inverse of the Cooley-Tukey butterfly and accumulate that into a big
@@ -1059,43 +1083,35 @@ const Poly = struct {
             // for montReduce().
             p.cs[8 * j ..][0..8].* = montReduce8(@as(I32x8, @splat(r2_over_128)) * wide);
         }
-
-        return p;
     }
 
     // Normalizes coefficients.
     //
     // Ensures each coefficient is in {0, …, q-1}.
-    fn normalize(a: Poly) Poly {
-        var ret: Poly = undefined;
+    fn normalize(a: *Poly) void {
         for (0..N / 8) |i| {
             const coefficients: I16x8 = a.cs[8 * i ..][0..8].*;
-            ret.cs[8 * i ..][0..8].* = csubq8(feBarrettReduce8(coefficients));
+            a.cs[8 * i ..][0..8].* = csubq8(feBarrettReduce8(coefficients));
         }
-        return ret;
     }
 
     // Put p in Montgomery form.
-    fn toMont(a: Poly) Poly {
-        var ret: Poly = undefined;
+    fn toMont(a: *Poly) void {
         for (0..N / 8) |i| {
             const coefficients: I16x8 = a.cs[8 * i ..][0..8].*;
             const wide: I32x8 = coefficients;
-            ret.cs[8 * i ..][0..8].* = montReduce8(wide * @as(I32x8, @splat(r2_mod_q)));
+            a.cs[8 * i ..][0..8].* = montReduce8(wide * @as(I32x8, @splat(r2_mod_q)));
         }
-        return ret;
     }
 
     // Barret reduce coefficients.
     //
     // Beware, this does not fully normalize coefficients.
-    fn barrettReduce(a: Poly) Poly {
-        var ret: Poly = undefined;
+    fn barrettReduce(a: *Poly) void {
         for (0..N / 8) |i| {
             const coefficients: I16x8 = a.cs[8 * i ..][0..8].*;
-            ret.cs[8 * i ..][0..8].* = feBarrettReduce8(coefficients);
+            a.cs[8 * i ..][0..8].* = feBarrettReduce8(coefficients);
         }
-        return ret;
     }
 
     fn compressedSize(comptime d: u8) usize {
@@ -1172,12 +1188,11 @@ const Poly = struct {
         }
     }
 
-    // Set p to Decompress_q(m, d).
-    fn decompress(comptime d: u8, in: *const [compressedSize(d)]u8) Poly {
+    // Set out to Decompress_q(m, d).
+    fn decompressInto(comptime d: u8, in: *const [compressedSize(d)]u8, out: *Poly) void {
         @setEvalBranchQuota(10000);
         const in_len = comptime @divTrunc(N * d, 8);
         comptime assert(in_len * 8 == d * N);
-        var ret: Poly = undefined;
         var in_off: usize = 0;
         var out_off: usize = 0;
 
@@ -1192,12 +1207,12 @@ const Poly = struct {
             inline while (i < out_batch_size) : (i += 1) {
                 // First, unpack next coefficient.
                 comptime var todo = d;
-                var out: u16 = 0;
+                var coefficient: u16 = 0;
 
                 inline while (todo > 0) {
                     const out_shift = comptime d - todo;
                     const m = comptime (1 << d) - 1;
-                    out |= (@as(u16, in[in_off + j] >> in_shift) << out_shift) & m;
+                    coefficient |= (@as(u16, in[in_off + j] >> in_shift) << out_shift) & m;
 
                     const done = comptime @min(@min(8, todo), 8 - in_shift);
                     todo -= done;
@@ -1213,15 +1228,13 @@ const Poly = struct {
                 //                    = ⌊(q/2ᵈ)x+½⌋
                 //                    = ⌊(qx + 2ᵈ⁻¹)/2ᵈ⌋
                 //                    = (qx + (1<<(d-1))) >> d
-                const qx = @as(u32, out) * @as(u32, Q);
-                ret.cs[out_off + i] = @as(i16, @intCast((qx + (1 << (d - 1))) >> d));
+                const qx = @as(u32, coefficient) * @as(u32, Q);
+                out.cs[out_off + i] = @as(i16, @intCast((qx + (1 << (d - 1))) >> d));
             }
 
             in_off += in_batch_size;
             out_off += out_batch_size;
         }
-
-        return ret;
     }
 
     // Returns the "pointwise" multiplication a o b.
@@ -1230,7 +1243,7 @@ const Poly = struct {
     // Montgomery form.  Products between coefficients of a and b must be strictly
     // bounded in absolute value by 2¹⁵q.  a o b will be in Montgomery form and
     // bounded in absolute value by 2q.
-    fn mulHat(a: *const Poly, b: *const Poly) Poly {
+    fn mulHatInto(a: *const Poly, b: *const Poly, out: *Poly) void {
         // Recall from the discussion in ntt(), that a transformed polynomial is
         // an element of ℤ_q[x]/(x²-ζ) x … x  ℤ_q[x]/(x²+ζ¹²⁷);
         // that is: 128 degree-one polynomials instead of simply 256 elements
@@ -1242,8 +1255,6 @@ const Poly = struct {
         //
         // where ζ' is the appropriate power of ζ.
 
-        var p: Poly = undefined;
-        defer crypto.secureZero(u8, mem.asBytes(&p));
         var k: usize = 64;
         var i: usize = 0;
         while (i < N) : (i += 8) {
@@ -1260,17 +1271,15 @@ const Poly = struct {
             const products_wide: I32x8 = products;
             const odd_z = montReduce8(products_wide * z);
 
-            p.cs[i] = odd_z[1] + products[0];
-            p.cs[i + 1] = cross[0] + cross[1];
-            p.cs[i + 2] = products[2] - odd_z[3];
-            p.cs[i + 3] = cross[2] + cross[3];
-            p.cs[i + 4] = odd_z[5] + products[4];
-            p.cs[i + 5] = cross[4] + cross[5];
-            p.cs[i + 6] = products[6] - odd_z[7];
-            p.cs[i + 7] = cross[6] + cross[7];
+            out.cs[i] = odd_z[1] + products[0];
+            out.cs[i + 1] = cross[0] + cross[1];
+            out.cs[i + 2] = products[2] - odd_z[3];
+            out.cs[i + 3] = cross[2] + cross[3];
+            out.cs[i + 4] = odd_z[5] + products[4];
+            out.cs[i + 5] = cross[4] + cross[5];
+            out.cs[i + 6] = products[6] - odd_z[7];
+            out.cs[i + 7] = cross[6] + cross[7];
         }
-
-        return p;
     }
 
     // Sample p from a centered binomial distribution with n=2η and p=½ - viz:
@@ -1406,46 +1415,42 @@ fn PolyVec(comptime k: u8) type {
             return Poly.compressedSize(d) * k;
         }
 
-        /// Apply unary operation to each polynomial
-        fn map(v: Self, comptime op: fn (Poly) Poly) Self {
-            var ret: Self = undefined;
+        /// Apply a unary in-place operation to each polynomial.
+        fn map(v: *Self, comptime op: fn (*Poly) void) void {
             inline for (0..k) |i| {
-                ret.ps[i] = op(v.ps[i]);
+                op(&v.ps[i]);
             }
-            return ret;
         }
 
-        /// Apply binary operation pairwise
-        fn mapBinary(a: Self, b: Self, comptime op: fn (Poly, Poly) Poly) Self {
-            var ret: Self = undefined;
+        /// Apply a binary operation pairwise, mutating a.
+        fn mapBinary(a: *Self, b: *const Self, comptime op: fn (*Poly, *const Poly) void) void {
             inline for (0..k) |i| {
-                ret.ps[i] = op(a.ps[i], b.ps[i]);
+                op(&a.ps[i], &b.ps[i]);
             }
-            return ret;
         }
 
-        fn ntt(v: Self) Self {
-            return map(v, Poly.ntt);
+        fn ntt(v: *Self) void {
+            map(v, Poly.ntt);
         }
 
-        fn invNTT(v: Self) Self {
-            return map(v, Poly.invNTT);
+        fn invNTT(v: *Self) void {
+            map(v, Poly.invNTT);
         }
 
-        fn normalize(v: Self) Self {
-            return map(v, Poly.normalize);
+        fn normalize(v: *Self) void {
+            map(v, Poly.normalize);
         }
 
-        fn barrettReduce(v: Self) Self {
-            return map(v, Poly.barrettReduce);
+        fn barrettReduce(v: *Self) void {
+            map(v, Poly.barrettReduce);
         }
 
-        fn add(a: Self, b: Self) Self {
-            return mapBinary(a, b, Poly.add);
+        fn add(a: *Self, b: *const Self) void {
+            mapBinary(a, b, Poly.add);
         }
 
-        fn sub(a: Self, b: Self) Self {
-            return mapBinary(a, b, Poly.sub);
+        fn sub(a: *Self, b: *const Self) void {
+            mapBinary(a, b, Poly.sub);
         }
 
         // Samples v[i] from centered binomial distribution with the given η,
@@ -1471,31 +1476,34 @@ fn PolyVec(comptime k: u8) type {
         // If a and b are not in Montgomery form, then the action is the same
         // as "pointwise" multiplication followed by multiplying by R⁻¹, the inverse
         // of the Montgomery factor.
-        fn dotHat(a: *const Self, b: *const Self) Poly {
-            var ret: Poly = Poly.zero;
-            defer crypto.secureZero(u8, mem.asBytes(&ret));
+        fn dotHatInto(a: *const Self, b: *const Self, out: *Poly) void {
+            out.* = Poly.zero;
             for (0..k) |i| {
-                ret = ret.add(Poly.mulHat(&a.ps[i], &b.ps[i]));
+                var product: Poly = undefined;
+                defer crypto.secureZero(u8, mem.asBytes(&product));
+                Poly.mulHatInto(&a.ps[i], &b.ps[i], &product);
+                out.add(&product);
             }
-            return ret;
         }
 
         fn compress(v: Self, comptime d: u8) [compressedSize(d)]u8 {
-            const cs = comptime Poly.compressedSize(d);
             var ret: [compressedSize(d)]u8 = undefined;
-            inline for (0..k) |i| {
-                ret[i * cs .. (i + 1) * cs].* = v.ps[i].compress(d);
-            }
+            compressInto(&v, d, &ret);
             return ret;
         }
 
-        fn decompress(comptime d: u8, buf: *const [compressedSize(d)]u8) Self {
+        fn compressInto(v: *const Self, comptime d: u8, out: *[compressedSize(d)]u8) void {
             const cs = comptime Poly.compressedSize(d);
-            var ret: Self = undefined;
             inline for (0..k) |i| {
-                ret.ps[i] = Poly.decompress(d, buf[i * cs .. (i + 1) * cs]);
+                v.ps[i].compressInto(d, out[i * cs .. (i + 1) * cs]);
             }
-            return ret;
+        }
+
+        fn decompressInto(comptime d: u8, buf: *const [compressedSize(d)]u8, out: *Self) void {
+            const cs = comptime Poly.compressedSize(d);
+            inline for (0..k) |i| {
+                Poly.decompressInto(d, buf[i * cs .. (i + 1) * cs], &out.ps[i]);
+            }
         }
 
         /// Serializes the key into a byte array.
@@ -1560,8 +1568,10 @@ fn Mat(comptime k: u8) type {
 
 // Returns 0xff if a != b, 0x00 if a == b, behind stdx.ct.valueBarrier so the
 // optimizer cannot lower the implicit-rejection select into a branch.
-fn ctneqMask(comptime len: usize, a: [len]u8, b: [len]u8) u8 {
-    return stdx.ct.valueBarrier(stdx.ct.ne(&a, &b));
+fn ctneqMask(comptime len: usize, a: *const [len]u8, b: *const [len]u8) u8 {
+    var difference: u8 = 0;
+    for (0..len) |i| difference |= a[i] ^ b[i];
+    return stdx.ct.valueBarrier(stdx.ct.ne(difference, @as(u8, 0)));
 }
 
 // Copy src into dst given mask = 0xff (leave dst unchanged given mask = 0x00).
@@ -1594,9 +1604,15 @@ test "MulHat" {
         const a = randPolyAbsLeqQ(&rnd);
         const b = randPolyAbsLeqQ(&rnd);
 
-        const ah = a.ntt();
-        const bh = b.ntt();
-        const p2 = ah.mulHat(&bh).barrettReduce().invNTT().normalize();
+        var ah = a;
+        var bh = b;
+        ah.ntt();
+        bh.ntt();
+        var p2: Poly = undefined;
+        ah.mulHatInto(&bh, &p2);
+        p2.barrettReduce();
+        p2.invNTT();
+        p2.normalize();
         var p: Poly = undefined;
 
         @memset(&p.cs, 0);
@@ -1614,7 +1630,8 @@ test "MulHat" {
             }
         }
 
-        p = p.toMont().normalize();
+        p.toMont();
+        p.normalize();
 
         try testing.expectEqual(p, p2);
     }
@@ -1625,19 +1642,22 @@ test "NTT" {
 
     for (0..1000) |_| {
         var p = randPolyAbsLeqQ(&rnd);
-        const q = p.toMont().normalize();
-        p = p.ntt();
+        var q = p;
+        q.toMont();
+        q.normalize();
+        p.ntt();
 
         for (0..N) |i| {
             try testing.expect(p.cs[i] <= 7 * Q and -7 * Q <= p.cs[i]);
         }
 
-        p = p.normalize().invNTT();
+        p.normalize();
+        p.invNTT();
         for (0..N) |i| {
             try testing.expect(p.cs[i] <= Q and -Q <= p.cs[i]);
         }
 
-        p = p.normalize();
+        p.normalize();
 
         try testing.expectEqual(p, q);
     }
@@ -1649,7 +1669,9 @@ test "Compression" {
         for (0..1000) |_| {
             const p = randPolyNormalized(&rnd);
             const pp = p.compress(d);
-            const pq = Poly.decompress(d, &pp).compress(d);
+            var decompressed: Poly = undefined;
+            Poly.decompressInto(d, &pp, &decompressed);
+            const pq = decompressed.compress(d);
             try testing.expectEqual(pp, pq);
         }
     }
@@ -1758,7 +1780,8 @@ test "Test inner PKE" {
             mode.innerKeyFromSeed(&seed, &pk, &sk);
             for (0..10) |j| {
                 seed[1] = @as(u8, @intCast(j));
-                const ciphertext = pk.encrypt(&pt, &seed);
+                var ciphertext: [mode.ciphertext_length]u8 = undefined;
+                pk.encryptInto(&pt, &seed, &ciphertext);
                 var decrypted: [mode.inner_plaintext_length]u8 = undefined;
                 sk.decrypt(&ciphertext, &decrypted);
                 try testing.expectEqual(decrypted, pt);
@@ -1781,17 +1804,56 @@ fn residueStackPointer() usize {
     unreachable;
 }
 
-noinline fn exerciseResiduePaths(
+noinline fn residueKeygenInto(
     comptime Kem: type,
     seed: *const [Kem.seed_length]u8,
-    m: *const [Kem.encaps_seed_length]u8,
-    pair: *Kem.KeyPair,
-    encapsulated: *Kem.EncapsulatedSecret,
-    opened: *[Kem.shared_length]u8,
+    out: *Kem.KeyPair,
 ) !void {
-    try Kem.KeyPair.generateDeterministicInto(seed, pair);
-    pair.public_key.encapsDeterministicInto(m, encapsulated);
-    try pair.secret_key.decapsInto(&encapsulated.ciphertext, opened);
+    try Kem.KeyPair.generateDeterministicInto(seed, out);
+}
+
+noinline fn residueKeygenByValue(
+    comptime Kem: type,
+    seed: *const [Kem.seed_length]u8,
+    out: *Kem.KeyPair,
+) !void {
+    out.* = try Kem.KeyPair.generateDeterministic(seed.*);
+}
+
+noinline fn residueEncapsInto(
+    comptime Kem: type,
+    pair: *const Kem.KeyPair,
+    m: *const [Kem.encaps_seed_length]u8,
+    out: *Kem.EncapsulatedSecret,
+) void {
+    pair.public_key.encapsDeterministicInto(m, out);
+}
+
+noinline fn residueEncapsByValue(
+    comptime Kem: type,
+    pair: *const Kem.KeyPair,
+    m: *const [Kem.encaps_seed_length]u8,
+    out: *Kem.EncapsulatedSecret,
+) void {
+    out.* = pair.public_key.encapsDeterministic(m);
+}
+
+noinline fn residueDecapsInto(
+    comptime Kem: type,
+    pair: *const Kem.KeyPair,
+    encapsulated: *const Kem.EncapsulatedSecret,
+    out: *[Kem.shared_length]u8,
+) !void {
+    try pair.secret_key.decapsInto(&encapsulated.ciphertext, out);
+}
+
+noinline fn residueDecapsByValue(
+    comptime Kem: type,
+    pair: *const Kem.KeyPair,
+    encapsulated: *const Kem.EncapsulatedSecret,
+    out: *[Kem.shared_length]u8,
+) !void {
+    out.* = try pair.secret_key.decaps(&encapsulated.ciphertext);
 }
 
 fn expectStackAbsent(haystack: []const u8, label: []const u8, needle: []const u8) !void {
@@ -1801,10 +1863,25 @@ fn expectStackAbsent(haystack: []const u8, label: []const u8, needle: []const u8
     }
 }
 
+fn expectPolysAbsent(haystack: []const u8, label: []const u8, polys: anytype) !void {
+    for (polys) |*poly| {
+        try expectStackAbsent(haystack, label, mem.asBytes(poly));
+    }
+}
+
 test "ML-KEM keygen, encaps, and decaps leave no secret stack residue" {
+    @setEvalBranchQuota(100000);
     if (comptime builtin.target.cpu.arch != .x86_64 and
         builtin.target.cpu.arch != .aarch64) return error.SkipZigTest;
 
+    const Operation = enum {
+        keygen_into,
+        keygen_by_value,
+        encaps_into,
+        encaps_by_value,
+        decaps_into,
+        decaps_by_value,
+    };
     inline for (modes) |Kem| {
         var seed: [Kem.seed_length]u8 = undefined;
         defer crypto.secureZero(u8, &seed);
@@ -1818,8 +1895,14 @@ test "ML-KEM keygen, encaps, and decaps leave no secret stack residue" {
         try Kem.KeyPair.generateDeterministicInto(&seed, &pair);
         var encapsulated: Kem.EncapsulatedSecret = undefined;
         defer crypto.secureZero(u8, mem.asBytes(&encapsulated));
+        pair.public_key.encapsDeterministicInto(&m, &encapsulated);
         var opened: [Kem.shared_length]u8 = undefined;
         defer crypto.secureZero(u8, &opened);
+        var by_value_pair: Kem.KeyPair = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&by_value_pair));
+        const expected_ciphertext = encapsulated.ciphertext;
+        var forged = encapsulated;
+        forged.ciphertext[0] ^= 1;
 
         var hash_input: [inner_seed_length + 1]u8 = undefined;
         defer crypto.secureZero(u8, &hash_input);
@@ -1828,6 +1911,13 @@ test "ML-KEM keygen, encaps, and decaps leave no secret stack residue" {
         var expanded_seed: [64]u8 = undefined;
         defer crypto.secureZero(u8, &expanded_seed);
         crypto.hash.sha3.Sha3_512.hash(&hash_input, &expanded_seed, .{});
+        const sigma = expanded_seed[32..];
+        var raw_s: Kem.V = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&raw_s));
+        Kem.V.noiseInto(2, 0, sigma, &raw_s);
+        var raw_e: Kem.V = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&raw_e));
+        Kem.V.noiseInto(2, @intCast(raw_s.ps.len), sigma, &raw_e);
 
         var kr_input: [Kem.inner_plaintext_length + h_length]u8 = undefined;
         defer crypto.secureZero(u8, &kr_input);
@@ -1836,33 +1926,79 @@ test "ML-KEM keygen, encaps, and decaps leave no secret stack residue" {
         var kr: [64]u8 = undefined;
         defer crypto.secureZero(u8, &kr);
         crypto.hash.sha3.Sha3_512.hash(&kr_input, &kr, .{});
-        var ntt_prefix = mem.asBytes(pair.secret_key.sk.sh.ps[0].cs[0..8]).*;
-        defer crypto.secureZero(u8, &ntt_prefix);
+        const r_seed = kr[32..];
+        var raw_r: Kem.V = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&raw_r));
+        Kem.V.noiseInto(2, 0, r_seed, &raw_r);
+        var ntt_r = raw_r;
+        defer crypto.secureZero(u8, mem.asBytes(&ntt_r));
+        ntt_r.ntt();
+        ntt_r.barrettReduce();
+        var raw_e1: Kem.V = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&raw_e1));
+        Kem.V.noiseInto(eta2, @intCast(raw_r.ps.len), r_seed, &raw_e1);
+        var raw_e2: Poly = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&raw_e2));
+        Poly.noiseInto(eta2, @intCast(2 * raw_r.ps.len), r_seed, &raw_e2);
+        var decompressed_m: Poly = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&decompressed_m));
+        Poly.decompressInto(1, &m, &decompressed_m);
 
-        // Callee frames grow below the current stack pointer. Preserve the
-        // x86_64 red zone, paint the frames they will use, and snapshot the
-        // region before scanning so the scanner itself cannot erase evidence.
+        // Allocate before painting. Each operation gets a fresh painted frame
+        // and an immediate snapshot; even the equality checks run afterwards.
         const region_len = 256 * 1024;
+        const snapshot = try testing.allocator.alloc(u8, region_len);
+        defer testing.allocator.free(snapshot);
         const preserved = 128;
         const sp = residueStackPointer();
         const start = sp - preserved - region_len;
         const region: [*]volatile u8 = @ptrFromInt(start);
-        for (0..region_len) |i| region[i] = 0xa5;
+        inline for (@typeInfo(Operation).@"enum".field_values) |value| {
+            const operation: Operation = @fromBackingInt(@intCast(value));
+            for (0..region_len) |i| region[i] = 0xa5;
+            switch (operation) {
+                .keygen_into => try residueKeygenInto(Kem, &seed, &pair),
+                .keygen_by_value => try residueKeygenByValue(Kem, &seed, &by_value_pair),
+                .encaps_into => residueEncapsInto(Kem, &pair, &m, &encapsulated),
+                .encaps_by_value => residueEncapsByValue(Kem, &pair, &m, &encapsulated),
+                .decaps_into => try residueDecapsInto(Kem, &pair, &forged, &opened),
+                .decaps_by_value => try residueDecapsByValue(Kem, &pair, &forged, &opened),
+            }
+            for (snapshot, 0..) |*byte, i| byte.* = region[i];
 
-        try exerciseResiduePaths(Kem, &seed, &m, &pair, &encapsulated, &opened);
-        try testing.expectEqualSlices(u8, &encapsulated.shared_secret, &opened);
-
-        const snapshot = try testing.allocator.alloc(u8, region_len);
-        defer testing.allocator.free(snapshot);
-        for (snapshot, 0..) |*byte, i| byte.* = region[i];
-        try expectStackAbsent(snapshot, "d", seed[0..inner_seed_length]);
-        try expectStackAbsent(snapshot, "z", seed[inner_seed_length..]);
-        try expectStackAbsent(snapshot, "sigma", expanded_seed[32..]);
-        try expectStackAbsent(snapshot, "seed", &seed);
-        try expectStackAbsent(snapshot, "m", &m);
-        try expectStackAbsent(snapshot, "kr K", kr[0..32]);
-        try expectStackAbsent(snapshot, "kr r", kr[32..]);
-        try expectStackAbsent(snapshot, "NTT(s)", &ntt_prefix);
+            if (operation == .decaps_into or operation == .decaps_by_value) {
+                try testing.expect(!mem.eql(u8, &encapsulated.shared_secret, &opened));
+            }
+            if (operation != .keygen_by_value) {
+                try expectStackAbsent(snapshot, "d", seed[0..inner_seed_length]);
+            }
+            try expectStackAbsent(snapshot, "sigma", sigma);
+            try expectStackAbsent(snapshot, "m", &m);
+            try expectStackAbsent(snapshot, "kr r", kr[32..]);
+            try expectPolysAbsent(snapshot, "raw s", &raw_s.ps);
+            try expectPolysAbsent(snapshot, "raw e", &raw_e.ps);
+            try expectPolysAbsent(snapshot, "raw r", &raw_r.ps);
+            try expectPolysAbsent(snapshot, "raw e1", &raw_e1.ps);
+            try expectStackAbsent(snapshot, "raw e2", mem.asBytes(&raw_e2));
+            try expectPolysAbsent(snapshot, "NTT(r)", &ntt_r.ps);
+            try expectStackAbsent(snapshot, "Decompress(m)", mem.asBytes(&decompressed_m));
+            if (operation == .decaps_into or operation == .decaps_by_value) {
+                try expectStackAbsent(snapshot, "ct2", &expected_ciphertext);
+                try expectStackAbsent(snapshot, "ct", &forged.ciphertext);
+            }
+            if (operation != .keygen_by_value and operation != .decaps_by_value) {
+                try expectStackAbsent(snapshot, "z", seed[inner_seed_length..]);
+                try expectPolysAbsent(snapshot, "NTT(s)", &pair.secret_key.sk.sh.ps);
+            }
+            if (operation != .keygen_by_value) {
+                try expectStackAbsent(snapshot, "seed", &seed);
+            }
+            if (operation != .keygen_by_value and operation != .encaps_by_value and
+                operation != .decaps_by_value)
+            {
+                try expectStackAbsent(snapshot, "kr K", kr[0..32]);
+            }
+        }
     }
 }
 

@@ -155,7 +155,10 @@ derived from **OpenSSL 3.5.9**:
 
 Only the permutation kernels and constants are included. Symbols are
 namespaced, PAC/dispatch wrappers are removed, and the x86_64 entry point is a
-load/store wrapper around the original AVX2 core. The Zig shim converts the
+load/store wrapper around the original AVX2 core. As local security
+modifications, the scalar x86_64 wrapper zeroes its 200-byte state buffer and
+the scalar ARMv8 core zeroes its 16-byte offload slot before returning. The Zig
+shim converts the
 AVX2 kernel's jagged lane layout at the permutation boundary and performs
 HWCAP or CPUID/OSXSAVE/XGETBV runtime detection. AMD x86_64 CPUs use the scalar
 kernel, as recommended by the AVX2 source; other capable x86_64 CPUs use AVX2.

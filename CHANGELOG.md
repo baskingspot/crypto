@@ -113,7 +113,7 @@ All notable changes to crypto are recorded here. The format follows
 
 - Native aarch64 AES-GCM carries the kernel bit length in 64 bits, preventing overflow for messages of 512 MiB or more on ILP32 targets (#45).
 - Native RSA-PSS signing performs at most two blinding-inverse exponentiations instead of 128, and the blinding candidate is masked to the modulus bit length, so a malformed key cannot spend a full signing budget on failed retries. Private-key loading still rejects equal factors and a factor product that does not match the modulus (#46).
-- Native ML-KEM key generation, encapsulation, and decapsulation wipe the named seed, `m`/`kr`, expanded-seed, sponge, and AVX2 scratch buffers, and deterministic key generation can build the keypair in caller-owned storage. The std-derived by-value polynomial helpers still leave `s`, `e`, and `r` copies on the dead stack; that residual is tracked in #52 (#42).
+- Native ML-KEM caller-storage key generation, encapsulation, and decapsulation wipe secret seeds, sponge states, raw and NTT polynomial temporaries, re-encrypted ciphertexts, and scalar Keccak kernel stack state. `kemKeygenInto` and `kemKeyFromSeedInto` build native facade keys in caller-owned storage. By-value APIs retain their ABI argument/return copies (including key material and returned encapsulation/decapsulation outputs), and Debug facade decapsulation copies the key while checking its tagged-union tag (#42).
 - Native certificate key pairing uses bounded DER parsing, returning `InvalidEncoding` for truncated certificates instead of panicking or reading out of bounds.
 - The native DER reader rejects an element whose declared length overruns the
   buffer, and a dispatch element after the version is checked for presence.
