@@ -10,111 +10,381 @@ nothing automatically.
 ## The claim
 
 The libcrypto backends are the reference implementation. `native` is the
-production target, not a development shim: it is held to the same conformance,
-constant-time, fuzzing, and security-review standard, and the independent
-security review is the remaining gate to graduation. AES-128-GCM, AES-256-GCM,
-and ChaCha20-Poly1305 on aarch64 (Linux, macOS) and x86_64 Linux use hardware
-kernels, including OpenSSL's unroll8 EOR3 AES-GCM on aarch64 CPUs with SHA3,
-SVE2 ChaCha20 with radix-2^26 NEON Poly1305 on capable aarch64 Linux CPUs,
-and AVX512F ChaCha20
-and AVX512-IFMA/base-2^26 Poly1305 paths on capable x86_64 CPUs (#12, #17, #21,
-#27, #48, #50). Native SHA-256 uses SHA-NI
-compression on x86_64 Linux when CPUID reports support (#24). Native SHA-384 and
-SHA-512 use ARMv8.2 hardware compression on aarch64 (Linux, macOS) and AVX2+BMI
-compression on x86_64 Linux when runtime CPU and OS feature detection reports
-support (#22, #27). Native P-256 ECDH, public-key derivation, and ECDSA P-256
-base multiplication use AWS-LC's nistz assembly on aarch64 (Linux, macOS) and
-x86_64 Linux; x86_64 selects AVX2 table scans and BMI2/ADX arithmetic at
-runtime. Other targets and key parsing retain std (#20, #26, #27). Native X25519
-uses AWS-LC's s2n-bignum variable-point and fixed-base kernels on aarch64
-(Linux, macOS) and x86_64 Linux; x86_64 selects BMI2/ADX arithmetic at runtime,
-aarch64 selects the high-multiplier-throughput variant on Apple Silicon and
-Neoverse V1/V2/V3, and other targets retain std (#19, #27).
+production target, not a development shim. The independent cross-family
+security review of ref `3527720` is recorded in
+`docs/slop/SECURITY_REVIEW_3527720.md`. Its confirmed findings and residuals
+are fixed. The repository remains incubating: the API is unstable and untagged.
 
-`-Dcrypto-approved-only=true` is an algorithm policy. It is not a FIPS 140-3
-validation claim. Signature verification, key-path code above the primitive, and
-all randomness run outside the linked module.
+Runtime CPU detection lives in `baskingspot/arch` (#52). AES-128-GCM,
+AES-256-GCM, and ChaCha20-Poly1305 use hardware kernels on aarch64 (Linux,
+macOS) and x86_64 Linux. On aarch64, the kernels include OpenSSL's unroll8
+EOR3 AES-GCM kernel on CPUs with SHA3. On aarch64 Linux with SVE2, ChaCha20
+uses the SVE2 `xar` core with a radix-2^26 NEON Poly1305 pass. On x86_64,
+AES-GCM prefers the AVX-512/VAES kernel, then the AWS-LC SSE 6x kernel.
+ChaCha20-Poly1305 prefers the AVX512F/AVX512-IFMA pair, then the base-2^26
+AVX-512 Poly1305, then the AVX2 and SSE stitched kernels (#12, #17, #21, #27,
+#48, #50).
+
+Native SHA-256 uses SHA-NI compression on x86_64 Linux when runtime detection
+reports support (#24). Native SHA-384 and SHA-512 use ARMv8.2 compression on
+aarch64 (Linux, macOS) and AVX2+BMI1+BMI2 compression on x86_64 Linux when
+runtime CPU and OS detection reports support (#22, #27). Native P-256 ECDH,
+public-key derivation, ECDSA P-256 signing, and ECDSA P-256 verification use
+AWS-LC's nistz assembly on aarch64 (Linux, macOS) and x86_64 Linux. x86_64
+selects AVX2 table scans and BMI2/ADX arithmetic at runtime. Other targets
+retain std (#20, #26, #27, #49). Native X25519 uses AWS-LC's s2n-bignum
+variable-point and fixed-base kernels on aarch64 (Linux, macOS) and x86_64
+Linux. x86_64 selects BMI2/ADX arithmetic at runtime. aarch64 selects the
+high-multiplier-throughput variant on Apple Silicon and Neoverse V1/V2/V3.
+Other targets retain std (#19, #27).
+
+On OpenSSL and AWS-LC, `-Dcrypto-approved-only=true` is an algorithm policy.
+It is not a FIPS 140-3 validation claim. Native and BoringSSL reject the
+option at compile time. Signature verification, key-path code above the
+primitive, all randomness, and on OpenSSL the transcript hash and EC key
+construction run outside the linked module.
 
 ## What works, and the evidence
 
-`crypto.sign.verify` handles ECDSA P-256/P-384, RSA-PSS SHA-256, and Ed25519 on
-all five lanes. Every lane uses the strict std Ed25519 verifier, including
-rejection of identity and small-order results.
+`crypto.sign.verify` handles ECDSA P-256/P-384, RSA-PSS SHA-256/384/512,
+and Ed25519 on all five lanes. Every lane uses the strict std Ed25519
+verifier, including rejection of identity and small-order results.
 
-| Surface                                     | Status                          | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | Proven                          | NIST CAVP AES-GCM blocks, the RFC 8439 §2.8.2 example, and a Wycheproof ChaCha20-Poly1305 boundary vector on all five lanes. The native AES-GCM and x86_64 ChaCha20-Poly1305 kernels match std for every length 0..4097 and at 16 KiB, including in-place operation; both aarch64 AES-GCM kernels are also forced independently at every length 0..64 and around 128/256/1024/16384; the aarch64 stitched kernel and the SVE2-selected two-pass composition match std for every length 0..64 plus 128, 255, 256, 1024, 4096, 8192, 8193, 8255, 8704+17, 16383, and 16384, with partial AAD, exact-alias operation, and ciphertext/AAD tamper rejection. AES-GCM also covers 1000-byte AAD with a partial tail. A flipped tag returns `AuthenticationFailed` and zeroes the output; mismatched input and output lengths are rejected before any backend call. `src/fixtures/aead.txtar`, `src/aead_conformance_tests.zig`, `src/chacha20_poly1305_x86_64.zig`, `src/backend/aead_tests.zig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| X25519                                      | Proven                          | RFC 7748 §5.2 and §6.1 vectors, Wycheproof tcId 1, and rejection of every low-order public encoding. Both s2n-bignum variants match std over 64 random scalar/point pairs and public-key recoveries, pass exact-alias tests, and pass on aarch64 and qemu-x86_64 with `-cpu max`; the generic x86 dispatch passes with `-cpu qemu64`. `src/backend/ec_tests.zig`, `src/x25519_s2n_bignum.zig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| P-256 and P-384 ECDH                        | Proven                          | Wycheproof tcId 1 shared secrets on the libcrypto lanes; native P-256 runs tcId 1 and 3-6, off-curve and identity rejection, and a native/libcrypto differential. The nistz variable-point path matches std over 128 random scalar/point pairs, and its fixed-base table driver matches over 64 random scalars; both pass on aarch64 and qemu-x86_64 with `-cpu max` and `-cpu qemu64`. `src/backend/ec_tests.zig`, `src/backend/libcrypto_ec_tests.zig`, `src/p256_nistz.zig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ECDSA P-256 and P-384                       | Proven for the seam             | Deterministic and random signing round-trip and verify, the RFC 6979 A.2.5 P-256/SHA-256 deterministic known-answer vector, and a native/libcrypto differential. Native P-256 ECDSA uses `p256_nistz.baseMulX` on aarch64 and x86_64 Linux (19.5 us on Neoverse-V3, down from 111.8 us). `src/ecdsa.zig`, `src/p256_nistz.zig`, `src/backend/native.zig`, `src/backend/ec_tests.zig`, `src/backend/libcrypto_sign_tests.zig` (#26)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Ed25519                                     | Proven for the seam             | `crypto.sign` constructs keys from raw seeds and raw public keys, extracts public keys, signs, verifies, and advertises the scheme on all five lanes; approved-only libcrypto builds do not advertise it. The RFC 8032 §7.1 TEST 1 vector, deterministic round-trip, wrong-message/wrong-key rejection, PKCS#8 PEM/DER loading, and a native/libcrypto differential pass through the facade. `src/backend/native.zig`, `src/backend/openssl_sign.zig`, `src/backend/ec_tests.zig`, `src/backend/libcrypto_sign_tests.zig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ML-KEM-768 and ML-KEM-1024                  | Proven for the native primitive | NIST ACVP key generation, encapsulation, and decapsulation for both sets, including the FIPS 203 §7.3 implicit-rejection path. The ACVP cases call the native primitive directly; eight random seeds per set match std for key generation, deterministic encapsulation, valid decapsulation, and implicit rejection. The facade has a native/OpenSSL differential and a cross-backend contract test. Painted-stack regressions allocate before painting and snapshot each operation before checking it. Caller-storage primitive cases reject residue from `d`, `z`, `sigma`, the full seed, `m`, both halves of `kr`, complete raw `s`/`e`/`r`/`e1`/`e2` polynomials, NTT(s)/NTT(r), Decompress(m), and decapsulation ciphertexts. By-value cases use the same needles except for documented ABI copies and returned shared secrets. Native facade cases cover `kemKeyFromSeedInto`, by-value `kemKeyFromSeed`, and decapsulation. Documented exclusions are by-value argument/return copies (including keys and returned encapsulation/decapsulation outputs), plus Debug facade decapsulation's tagged-union key copy. The scalar x86_64 200-byte state buffer and scalar ARMv8 16-byte offload slot are wiped in assembly. The AVX2 and scalar x86_64 kernels and the scalar ARMv8 kernel match the portable permutation. `src/fixtures/mlkem_acvp.txtar`, `SecretKey.fromBytes` enforces the FIPS 203 section 7.3 canonical `dk_PKE` and `H(ek)` checks (#55). `src/mlkem_native.zig`, `src/backend/native_mlkem_acvp_tests.zig`, `src/backend/native_mlkem_tests.zig`, `src/backend/kem_contract_tests.zig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ML-DSA-44, ML-DSA-65, ML-DSA-87             | Partial                         | One valid and one invalid ACVP verification vector per set, with the vector's context, through `crypto.mldsa.verifyWithContext` on every lane. Native uses an in-tree constant-time implementation (`src/mldsa_native.zig`) over `src/mlkem_keccak.zig` and `stdx.ct` that matches `std.crypto.sign.mldsa` bit-for-bit on deterministic/fixed-noise signing across all three sets and passes Valgrind `memcheck` with 0 errors. Context-bound signing round-trips and rejects a changed context. Signing hedges, so no byte-exact ACVP sigGen evidence. Painted-stack regressions paint 512 KiB below the stack pointer and run noinline `signWithContext` and `publicKeyFromSeed` for every set, rejecting the seed, `K`, and every aligned 64-byte window of raw `s1`, NTT(s1), NTT(s2), and NTT(t0); removing the caller-owned key wipe fails the probe. `src/mldsa_native.zig`, `src/fixtures/mldsa_acvp.txtar`, `src/backend/mldsa_acvp_tests.zig`, `src/backend/mldsa_tests.zig` (#30, #53)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| SHA-256, SHA-384, and SHA-512               | Proven                          | 19 NIST CAVP byte-oriented vectors, plus a differential against `std.crypto.hash.sha2` for lengths 0..300, 4 KiB, and 64 KiB, split updates, copy semantics, and HMAC/HKDF across all lanes (including `Sha512` on native and libcrypto). The SHA-256 differential and dispatch tests pass under qemu-x86_64 with `-cpu max` (SHA-NI) and `-cpu qemu64` (std fallback). `src/fixtures/sha2_cavp.txtar`, `src/sha2_conformance_tests.zig`, `src/backend/sha2_tests.zig`, `src/sha2.zig`, `src/sha2_native.zig` (#36)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Native DER, PEM, cert, and RSA parsers      | Proven                          | Safe-mode Zig fuzzing covers variable-length inputs through 8192 bytes, the PEM decoder's DER capacity; generated encrypted-PKCS#8 armor reaches 10999-byte PEM inputs at that full decode capacity. Raw DER, clear and encrypted PEM, PBES2/PBKDF2 nesting, X.509 certificate pairing with valid P-256 and RSA fixture keys, the certificate SPKI walk, and RSA public-key DER all receive attacker-shaped bytes. The corpus includes EC, Ed25519, RSA-2048/3072, certificate, one-iteration PBES2, over-limit-work-factor, and malformed-parameter fixtures. Certificate DER has no smaller parser-specific cap than the reader's u32 offset bound and is fuzzed to the practical 8192-byte bound, not to 4 GiB. A 100,666-run local pass in 148.5 s produced no panic or out-of-bounds access, and each x86_64 and aarch64 CI lane runs `just fuzz 100k`. `src/backend/native_key_loader.zig`, `src/backend/native_key_loader_tests.zig`, `src/backend/native_fuzz_tests.zig` (#35)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Constant-time memcheck                      | Proven for covered paths        | Linux Valgrind memcheck (`just memcheck`, x86_64 and aarch64 CI) runs `stdx.ct.classify` over secret inputs to native AES-128/256-GCM, ChaCha20-Poly1305 (the stitched path; the SVE2 core and the two-pass composition are not Valgrind-covered because Valgrind clears HWCAP2), X25519 s2n-bignum, ML-KEM-768/1024 decapsulation and implicit rejection, ML-DSA-44/65/87 signing (`src/mldsa_native.zig`), P-256 nistz Booth recoding, table selection, and fixed-base scalar multiplication, ECDSA P-256 deterministic signing, RSA-PSS blinded private exponentiation (`src/ff.zig`), and PBES2 AES-128/256-CBC decryption (`src/aes_ct.zig`) + PKCS#7 unpadding with 0 errors and 0 leaks. Audited `std.crypto` primitives: P-384 and Ed25519 scalar multiplication loops pass with 0 secret branches (only public `rejectIdentity` checks lack `declassify` in std). Variable-point P-256 ECDH is covered by a classified test; one narrow suppression covers the exceptional-case equality/infinity branch inherited from AWS-LC `point_add` (#57). `src/ct_memcheck_tests.zig`, `src/aes_ct.zig`, `src/ecdsa.zig`, `src/ff.zig`, `src/mldsa_native.zig`, `src/p256_nistz.zig` (#26, #28, #29, #30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Entropy                                     | Proven                          | The production-grade OS CSPRNG through libc `arc4random_buf` where available or Linux `getrandom` (libc wrapper or syscall); unsupported targets fail at compile time. We trust kernel initialization and the OS CSPRNG's health design rather than adding userspace SP 800-90B-style checks: `arc4random_buf` cannot report failure, `getrandom` with flags=0 waits for initialization, short reads and `EINTR` are retried, and every other `getrandom` error panics, so entropy failure is fail-closed. No homegrown statistical test is presented as a startup or continuous health test. `src/entropy.zig`, `just test-entropy-unsupported` (#34, #44)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| RSA                                         | Proven for the seam             | Native RSA-PSS signing and verification plus PKCS#1 v1.5 verification with SHA-256/384/512; 2048/3072-bit sign/verify and 2048-4096-bit verification. Twenty-four representative Wycheproof cases, wrong-key/message/tag controls, and native/libcrypto PSS cross-verification. The private operation is fixed-width and blinded; an independent Opus 5.5 timing review found no secret-dependent branches in signing and confirmed the blinding construction. It found that the load-time Miller-Rabin and `e*d` checks branched on key bits; those checks were removed in favor of the two-attempt bound, which restores a 7 ms 2048-bit key load (#33). `src/rsa.zig`, `src/rsa_wycheproof.zig`, `src/backend/native.zig`, `src/backend/libcrypto_sign_tests.zig`. #10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Encrypted PEM                               | Proven                          | PBES2/PBKDF2 encrypted PKCS#8 PEM decrypts on native and the libcrypto backends; the native parser supports HMAC-SHA1/224/256/384/512 and constant-time bitsliced AES-128/256-CBC (`src/aes_ct.zig`) with constant-time PKCS#7 unpadding, and the fixture signs after loading. Every facade lane parses the bounded PEM/DER parameters before provider dispatch and rejects a zero or greater-than-1,000,000 iteration count, malformed PBES2 parameters, or a non-PBKDF2 KDF with `InvalidDer`; 1,000,001-iteration, malformed-params, and scrypt fixtures reject without key derivation. `privateKeyFromDer` accepts no encrypted PKCS#8 DER on any lane because it has no password argument. `src/aes_ct.zig`, `src/backend/encrypted_key.zig`, `src/backend/native_key_loader.zig`, `src/backend/ec_tests.zig` (#29, #43)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Native AEAD performance                     | Partial                         | AES-128 and AES-256 on aarch64 cache the expanded key and both GHASH table layouts in the native `AeadContext`. With SHA3, unroll8 is selected at 512 bytes and above; smaller records and AES+PMULL CPUs without SHA3 retain the 4x kernel. On Neoverse-V3, native/OpenSSL seal and open read: AES-128 550/745 and 559/716 ns at 4 KiB, 1933/2689 and 1938/2568 at 16 KiB; AES-256 653/849 and 659/811 at 4 KiB, 2315/3099 and 2323/2943 at 16 KiB. OpenSSL's default does not enable unroll8 on V3; the forced-kernel comparison is below. ChaCha20-Poly1305 reads 2387/2392 ns at 4 KiB from 2393/2394, and 8896/8899 at 16 KiB from 8830/8840 on Neoverse-V3. Linux SVE2 hosts select OpenSSL's SVE2 `xar` ChaCha core with the NEON Poly1305 pass at 4 KiB and above, putting the 16 KiB default-path comparison within 0.7%; other hosts retain the stitched kernel. Neoverse-N2 has not been re-measured with this dispatch (#48). On x86_64, AES-GCM prefers OpenSSL 3.5.9's AVX-512/VAES kernel when CPUID and OS ZMM-state detection allow it, then the AWS-LC SSE 6x kernel with AES-NI, PCLMULQDQ, MOVBE, SSSE3, and AVX. The SSE composition keeps the cached H table by pointer and uses OpenSSL's batched GHASH plus a four-block CTR tail. ChaCha20-Poly1305 prefers OpenSSL's AVX512F ChaCha20 and AVX512-IFMA Poly1305 kernels when AVX512F/VL/BW/DQ/IFMA, AVX2 and XCR0 ZMM state are available, then the base-2^26 AVX-512 Poly1305, then the AVX2 and SSE stitched kernels. Caching the expanded AES key and H table in the native x86 `AeadContext` removes the per-call setup. On AMD EPYC 9V74 with AVX-512, AES-128 reads 431/491 ns seal and 433/487 open at 4 KiB, and AES-256 493/541 and 493/552; on Xeon 6973P-C, AES-128 254/307 and 249/305, and AES-256 306/341 and 299/344. A CI VM without AVX-512 runs the SSE path at AES-128 1363/1280 (6.5% behind) and AES-256 1465/1354 (8%) at 4 KiB; Zen 3 SSE is 1258/1150 (9%). With the base-2^26 Poly1305, ChaCha reads 1427/1366 at 4 KiB on Zen 4 (4.5% behind) and 5214/4591 at 16 KiB (13.5%); the IFMA path on Emerald Rapids reads 4717/5042 seal and 4767/5067 open at 16 KiB, ahead of OpenSSL. Zen 4 has not been re-measured with IFMA. The SSE AES path was 6.5-9% behind at 4 KiB before the batched-tail change and has not been re-measured on a no-AVX-512 host. #12, #17, #21 |
-| Native SHA-384 performance                  | Partial                         | At parity on aarch64 with SHA-512 support: 16 KiB reads 12824 ns against OpenSSL 12812. On x86_64 the AVX2 path is at parity on the same Zen 3 host: 21326 against 21787 ns. No CI machine exposes SHA512-NI, so that path is not shipped and the gap on SHA512-NI hardware is unmeasured. #22                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Native PQC performance                      | Partial                         | Same-host Neoverse-V3 medians: ML-KEM-768 keygen/encapsulate/decapsulate improved from 23.3/14.2/20.1 to 19.5/10.0/14.2 us native against 22.0/11.2/17.2; ML-KEM-1024 improved from 36.4/21.1/29.4 to 30.9/15.3/21.2 against 32.5/14.6/22.4. On Neoverse-N2, ML-KEM-768 keygen/encapsulate/decapsulate read 27.6/14.8/21.2 us against 30.8/16.8/25.7; ML-KEM-1024 reads 43.6/21.9/30.9 against 45.7/21.9/33.5. Emerald Rapids ML-KEM-1024 reads 58.6/18.9/28.6 against 60.6/29.6/42.3. The Neoverse-V3 ML-KEM-1024 encapsulate remains 15.3/14.6 us, 5% behind. ML-DSA-65 sign/verify remains faster than OpenSSL. `just bench` and `just bench-openssl` in one job. #18, #23                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Native P-256 ECDH performance               | Proven                          | At parity or better on the gate hosts: aarch64 Neoverse-V3 37869/42713 ns, x86 Ice Lake 50331/58298 ns. The nistz path passes the native, baseline, and emulated x86_64 suites; the measured table retains the pre-#20 std numbers. #20                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Native SHA-256 performance                  | Proven                          | At parity on aarch64: 4 KiB 2004/1977 ns. After the SHA-NI kernel, the Zen 3 CI job reads 2614/2649 ns at 4 KiB and 10331/10360 at 16 KiB; the Zen 5 gate job reads 2322/2317 and 9132/9050. #24                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Native X25519 performance                   | Proven                          | Same-host native/OpenSSL: development host 22200/31646 ns; x86 Zen 3 gate 27889/36008; aarch64 Neoverse-N2 gate 32156/37778. Native is faster on all three. #19                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Native AES key schedule                     | Proven                          | The aarch64 and x86_64 paths use the AWS-LC hardware schedules without secret-indexed table lookups. FIPS 197 Appendix A.1 and A.3 round keys and block vectors pass. `src/asm/aes_gcm_armv8.S`, `src/aes_gcm_armv8.zig`, `src/asm/aes_gcm_x86_64.S`, `src/aes_gcm_x86_64.zig`, `src/aes_gcm_native.zig`. #15                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Security audit                              | Reviewed                        | An independent cross-family review of the settled main (ref 3527720) covered five surfaces with two model families each; see `docs/slop/SECURITY_REVIEW_3527720.md`. No memory-safety, authentication, FIPS/RFC conformance, or peer-reachable constant-time defect was found. The confirmed defects (ECDSA non-canonical DER, `der.parseU32` sign padding, RSA zero-padded modulus, libcrypto PBES2 preflight bypass via oversized DER, libcrypto key policy and verify divergence) and the stack-residue fixes landed in d1f32e9. The review residuals #53-#57 were fixed: ML-DSA caller-storage signing and stack wipe (#53), AEAD context storage and temporaries (#54), ML-KEM FIPS 203 section 7.3 load checks (#55), x86_64 ChaCha kernel frame wipe (#56), and classified P-256 ECDH memcheck coverage with a narrow suppression for the inherited AWS-LC exceptional-case branch (#57). The earlier `security-audit` runner passes ran with the wrong toolchain (Zig 0.16.0 against a 0.17 repo) and a sandbox too small to build the package; their source-only findings are superseded by this review.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+### AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 — Proven
 
-## Measured parity
+NIST CAVP AES-GCM blocks, the RFC 8439 §2.8.2 example, and a Wycheproof
+ChaCha20-Poly1305 boundary vector run on all five lanes. Native AES-GCM and
+x86_64 ChaCha20-Poly1305 match std for every length 0..4097 and at 16 KiB,
+including in-place operation. Both aarch64 AES-GCM kernels are forced
+independently at lengths 0..64, 127..129, 255..257, 1023..1025, and
+16383..16385. The aarch64 stitched and SVE2 two-pass compositions match std
+for lengths 0..64, 128, 255, 256, 1024, the 4096 threshold, 8193, 8255,
+8704+17, 16383, and 16384. Those tests cover AAD lengths 0, 1, 15, 16, 17, 31,
+32, and 33, exact-alias operation at selected sizes, and ciphertext/AAD tamper
+rejection. The SVE2 core is forced against NEON at vector and remainder
+lengths including 8192. AES-GCM also covers 1000-byte AAD with a partial tail.
+A flipped tag returns `AuthenticationFailed` and zeroes the output. Mismatched
+input and output lengths are rejected before any backend call. Evidence:
+`src/fixtures/aead.txtar`, `src/aead_conformance_tests.zig`,
+`src/aes_gcm_native.zig`, `src/aes_gcm_armv8.zig`,
+`src/chacha20_poly1305_armv8.zig`, `src/chacha20_poly1305_x86_64.zig`,
+`src/backend/aead_tests.zig`.
 
-Medians from `just bench` and `just bench-openssl`. The aarch64 column is
-three 250 ms runs on the development host, except the AES-GCM rows which come
-from the one-second #50 comparison. The two x86_64 columns are single
-CI jobs on one host each, so the native and OpenSSL numbers in a column are
-directly comparable: SSE on Zen 3 and AVX-512 on Zen 5.
+### X25519 — Proven
 
-| Row                            |             aarch64 native / OpenSSL |                     x86_64 SSE (Zen 3) |       x86_64 AVX-512 (Zen 5, AES pre-cache) |
-| ------------------------------ | -----------------------------------: | -------------------------------------: | ------------------------------------------: |
-| AES-128-GCM seal, 4 KiB        |                         550 / 745 ns |                         1189 / 1150 ns |                                358 / 296 ns |
-| AES-128-GCM open, 4 KiB        |                         559 / 716 ns |                         1178 / 1139 ns |                                359 / 303 ns |
-| AES-128-GCM seal, 16 KiB       |                       1933 / 2689 ns |                         4076 / 4049 ns |                                871 / 831 ns |
-| AES-256-GCM seal, 4 KiB        |                         653 / 849 ns |                         1287 / 1242 ns |                                403 / 334 ns |
-| ChaCha20-Poly1305 seal, 4 KiB  |                       2610 / 2395 ns |                         1894 / 2212 ns |                    1789 / 1197 ns (pre-#21) |
-| ChaCha20-Poly1305 seal, 16 KiB |                       8894 / 8835 ns |                                      - |                                           - |
-| SHA-256, 4 KiB                 |                       2004 / 1977 ns |                         2620 / 2650 ns |                              2322 / 2317 ns |
-| SHA-384, 16 KiB                |                     12824 / 12812 ns |                       21746 / 21798 ns |                            15982 / 15544 ns |
-| X25519                         |                     22200 / 31646 ns |                       27847 / 35993 ns |                    not re-measured on Zen 5 |
-| P-256 ECDH                     |                     37869 / 42713 ns |                       50912 / 58687 ns |                 109476 / 39705 ns (pre-#20) |
-| ECDSA P-256 sign               |                    19516 / 111513 ns |                     181818 / 182649 ns |                          121378 / 122127 ns |
-| ML-KEM-768 encap/decap         |    10008 / 14188 vs 11162 / 17205 ns |      14586 / 20724 vs 22644 / 34117 ns | 19126 / 29069 vs 17028 / 25978 ns (pre-#23) |
-| ML-KEM-1024 encap/decap        |    15347 / 21156 vs 14572 / 22414 ns |      20581 / 43576 vs 29656 / 44491 ns | 25268 / 37871 vs 22375 / 34116 ns (pre-#23) |
-| ML-DSA-65 sign/verify          | 383944 / 60908 vs 782035 / 128234 ns | 458775 / 111724 vs 1314800 / 210208 ns |       401904 / 130620 vs 964503 / 161385 ns |
+RFC 7748 §5.2 and §6.1 vectors, Wycheproof tcId 1, and rejection of every
+low-order public encoding pass. Both s2n-bignum variants match std over 64
+random scalar/point pairs and public-key recoveries. They pass exact-alias
+tests and pass on aarch64 and qemu-x86_64 with `-cpu max`. The generic x86
+dispatch passes with `-cpu qemu64`. Evidence: `src/backend/ec_tests.zig`,
+`src/x25519_s2n_bignum.zig`.
 
-The aarch64 AES-GCM path caches the expanded key and both H tables once per context, takes OpenSSL 3.5.9's unroll8 EOR3 kernel at 512 bytes and above when SHA3 is present, and retains the 4x kernel below that cutoff or without SHA3. The measured cached-kernel crossover is 256 bytes for seal and between 256 and 384 bytes for open; 512 leaves margin for noise. OpenSSL's default armcap allowlist omits Neoverse-V3, so its default column above uses the 4x kernel. With `OPENSSL_armcap=0x79fd` forcing OpenSSL's unroll8, native/forced-OpenSSL seal and open read: AES-128 550/566 and 559/572 ns at 4 KiB, 1933/1947 and 1938/1951 at 16 KiB; AES-256 653/660 and 659/661 at 4 KiB, 2315/2322 and 2323/2324 at 16 KiB. Native is at parity to 3% ahead in all eight kernel-for-kernel cases. Small-record native/default seal and open medians are 79/82 and 85/85 ns at 0 bytes, 87/101 and 95/102 at 16, 88/106 and 98/106 at 64, 100/116 and 104/111 at 128, 119/151 and 125/151 at 256, and 210/264 and 229/257 at 1024. Neoverse-N2 enables OpenSSL unroll8 by default, but has not been re-measured with this cache (#50). SHA-384 is at parity. ChaCha20-Poly1305 selects the SVE2 two-pass kernel at 4 KiB and above on Linux SVE2 hosts and retains stitching elsewhere. On V3 it reads 2387/2392 ns at 4 KiB against default OpenSSL's 2393/2394, and 8896/8899 ns at 16 KiB against 8830/8840, within 0.7%; sizes below 4 KiB keep the stitched kernel and were not re-measured. N2 has not been re-measured (#48). On x86_64 the SHA-384 AVX2
-path is at parity on the Zen 3 host and 2.8% behind on Zen 5; no CI machine
-exposes SHA512-NI, so that path is not shipped (#22). SHA-256 is at parity on
-both x86 hosts with SHA-NI. The SSE AEAD path is 9-11% behind at 4 KiB and at
-parity at 16 KiB on Zen 3; on a VM without AVX-512 it reads 6.5-9% behind at
-4 KiB. The cached AVX-512 AES path is faster than OpenSSL at 4 KiB on both
-post-cache gate jobs (Zen 4 431/491, Xeon 6973P-C 254/307). ChaCha is at or
-ahead at 4 KiB on the Xeon job but 12-14% behind at 16 KiB on Zen 4, and about
-6% ahead at 16 KiB on Emerald Rapids with the IFMA Poly1305; the base-2^26 path is 13.5% behind on Zen 4. The SSE AES path is 6.5-9% behind at 4 KiB. P-256 and X25519 are at parity or
-better on the gate hosts (P-256 aarch64 37.9/42.7 us, x86 50.3/58.3 us; X25519
-22.2/31.6 us on the development host, 27.9/36.0 on Zen 3, 32.2/37.8 on
-Neoverse-N2). On Neoverse-V3, ML-KEM-1024 key generation and decapsulation are
-ahead of OpenSSL and encapsulation is within 6% (#23).
+### P-256 and P-384 ECDH — Proven
+
+Wycheproof tcId 1 shared secrets run on the libcrypto lanes. Native P-256
+runs tcId 1 and 3-6, rejects off-curve and identity points, and checks a
+native/libcrypto differential. The nistz variable-point path matches std over
+128 random scalar/point pairs. The fixed-base table driver matches over 64
+random scalars. Both pass on aarch64 and qemu-x86_64 with `-cpu max` and
+`-cpu qemu64`. Evidence: `src/backend/ec_tests.zig`,
+`src/backend/libcrypto_ec_tests.zig`, `src/p256_nistz.zig`.
+
+### ECDSA P-256 and P-384 — Proven for the seam
+
+Deterministic and random signing round-trip and verification pass across the
+facade. The RFC 6979 A.2.5 P-256/SHA-256 vector and a native/libcrypto
+differential pass. Native P-256 ECDSA uses `p256_nistz.baseMulX` for signing
+and `p256_nistz.doubleScalarMulX` for verification on aarch64 and x86_64
+Linux (#26, #49). Signing reads 19.5 us on Neoverse-V3, down from 111.8 us.
+Verification reads 50.1/49.9 us on V3, 66.8/64.4 us on N2, and 46.5/42.9 us
+on EPYC 9V45 (native/OpenSSL). Evidence: `src/ecdsa.zig`,
+`src/p256_nistz.zig`, `src/backend/native.zig`, `src/backend/ec_tests.zig`,
+`src/backend/libcrypto_sign_tests.zig`.
+
+### Ed25519 — Proven for the seam
+
+`crypto.sign` constructs keys from raw seeds and raw public keys, extracts
+public keys, signs, verifies, and advertises the scheme on all five lanes.
+Approved-only libcrypto builds do not advertise it. Native signing uses the
+in-tree constant-time fixed-base comb in `src/ed25519.zig` with a 32x8 Niels
+table (#47). Verification uses the strict std verifier on every lane. The RFC
+8032 §7.1 TEST 1 vector, deterministic round-trip, wrong-message and wrong-key
+rejection, PKCS#8 PEM/DER loading, a native/libcrypto differential, and
+Valgrind memcheck for key generation and signing pass. Evidence:
+`src/backend/native.zig`, `src/backend/openssl_sign.zig`, `src/ed25519.zig`,
+`src/backend/ec_tests.zig`, `src/backend/libcrypto_sign_tests.zig`.
+
+### ML-KEM-768 and ML-KEM-1024 — Proven for the native primitive
+
+NIST ACVP key generation, encapsulation, and decapsulation cover both sets,
+including the FIPS 203 §7.3 implicit-rejection path. The ACVP cases call the
+native primitive directly. Eight random seeds per set match std for key
+generation, deterministic encapsulation, valid decapsulation, and implicit
+rejection. The facade has a native/OpenSSL differential and a cross-backend
+contract test.
+
+Painted-stack regressions allocate before painting and snapshot each operation
+before checking it. Caller-storage primitive cases reject residue from `d`,
+`z`, `sigma`, the full seed, `m`, both halves of `kr`, complete raw
+`s`/`e`/`r`/`e1`/`e2` polynomials, NTT(s)/NTT(r), Decompress(m), and
+decapsulation ciphertexts. By-value cases use the same needles except for
+documented ABI copies and returned shared secrets. Native facade cases cover
+`kemKeyFromSeedInto`, by-value `kemKeyFromSeed`, and decapsulation. Documented
+exclusions are by-value argument/return copies (including keys and returned
+encapsulation/decapsulation outputs), plus Debug facade decapsulation's
+tagged-union key copy. The scalar x86_64 200-byte state buffer and scalar
+ARMv8 16-byte offload slot are wiped in assembly. The AVX2 and scalar x86_64
+kernels and the scalar ARMv8 kernel match the portable permutation.
+`SecretKey.fromBytes` enforces the FIPS 203 section 7.3 canonical `dk_PKE` and
+`H(ek)` checks (#55). Evidence: `src/fixtures/mlkem_acvp.txtar`,
+`src/mlkem_native.zig`, `src/backend/native_mlkem_acvp_tests.zig`,
+`src/backend/native_mlkem_tests.zig`, `src/backend/kem_contract_tests.zig`.
+
+### ML-DSA-44, ML-DSA-65, ML-DSA-87 — Partial
+
+One valid and one invalid ACVP verification vector per set run with the
+vector's context through `crypto.mldsa.verifyWithContext` on every lane.
+Native uses an in-tree constant-time implementation (`src/mldsa_native.zig`)
+over `src/mlkem_keccak.zig` and `stdx.ct`. It matches
+`std.crypto.sign.mldsa` bit-for-bit on deterministic/fixed-noise signing
+across all three sets and passes Valgrind memcheck with 0 errors.
+Context-bound signing round-trips and rejects a changed context. Signing
+hedges, so byte-exact ACVP sigGen evidence does not exist.
+
+Painted-stack regressions paint 512 KiB below the stack pointer and run
+noinline `signWithContext` and `publicKeyFromSeed` for every set. They reject
+the seed, `K`, and every aligned 64-byte window of raw `s1`, NTT(s1), NTT(s2),
+and NTT(t0). Removing the caller-owned key wipe fails the probe. Evidence:
+`src/mldsa_native.zig`, `src/fixtures/mldsa_acvp.txtar`,
+`src/backend/mldsa_acvp_tests.zig`, `src/backend/mldsa_tests.zig` (#30, #53).
+
+### SHA-256, SHA-384, and SHA-512 — Proven
+
+19 NIST CAVP byte-oriented vectors cover SHA-256 (9) and SHA-384 (10). A
+differential against `std.crypto.hash.sha2` covers SHA-256, SHA-384, and
+SHA-512 for lengths 0..300, 4 KiB, and 64 KiB. It also covers split updates,
+copy semantics, and HMAC/HKDF across all lanes. `Sha512` is exposed on native
+and libcrypto. The SHA-256 differential and dispatch tests pass under
+qemu-x86_64 with `-cpu max` (SHA-NI) and `-cpu qemu64` (std fallback).
+Evidence: `src/fixtures/sha2_cavp.txtar`, `src/sha2_conformance_tests.zig`,
+`src/backend/sha2_tests.zig`, `src/sha2.zig`, `src/sha2_native.zig` (#36).
+
+### Native DER, PEM, certificate, and RSA parsers — Proven
+
+Safe-mode Zig fuzzing covers variable-length inputs through 8192 bytes, the
+PEM decoder's DER capacity. Generated encrypted-PKCS#8 armor reaches
+10999-byte PEM inputs at that full decode capacity. Raw DER, clear and
+encrypted PEM, PBES2/PBKDF2 nesting, X.509 certificate pairing with valid
+P-256 and RSA fixture keys, the certificate SPKI walk, public-key SPKI/PEM
+loaders, and RSA public-key DER all receive attacker-shaped bytes. The corpus
+includes EC, Ed25519, RSA-2048/3072, certificate, one-iteration PBES2,
+over-limit-work-factor, and malformed-parameter fixtures. Certificate DER has
+no smaller parser-specific cap than the reader's u32 offset bound. It is
+fuzzed to the practical 8192-byte bound, not to 4 GiB. Every x86_64 and
+aarch64 CI lane runs `just fuzz 100k`. The `9f661b9` job completed 100,807
+runs on x86_64 and 100,947 on aarch64 with no panic or out-of-bounds access.
+Evidence: `src/backend/native_key_loader.zig`,
+`src/backend/native_key_loader_tests.zig`, `src/backend/native_fuzz_tests.zig`
+(#35).
+
+### Constant-time memcheck — Proven for covered paths
+
+Linux Valgrind memcheck (`just memcheck`, x86_64 and aarch64 CI) runs
+`stdx.ct.classify` over secret inputs. Covered paths are native
+AES-128/256-GCM, the ChaCha20-Poly1305 stitched path, X25519 s2n-bignum,
+ML-KEM-768/1024 decapsulation and implicit rejection, ML-DSA-44/65/87
+signing, P-256 nistz Booth recoding, table selection, fixed-base scalar
+multiplication, ECDSA P-256 deterministic signing, RSA-PSS blinded private
+exponentiation (`src/ff.zig`), and PBES2 AES-128/256-CBC decryption plus
+PKCS#7 unpadding (`src/aes_ct.zig`). Runs report 0 errors and 0 leaks.
+Valgrind clears HWCAP2, so the SVE2 ChaCha core and two-pass composition are
+not memcheck-covered. The classified suite covers variable-point P-256 ECDH.
+One narrow suppression covers the exceptional-case equality/infinity branch
+inherited from AWS-LC `point_add` (#57).
+
+Audited `std.crypto` primitives: P-384 scalar multiplication has no secret
+branches in the loop. Only public `rejectIdentity` checks lack `declassify`
+in std. Native Ed25519 key generation and signing are covered by a classified
+test. Verification uses std. Evidence: `src/ct_memcheck_tests.zig`,
+`src/aes_ct.zig`, `src/ecdsa.zig`, `src/ff.zig`, `src/mldsa_native.zig`,
+`src/p256_nistz.zig`, `src/valgrind.supp` (#26, #28, #29, #30, #57).
+
+### Entropy — Proven
+
+The OS CSPRNG is `arc4random_buf` where libc provides it, or Linux `getrandom`
+(libc wrapper or syscall). Unsupported targets fail at compile time. The
+implementation trusts kernel initialization and the OS CSPRNG health design.
+It does not add userspace SP 800-90B-style checks: `arc4random_buf` cannot
+report failure, `getrandom` with flags=0 waits for initialization, short reads
+and `EINTR` are retried, and every other `getrandom` error panics. Entropy
+failure is fail-closed. No homegrown statistical test is presented as a
+startup or continuous health test. Evidence: `src/entropy.zig`,
+`just test-entropy-unsupported` (#34, #44).
+
+### RSA — Proven for the seam
+
+Native RSA-PSS signing and verification plus PKCS#1 v1.5 verification support
+SHA-256/384/512. Signing and verification cover 2048 and 3072-bit moduli.
+Verification covers 2048-4096-bit moduli. Twenty-four representative
+Wycheproof cases, wrong-key and wrong-message controls, and native/libcrypto PSS
+cross-verification pass. The private operation is fixed-width and blinded. An
+independent Opus 5.5 timing review found no secret-dependent branches in
+signing and confirmed the blinding construction. It found that load-time
+Miller-Rabin and `e*d` checks branched on key bits. Those checks were removed
+in favor of the two-attempt bound, which restores a 7 ms 2048-bit key load
+(#33). Evidence: `src/rsa.zig`, `src/rsa_wycheproof.zig`,
+`src/backend/native.zig`, `src/backend/libcrypto_sign_tests.zig` (#10).
+
+### Encrypted PEM — Proven
+
+PBES2/PBKDF2 encrypted PKCS#8 PEM decrypts on native and the libcrypto
+backends. The native parser supports HMAC-SHA1/224/256/384/512 and
+constant-time bitsliced AES-128/256-CBC (`src/aes_ct.zig`) with constant-time
+PKCS#7 unpadding. The fixture signs after loading. Every facade lane parses
+the bounded PEM/DER parameters before provider dispatch. It rejects a zero or
+greater-than-1,000,000 iteration count, malformed PBES2 parameters, or a
+non-PBKDF2 KDF with `InvalidDer`. The 1,000,001-iteration, malformed-params,
+and scrypt fixtures reject without key derivation. `privateKeyFromDer`
+accepts no encrypted PKCS#8 DER on any lane because it has no password
+argument. Evidence: `src/aes_ct.zig`, `src/backend/encrypted_key.zig`,
+`src/backend/native_key_loader.zig`, `src/backend/ec_tests.zig` (#29, #43).
+
+### Native AES key schedule — Proven
+
+The aarch64 and x86_64 paths use the AWS-LC hardware schedules without
+secret-indexed table lookups. FIPS 197 Appendix A.1 and A.3 round keys and
+block vectors pass. Evidence: `src/asm/aes_gcm_armv8.S`,
+`src/aes_gcm_armv8.zig`, `src/asm/aes_gcm_x86_64.S`,
+`src/aes_gcm_x86_64.zig`, `src/aes_gcm_native.zig` (#15).
+
+### scute CLI — Built and installed
+
+`src/main.zig` and `src/scute_speed.zig` implement the native command-line
+tool. `zig build` installs `zig-out/bin/scute`. `nix/package.nix` builds the
+same binary, and `just package` runs it in the sandbox. On Linux the binary
+is static and has no libc dependency. The tool always links the native
+backend and ignores `-Dcrypto`. `just check-scute` builds the binary and runs
+`scute info`. No committed per-command CLI tests exist.
+
+### Security audit — Reviewed
+
+An independent cross-family review of the settled main at ref `3527720`
+covered five surfaces with two model families each. See
+`docs/slop/SECURITY_REVIEW_3527720.md`. It found no memory-safety,
+authentication, FIPS/RFC conformance, or peer-reachable constant-time defect.
+The confirmed defects were ECDSA non-canonical DER, `der.parseU32` sign
+padding, RSA zero-padded modulus, libcrypto PBES2 preflight bypass via
+oversized DER, and libcrypto key policy and verify divergence. The
+stack-residue fixes landed in `d1f32e9`.
+
+Review residuals #53-#57 were fixed: ML-DSA caller-storage signing and stack
+wipe (#53), AEAD context storage and temporaries (#54), ML-KEM FIPS 203
+section 7.3 load checks (#55), x86_64 ChaCha kernel frame wipe (#56), and
+classified P-256 ECDH memcheck coverage with a narrow suppression (#57). The
+review predates the arch detection switch (#52, reviewed in its PR) and the
+scute tool. No independent review of the current revision ran. The earlier
+`security-audit` runner passes used Zig 0.16.0 against a 0.17 repository and a
+sandbox too small to build the package. Their source-only findings are
+superseded by this review.
+
+## Measured performance
+
+Medians from `just bench` and `just bench-openssl` on the same host. The
+Neoverse-V3 column is three 250 ms runs on the development host. The
+Neoverse-N2 and EPYC 9V45 columns are single CI runs from `9f661b9`, with
+native and OpenSSL in one job. Values are native/OpenSSL nanoseconds, lower is
+better. ML-KEM rows are encapsulate/decapsulate native vs OpenSSL. ML-DSA
+rows are sign/verify native vs OpenSSL.
+
+| Row                            |         aarch64 V3 native/OpenSSL |          aarch64 N2 native/OpenSSL |   x86_64 EPYC 9V45 native/OpenSSL |
+| ------------------------------ | --------------------------------: | ---------------------------------: | --------------------------------: |
+| AES-128-GCM seal, 4 KiB        |                         541 / 747 |                         955 / 1045 |                         224 / 262 |
+| AES-128-GCM open, 4 KiB        |                         546 / 715 |                         969 / 1057 |                         242 / 280 |
+| AES-128-GCM seal, 16 KiB       |                       1925 / 2689 |                        3603 / 3691 |                         682 / 719 |
+| AES-256-GCM seal, 4 KiB        |                         641 / 848 |                        1116 / 1203 |                         270 / 311 |
+| AES-256-GCM open, 4 KiB        |                         647 / 810 |                        1110 / 1190 |                         288 / 315 |
+| AES-256-GCM seal, 16 KiB       |                       2303 / 3099 |                        4232 / 4316 |                         796 / 853 |
+| ChaCha20-Poly1305 seal, 4 KiB  |                       2385 / 2392 |                        3550 / 3607 |                        919 / 1100 |
+| ChaCha20-Poly1305 seal, 16 KiB |                       8900 / 8837 |                      13399 / 13371 |                       3302 / 3488 |
+| SHA-256, 4 KiB                 |                       2003 / 1978 |                        1952 / 1932 |                       2001 / 2105 |
+| SHA-384, 16 KiB                |                     12820 / 12820 |                      12462 / 12455 |                     13435 / 14321 |
+| X25519                         |                     22234 / 31733 |                      32166 / 37759 |                     16737 / 24498 |
+| P-256 ECDH                     |                     36318 / 41480 |                      47731 / 53414 |                     29874 / 35222 |
+| ECDSA P-256 sign               |                    19478 / 111993 |                     25377 / 143138 |                    20190 / 106827 |
+| ECDSA P-256 verify             |                     50068 / 49929 |                      66813 / 64445 |                     46459 / 42872 |
+| Ed25519 sign                   |                     14213 / 19422 |                      16281 / 23039 |                     11265 / 19408 |
+| ML-KEM-768 encap/decap         |     8988 / 13062 vs 11163 / 17219 |     13761 / 19838 vs 16784 / 25665 |    10473 / 14281 vs 15862 / 23605 |
+| ML-KEM-1024 encap/decap        |    12741 / 18112 vs 14564 / 22452 |     19190 / 27073 vs 21899 / 33508 |    14335 / 19486 vs 20366 / 30807 |
+| ML-DSA-65 sign/verify          | 323887 / 57137 vs 774325 / 128351 | 474549 / 81660 vs 1104047 / 177690 | 319609 / 62742 vs 858808 / 149034 |
+
+AES-GCM on aarch64 caches the expanded key and both GHASH tables in the
+context. The SHA3 unroll8 EOR3 kernel runs at 512 bytes and above. The 4x
+kernel runs below that cutoff or without SHA3. The measured crossover from
+#50 is 256 bytes for seal and 256-384 bytes for open. On Neoverse-V3,
+OpenSSL's default armcap allowlist omits V3 and uses the 4x kernel. A single
+250 ms run on Neoverse-V3 with `OPENSSL_armcap=0x79fd` forced OpenSSL's unroll8
+kernel. The forced-OpenSSL seal/open reads were 577/572 ns for AES-128 at
+4 KiB and 1956/1952 ns at 16 KiB. AES-256 read 658/669 and 2330/2346 ns. The
+native medians for the same rows are 541/546 and 1925/1926 ns for AES-128, and
+641/647 and 2303/2310 ns for AES-256. Native is at parity to 6% ahead. On
+Neoverse-N2, OpenSSL enables unroll8 by default. Native is ahead on all eight
+AES rows there by 1.8-8.6%.
+
+ChaCha20-Poly1305 selects the SVE2 two-pass kernel at 4096 bytes and above on
+SVE2 hosts. Other hosts use the stitched kernel. On Neoverse-V3, native/default
+OpenSSL seal reads 2385/2392 ns at 4 KiB and 8900/8837 ns at 16 KiB, within
+0.7%. Neoverse-N2 reads 3550/3607 at 4 KiB and 13399/13371 at 16 KiB. On EPYC
+9V45, native seal reads 919/1100 at 4 KiB and 3302/3488 at 16 KiB. The x86_64 AVX-512
+path uses OpenSSL's ChaCha20 AVX512F and Poly1305 AVX512-IFMA kernels. Other
+x86 paths use the base-2^26 AVX-512, AVX2, or SSE stitched kernels. The
+current CI host has AVX-512, so the no-AVX-512 SSE fallback is tested but not
+benchmarked here.
+
+SHA-256 is at parity on aarch64 (2003/1978 on V3, 1952/1932 on N2) and ahead
+on EPYC 9V45 (2001/2105 at 4 KiB, 7558/8324 at 16 KiB). SHA-384 at 16 KiB is
+at parity on aarch64 (12820/12820 on V3, 12462/12455 on N2) and reads
+13435/14321 on EPYC 9V45. No x86 CI host exposes SHA512-NI, so no
+SHA512-NI kernel ships and the hardware gap is unmeasured.
+
+X25519 and P-256 ECDH are faster than OpenSSL on all three hosts. ECDSA P-256
+signing is much faster (19.5/112.0 us on V3, 25.4/143.1 us on N2, and
+20.2/106.8 us on EPYC 9V45). Verification is 0.3-8.4% behind (50.1/49.9,
+66.8/64.4, and 46.5/42.9 us). Ed25519 signing is faster (14.2/19.4,
+16.3/23.0, and 11.3/19.4 us).
+
+ML-KEM-768 and ML-KEM-1024 are faster on every operation on all three hosts.
+ML-KEM-1024 encapsulation reads 12.7/14.6 us on V3, 19.2/21.9 us on N2, and
+14.3/20.4 us on EPYC 9V45. ML-DSA-65 signing and verification are faster on
+all three hosts. ML-DSA-44 and ML-DSA-87 are not in the
+benchmark suite.
 
 ## Running the evidence
 
-`just check` runs the native suite (default, baseline CPU, and safe mode), both
-OpenSSL lines, AWS-LC, BoringSSL, approved-only builds for OpenSSL and AWS-LC,
-and all linters. `just ci` runs `just check` alongside CPU diagnostics, the
-same-host `bench-compare` run, and a bounded 100,000-iteration parser fuzz pass.
-`just memcheck` runs the Valgrind constant-time suite on Linux, `just test-fast`
-runs the native suite in fast mode, `just bench` measures the primitives,
-`just bench-smoke` proves the suite builds and runs, and `just fuzz LIMIT`
-drives the built-in fuzzer with a caller-selected budget.
+`just check` runs the native suite in default, baseline CPU, and safe modes.
+It also runs the entropy compile-error check, the macOS assembly
+cross-assemble, OpenSSL 3.5 and 4.1, AWS-LC, BoringSSL, approved-only OpenSSL
+and AWS-LC, `check-scute`, and all linters. `just ci` runs CPU diagnostics,
+`just check`, `just package`, the same-host benchmark comparison, and
+`just fuzz 100k` on both Linux CI lanes. `just memcheck` runs the Valgrind
+constant-time suite on Linux. `just test-fast` runs the native suite in fast
+mode. `just bench`, `just bench-smoke`, and `just fuzz LIMIT` are the
+benchmark and fuzz tools. `just scute` runs the CLI. `just package` builds
+`nix/package.nix` in the sandbox. `just zon2nix` regenerates
+`build.zig.zon.nix` after a dependency bump.
 
 ## Open gaps
 
-No feature gaps. Performance items #47 and #50 are tracked; #21, #22, #23, #27, #48, #49, and #31 are closed. The independent security review is recorded in `docs/slop/SECURITY_REVIEW_3527720.md`; its residuals #53-#57 are fixed.
+No open GitHub issues. Known evidence limits:
+
+- ML-DSA is Partial. ACVP verification coverage and native/std differentials
+  exist, but signing hedges, so no byte-exact ACVP sigGen vector exists.
+  ML-DSA-44 and ML-DSA-87 are not in the benchmark suite.
+- Native SHA-512 has no SHA512-NI kernel. No CI host exposes that feature.
+- The current x86_64 CI host has AVX-512. The no-AVX-512 SSE AEAD fallback is
+  tested but not benchmarked. Other non-hardware fallbacks are also unmeasured.
+- ECDSA P-256 verification is 0.3-8.4% behind OpenSSL on the three measured
+  hosts.
+- The independent security review covers ref `3527720`. Later changes are the
+  confirmed-finding fixes, the arch detection switch (#52, reviewed in its
+  PR), and the scute tool. No independent review of the current revision ran.
+- scute has build and `info` checks, but no committed per-command CLI tests.

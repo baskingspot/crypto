@@ -1,7 +1,7 @@
 //! Pure-Zig crypto primitives for the default native backend.
 //!
-//! This backend is for development and iteration, not production: no
-//! independent security review exists. Legacy encrypted PEM remains
+//! The native backend is the production target. Its evidence and open limits
+//! are recorded in PRODUCTION_READINESS.md. Legacy encrypted PEM remains
 //! unsupported; PBES2 PKCS#8 is supported.
 
 const std = @import("std");
