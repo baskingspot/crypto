@@ -1,8 +1,8 @@
-//! AES-GCM composition for the aarch64 4x stitched kernels.
+//! AES-GCM composition for the aarch64 4x and unroll8 stitched kernels.
 //!
 //! AAD, partial blocks, the length block, and authentication stay here, outside
-//! the assembly kernel, as in AWS-LC. The only payload loop is the checked-in
-//! translation in `src/asm/aes_gcm_armv8.S`.
+//! the assembly kernels. The payload loops are the checked-in translations in
+//! `src/asm/aes_gcm_armv8.S` and `aes_gcm_armv8_unroll8_openssl.S`.
 
 const std = @import("std");
 const crypto = std.crypto;
@@ -18,12 +18,16 @@ const cpu = @import("cpu.zig");
 pub const compiled = cpu.aarch64_asm;
 
 const block_length = 16;
-const HTable = [6][block_length]u8;
+// OpenSSL's unroll8 kernel addresses H1-H8 through Xi, matching the Xi, H,
+// Htable fields in gcm128_context. The 4x fallback uses only the first six
+// entries, through H4 and its Karatsuba constants. The AWS-LC and OpenSSL
+// generators use opposite 64-bit lane order, so each path has its own gmult.
+const HTable = [12][block_length]u8;
 const Vec = @Vector(2, u64);
 
-// AES_KEY's round keys and rounds field have the layout the AWS-LC kernel
-// expects. Unused slots are zeroed because the AES-128 path loads later keys
-// before its round-count branch, but never uses them as round keys.
+// AES_KEY's round keys and rounds field have the layout both assembly kernels
+// expect. Unused slots are zeroed because the AWS-LC AES-128 path loads later
+// keys before its round-count branch, but never uses them as round keys.
 pub const AesKey = extern struct {
     round_keys: [15][block_length]u8,
     rounds: u32,
@@ -32,13 +36,15 @@ pub const AesKey = extern struct {
 comptime {
     assert(@sizeOf(AesKey) == 244);
     assert(@offsetOf(AesKey, "rounds") == 240);
-    assert(@sizeOf(HTable) == 96);
+    assert(@sizeOf(HTable) == 192);
 }
 
 extern fn baskingspot_aes128_set_encrypt_key_v8(secret: *const [16]u8, key: *AesKey) callconv(.c) void;
 extern fn baskingspot_aes256_set_encrypt_key_v8(secret: *const [32]u8, key: *AesKey) callconv(.c) void;
 extern fn baskingspot_gcm_init_v8(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
+extern fn baskingspot_gcm_unroll8_init_v8(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
 extern fn baskingspot_gcm_gmult_v8(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
+extern fn baskingspot_gcm_unroll8_gmult_v8(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
 extern fn baskingspot_aes_gcm_enc_kernel(
     input: [*]const u8,
     len_bits: u64,
@@ -57,20 +63,62 @@ extern fn baskingspot_aes_gcm_dec_kernel(
     key: *const AesKey,
     table: *const HTable,
 ) callconv(.c) usize;
+extern fn baskingspot_unroll8_eor3_aes_gcm_enc_128_kernel(
+    input: [*]const u8,
+    len_bits: u64,
+    output: [*]u8,
+    xi: *[block_length]u8,
+    counter: *[block_length]u8,
+    key: *const AesKey,
+) callconv(.c) usize;
+extern fn baskingspot_unroll8_eor3_aes_gcm_dec_128_kernel(
+    input: [*]const u8,
+    len_bits: u64,
+    output: [*]u8,
+    xi: *[block_length]u8,
+    counter: *[block_length]u8,
+    key: *const AesKey,
+) callconv(.c) usize;
+extern fn baskingspot_unroll8_eor3_aes_gcm_enc_256_kernel(
+    input: [*]const u8,
+    len_bits: u64,
+    output: [*]u8,
+    xi: *[block_length]u8,
+    counter: *[block_length]u8,
+    key: *const AesKey,
+) callconv(.c) usize;
+extern fn baskingspot_unroll8_eor3_aes_gcm_dec_256_kernel(
+    input: [*]const u8,
+    len_bits: u64,
+    output: [*]u8,
+    xi: *[block_length]u8,
+    counter: *[block_length]u8,
+    key: *const AesKey,
+) callconv(.c) usize;
 
-/// Linux `AT_HWCAP` and macOS `sysctlbyname` report both instructions used by
-/// the kernel. Other aarch64 targets and targets without AES+PMULL retain the
-/// generic native implementation. Detection runs once; every later call reads
-/// an atomic.
+/// Linux `AT_HWCAP` and macOS `sysctlbyname` report the instructions used by
+/// the kernels. Other aarch64 targets and targets without AES+PMULL retain the
+/// generic native implementation; SHA3/EOR3 selects unroll8 over the 4x
+/// fallback. Detection runs once; every later call reads an atomic.
 var available_cache: cpu.FeatureCache = .empty;
+var unroll8_available_cache: cpu.FeatureCache = .empty;
 
 fn detectAvailable() bool {
     return cpu.aarch64HasAesPmull();
 }
 
+fn detectUnroll8Available() bool {
+    return cpu.aarch64HasAesPmull() and cpu.aarch64HasSha3();
+}
+
 pub fn available() bool {
     if (comptime !compiled) return false;
     return available_cache.get(detectAvailable);
+}
+
+fn unroll8Available() bool {
+    if (comptime !compiled) return false;
+    return unroll8_available_cache.get(detectUnroll8Available);
 }
 
 pub fn expandKey(secret: anytype) AesKey {
@@ -114,31 +162,54 @@ pub fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_l
     return mem.toBytes(state);
 }
 
-fn absorbBlock(state: *[block_length]u8, table: *const HTable, block: *const [block_length]u8) void {
+fn absorbBlock(
+    state: *[block_length]u8,
+    table: *const HTable,
+    block: *const [block_length]u8,
+    use_unroll8: bool,
+) void {
     for (state, block) |*left, right| left.* ^= right;
-    baskingspot_gcm_gmult_v8(state, table);
+    if (use_unroll8) {
+        baskingspot_gcm_unroll8_gmult_v8(state, table);
+    } else {
+        baskingspot_gcm_gmult_v8(state, table);
+    }
 }
 
-fn absorb(state: *[block_length]u8, table: *const HTable, bytes: []const u8) void {
+fn absorb(
+    state: *[block_length]u8,
+    table: *const HTable,
+    bytes: []const u8,
+    use_unroll8: bool,
+) void {
     var offset: usize = 0;
     while (offset + block_length <= bytes.len) : (offset += block_length) {
-        absorbBlock(state, table, bytes[offset..][0..block_length]);
+        absorbBlock(state, table, bytes[offset..][0..block_length], use_unroll8);
     }
     if (offset == bytes.len) return;
     var final_block: [block_length]u8 = @splat(0);
     @memcpy(final_block[0 .. bytes.len - offset], bytes[offset..]);
-    absorbBlock(state, table, &final_block);
+    absorbBlock(state, table, &final_block, use_unroll8);
 }
 
-const State = struct {
-    key: AesKey,
-    table: HTable align(16),
+// Xi must be immediately followed by H and Htable for OpenSSL's Xi-relative
+// H-power loads. Keeping that layout in State avoids a per-call table copy.
+const State = extern struct {
     xi: [block_length]u8,
+    h: [block_length]u8,
+    table: HTable align(16),
+    key: AesKey,
     counter: [block_length]u8,
     tag_mask: [block_length]u8,
 };
 
-fn init(ad: []const u8, npub: [12]u8, secret: anytype) State {
+comptime {
+    assert(@offsetOf(State, "xi") == 0);
+    assert(@offsetOf(State, "h") == 16);
+    assert(@offsetOf(State, "table") == 32);
+}
+
+fn init(ad: []const u8, npub: [12]u8, secret: anytype, use_unroll8: bool) State {
     var result: State = undefined;
     result.key = expandKey(secret);
     result.xi = @splat(0);
@@ -152,16 +223,21 @@ fn init(ad: []const u8, npub: [12]u8, secret: anytype) State {
     inline for (0..2) |half| {
         inline for (0..8) |i| h_swapped[half * 8 + i] = h[half * 8 + 7 - i];
     }
-    baskingspot_gcm_init_v8(&result.table, &h_swapped);
-    absorb(&result.xi, &result.table, ad);
+    result.h = h_swapped;
+    if (use_unroll8) {
+        baskingspot_gcm_unroll8_init_v8(&result.table, &result.h);
+    } else {
+        baskingspot_gcm_init_v8(&result.table, &result.h);
+    }
+    absorb(&result.xi, &result.table, ad, use_unroll8);
     return result;
 }
 
-fn finalTag(state: *State, ad_len: usize, message_len: usize) [block_length]u8 {
+fn finalTag(state: *State, ad_len: usize, message_len: usize, use_unroll8: bool) [block_length]u8 {
     var length_block: [block_length]u8 = undefined;
     mem.writeInt(u64, length_block[0..8], @as(u64, ad_len) * 8, .big);
     mem.writeInt(u64, length_block[8..16], @as(u64, message_len) * 8, .big);
-    absorbBlock(&state.xi, &state.table, &length_block);
+    absorbBlock(&state.xi, &state.table, &length_block, use_unroll8);
     for (&state.xi, state.tag_mask) |*byte, mask| byte.* ^= mask;
     return state.xi;
 }
@@ -173,6 +249,54 @@ fn kernelBitLength(full_len: usize) u64 {
     return len_bits;
 }
 
+fn unroll8Crypt(
+    comptime is_decrypt: bool,
+    input: [*]const u8,
+    len_bits: u64,
+    output: [*]u8,
+    state: *State,
+) usize {
+    return switch (state.key.rounds) {
+        10 => if (is_decrypt)
+            baskingspot_unroll8_eor3_aes_gcm_dec_128_kernel(
+                input,
+                len_bits,
+                output,
+                &state.xi,
+                &state.counter,
+                &state.key,
+            )
+        else
+            baskingspot_unroll8_eor3_aes_gcm_enc_128_kernel(
+                input,
+                len_bits,
+                output,
+                &state.xi,
+                &state.counter,
+                &state.key,
+            ),
+        14 => if (is_decrypt)
+            baskingspot_unroll8_eor3_aes_gcm_dec_256_kernel(
+                input,
+                len_bits,
+                output,
+                &state.xi,
+                &state.counter,
+                &state.key,
+            )
+        else
+            baskingspot_unroll8_eor3_aes_gcm_enc_256_kernel(
+                input,
+                len_bits,
+                output,
+                &state.xi,
+                &state.counter,
+                &state.key,
+            ),
+        else => unreachable,
+    };
+}
+
 fn crypt(
     comptime is_decrypt: bool,
     output: []u8,
@@ -180,16 +304,19 @@ fn crypt(
     ad: []const u8,
     npub: [12]u8,
     secret: anytype,
+    use_unroll8: bool,
 ) [block_length]u8 {
     assert(output.len == input.len);
     assert(input.len <= block_length * ((1 << 32) - 2));
-    var state = init(ad, npub, secret);
+    var state = init(ad, npub, secret, use_unroll8);
     defer crypto.secureZero(u8, mem.asBytes(&state));
 
     const full_len = input.len & ~@as(usize, block_length - 1);
     if (full_len != 0) {
         const full_len_bits = kernelBitLength(full_len);
-        const processed = if (is_decrypt)
+        const processed = if (use_unroll8)
+            unroll8Crypt(is_decrypt, input.ptr, full_len_bits, output.ptr, &state)
+        else if (is_decrypt)
             baskingspot_aes_gcm_dec_kernel(
                 input.ptr,
                 full_len_bits,
@@ -222,9 +349,9 @@ fn crypt(
             output[full_len + i] = transformed;
             final_block[i] = if (is_decrypt) byte else transformed;
         }
-        absorbBlock(&state.xi, &state.table, &final_block);
+        absorbBlock(&state.xi, &state.table, &final_block, use_unroll8);
     }
-    return finalTag(&state, ad.len, input.len);
+    return finalTag(&state, ad.len, input.len, use_unroll8);
 }
 
 pub fn encrypt(
@@ -235,7 +362,7 @@ pub fn encrypt(
     npub: [12]u8,
     key: anytype,
 ) void {
-    tag.* = crypt(false, ciphertext, plaintext, ad, npub, key);
+    tag.* = crypt(false, ciphertext, plaintext, ad, npub, key, unroll8Available());
 }
 
 pub fn decrypt(
@@ -246,7 +373,7 @@ pub fn decrypt(
     npub: [12]u8,
     key: anytype,
 ) crypto.errors.AuthenticationError!void {
-    var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, key);
+    var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, key, unroll8Available());
     defer crypto.secureZero(u8, &computed_tag);
     var valid = ct.eq(&computed_tag, &tag);
     ct.declassify(&valid);
@@ -254,6 +381,68 @@ pub fn decrypt(
         crypto.secureZero(u8, plaintext);
         return error.AuthenticationFailed;
     }
+}
+
+fn expectKernelDifferential(comptime Gcm: type, key: [Gcm.key_length]u8) !void {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (!available()) return error.SkipZigTest;
+
+    const max_message = 16 * 1024 + 1;
+    const boundaries = [_]usize{
+        127, 128, 129, 255, 256, 257, 1023, 1024, 1025, 16383, 16384, 16385,
+    };
+    var lengths: [65 + boundaries.len]usize = undefined;
+    for (lengths[0..65], 0..) |*len, i| len.* = i;
+    @memcpy(lengths[65..], &boundaries);
+
+    const nonce: [12]u8 = .{ 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab };
+    var plaintext: [max_message]u8 = undefined;
+    var aad: [1000]u8 = undefined;
+    for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
+    for (&aad, 0..) |*byte, i| byte.* = @truncate(i *% 19 +% 7);
+
+    for (lengths) |len| {
+        // The largest cases also authenticate a multi-block AAD partial tail.
+        const ad = aad[0..if (len >= 16384) aad.len else len % 37];
+        var expected_ciphertext: [max_message]u8 = undefined;
+        var expected_tag: [16]u8 = undefined;
+        Gcm.encrypt(expected_ciphertext[0..len], &expected_tag, plaintext[0..len], ad, nonce, key);
+        var expected_open: [max_message]u8 = undefined;
+        try Gcm.decrypt(expected_open[0..len], expected_ciphertext[0..len], expected_tag, ad, nonce, key);
+
+        for ([_]bool{ false, true }) |use_unroll8| {
+            const enabled = if (use_unroll8) unroll8Available() else true;
+            if (!enabled) continue;
+            var ciphertext: [max_message]u8 = undefined;
+            const tag = crypt(false, ciphertext[0..len], plaintext[0..len], ad, nonce, key, use_unroll8);
+            try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
+            try testing.expectEqualSlices(u8, &expected_tag, &tag);
+
+            var opened: [max_message]u8 = undefined;
+            const opened_tag = crypt(true, opened[0..len], ciphertext[0..len], ad, nonce, key, use_unroll8);
+            try testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
+            try testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
+            try testing.expectEqualSlices(u8, &expected_tag, &opened_tag);
+        }
+    }
+}
+
+test "AES-128-GCM aarch64 4x and unroll8 kernels match std" {
+    const key: [16]u8 = .{
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+    };
+    try expectKernelDifferential(crypto.aead.aes_gcm.Aes128Gcm, key);
+}
+
+test "AES-256-GCM aarch64 4x and unroll8 kernels match std" {
+    const key: [32]u8 = .{
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+    };
+    try expectKernelDifferential(crypto.aead.aes_gcm.Aes256Gcm, key);
 }
 
 test "aarch64 AES-GCM kernel bit length preserves 2 GiB messages" {

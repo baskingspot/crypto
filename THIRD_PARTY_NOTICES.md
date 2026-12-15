@@ -407,6 +407,36 @@ Copyright 2021-2026 The OpenSSL Project Authors. All Rights Reserved.
 
 The Apache License 2.0 is reproduced below.
 
+## OpenSSL AES-GCM aarch64 unroll8 kernels
+
+`src/asm/aes_gcm_armv8_unroll8_openssl.S` and the unroll8 composition in
+`src/aes_gcm_armv8.zig` are derived from **OpenSSL 3.5.9**:
+
+- `crypto/modes/asm/aes-gcm-armv8-unroll8_64.pl` (OpenSSL Apache-2.0),
+  generated for GNU as with
+  `perl crypto/modes/asm/aes-gcm-armv8-unroll8_64.pl linux64 out.S`; only the
+  AES-128/256 encrypt/decrypt kernels are retained
+- `crypto/modes/asm/ghashv8-armx.pl` (OpenSSL Apache-2.0), generated for GNU as
+  with `perl crypto/modes/asm/ghashv8-armx.pl linux64 ghash.S`; only
+  `gcm_init_v8` and `gcm_gmult_v8` are retained for the matching H1-H8 schedule
+  and AAD/partial-block composition
+- `include/crypto/modes.h` and
+  `providers/implementations/ciphers/cipher_aes_gcm_hw_armv8.inc` (OpenSSL
+  Apache-2.0; Xi-relative H-table layout and kernel dispatch)
+
+The files retain the source copyright and SPDX headers and record the Zig
+changes. Symbols are namespaced, PAC/capability-vector dispatch and AES-192 are
+removed, and CFI plus a non-executable-stack note are added. Zig performs
+AES+PMULL and SHA3/EOR3 detection. The stitched arithmetic is unchanged.
+
+### OpenSSL NOTICE
+
+Copyright 2020-2023 The OpenSSL Project Authors. All Rights Reserved.
+
+Copyright 2014-2025 The OpenSSL Project Authors. All Rights Reserved.
+
+The Apache License 2.0 is reproduced below.
+
 ## AWS-LC AES-GCM aarch64 kernels
 
 `src/asm/aes_gcm_armv8.S` is derived from AWS-LC **v5.14.0**, commit

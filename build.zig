@@ -8,6 +8,7 @@ const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
 
 const aarch64_asm = [_][]const u8{
     "src/asm/aes_gcm_armv8.S",
+    "src/asm/aes_gcm_armv8_unroll8_openssl.S",
     "src/asm/sha512_armv8.S",
     "src/asm/keccak1600_armv8.S",
     "src/asm/p256_nistz_armv8.S",
