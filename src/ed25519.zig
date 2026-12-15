@@ -18,14 +18,14 @@ const std = @import("std");
 const crypto = std.crypto;
 const Sha512 = crypto.hash.sha2.Sha512;
 const Ed = crypto.sign.Ed25519;
-
-const stdx = @import("stdx");
-const ct = stdx.ct;
 const Curve = Ed.Curve;
 const Fe = Curve.Fe;
 const Scalar = Curve.scalar;
 const mem = std.mem;
 const testing = std.testing;
+
+const stdx = @import("stdx");
+const ct = stdx.ct;
 
 const table = @import("ed25519_table.zig");
 const Niels = table.Niels;

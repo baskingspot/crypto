@@ -92,8 +92,10 @@ All notable changes to crypto are recorded here. The format follows
   4x kernel. x86_64 prefers OpenSSL 3.5.9's AVX-512/VAES kernel when CPUID and
   OS ZMM-state detection allow it, then the AWS-LC SSE 6x kernel; other targets
   and CPUs retain the existing path (#21, #50).
-- Native x86_64 AES-GCM contexts cache the expanded AES key and GHASH H table,
-  removing key-dependent setup from each seal and open without allocation (#21).
+- Native AES-GCM contexts cache the expanded AES key and GHASH H table,
+  removing key-dependent setup from each seal and open without allocation.
+  aarch64 retains both table layouts and selects unroll8 at 512 bytes and
+  above, leaving smaller records on the 4x kernel (#21, #50).
 - Native x86_64 AES-GCM without AVX-512 now keeps the cached H table out of
   per-call state and uses batched GHASH plus a four-block AES-CTR tail, removing
   fixed per-call copies and separate tail-block multiplies (#21).
