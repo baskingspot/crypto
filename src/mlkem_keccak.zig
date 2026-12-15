@@ -10,6 +10,8 @@ const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 
+const arch = @import("arch");
+
 const cpu = @import("cpu.zig");
 const armv8_compiled = cpu.aarch64_asm;
 const x86_64_compiled = cpu.x86_64_linux;
@@ -21,23 +23,15 @@ extern fn baskingspot_keccak1600_permute_x86_64(state: *[25]u64) callconv(.c) vo
 extern fn baskingspot_keccak1600_permute_avx2(state: *[25]u64) callconv(.c) void;
 
 fn x86Avx2Available() bool {
-    const max_leaf = cpu.cpuid(0, 0).eax;
-    const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
-    const osxsave = basic.ecx & (1 << 27) != 0;
-    const avx = basic.ecx & (1 << 28) != 0;
-    const ymm_saved = osxsave and avx and cpu.xgetbv0() & cpu.xcr0_ymm == cpu.xcr0_ymm;
-    const extended = if (max_leaf >= 7) cpu.cpuid(7, 0) else mem.zeroes(cpu.CpuidLeaf);
-    return ymm_saved and extended.ebx & (1 << 5) != 0;
+    return arch.x86_64.detect().has(.avx2);
 }
 
-var avx2_available_cache: cpu.FeatureCache = .empty;
-var avx2_preferred_cache: cpu.FeatureCache = .empty;
-
 fn x86Avx2Preferred() bool {
-    if (!avx2_available_cache.get(x86Avx2Available)) return false;
+    const info = arch.x86_64.detect();
+    if (!info.has(.avx2)) return false;
     // OpenSSL's kernel explicitly avoids Ryzen: two AVX2 instructions per
     // cycle make the scalar core faster there (keccak1600-avx2.pl).
-    return !cpu.x86IsAmd();
+    return info.vendor != .amd;
 }
 
 pub fn available() bool {
@@ -70,7 +64,7 @@ fn permute(state: *Portable) void {
             return baskingspot_keccak1600_permute_armv8(&state.st);
         }
         if (comptime x86_64_compiled) {
-            if (avx2_preferred_cache.get(x86Avx2Preferred)) {
+            if (x86Avx2Preferred()) {
                 return permuteAvx2(state);
             }
             return baskingspot_keccak1600_permute_x86_64(&state.st);
@@ -306,7 +300,7 @@ test "ML-KEM scalar x86_64 Keccak permutation matches portable" {
 
 test "ML-KEM AVX2 Keccak permutation matches portable" {
     if (comptime !x86_64_compiled) return error.SkipZigTest;
-    if (!avx2_available_cache.get(x86Avx2Available)) return error.SkipZigTest;
+    if (!x86Avx2Available()) return error.SkipZigTest;
     var actual: Portable = .{};
     for (&actual.st, 0..) |*word, i| word.* = @as(u64, i) *% 0x9e3779b97f4a7c15;
     var expected = actual;

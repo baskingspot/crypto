@@ -18,6 +18,7 @@ const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 
+const arch = @import("arch");
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
@@ -180,53 +181,21 @@ fn kernelPath() u8 {
         kernel_unavailable, kernel_sse, kernel_avx512 => |path| return path,
         else => {},
     }
-    const max_leaf = cpu.cpuid(0, 0);
-    if (max_leaf.eax == 0) {
-        available_state.store(kernel_unavailable, .release);
-        return kernel_unavailable;
-    }
-    const leaf = cpu.cpuid(1, 0);
-    const pclmul = @as(u32, 1) << 1;
-    const ssse3 = @as(u32, 1) << 9;
-    const movbe = @as(u32, 1) << 22;
-    const aes = @as(u32, 1) << 25;
-    const required = pclmul | ssse3 | movbe | aes;
-    if (leaf.ecx & required != required) {
-        available_state.store(kernel_unavailable, .release);
-        return kernel_unavailable;
-    }
+    const info = arch.x86_64.detect();
     // The stitched SSE kernel uses VEX-encoded instructions and vzeroupper,
     // so it needs the OS AVX state, not just AES-NI and PCLMULQDQ.
-    const osxsave = @as(u32, 1) << 27;
-    const avx = @as(u32, 1) << 28;
-    if (leaf.ecx & (osxsave | avx) != (osxsave | avx)) {
+    if (!info.has(.pclmul) or !info.has(.ssse3) or !info.has(.movbe) or
+        !info.has(.aes) or !info.has(.avx))
+    {
         available_state.store(kernel_unavailable, .release);
         return kernel_unavailable;
     }
-    if (cpu.xgetbv0() & 0x6 != 0x6) {
-        available_state.store(kernel_unavailable, .release);
-        return kernel_unavailable;
-    }
-
-    var path = kernel_sse;
-    if (max_leaf.eax >= 7) {
-        const extended = cpu.cpuid(7, 0);
-        const avx2 = @as(u32, 1) << 5;
-        const avx512f = @as(u32, 1) << 16;
-        const avx512dq = @as(u32, 1) << 17;
-        const avx512bw = @as(u32, 1) << 30;
-        const avx512vl = @as(u32, 1) << 31;
-        const vaes = @as(u32, 1) << 9;
-        const vpclmulqdq = @as(u32, 1) << 10;
-        const avx512_required = avx512f | avx512dq | avx512bw | avx512vl | avx2;
-        const gcm_required = vaes | vpclmulqdq;
-        if (leaf.ecx & (osxsave | avx) == (osxsave | avx) and
-            extended.ebx & avx512_required == avx512_required and
-            extended.ecx & gcm_required == gcm_required)
-        {
-            if (cpu.xgetbv0() & cpu.xcr0_zmm == cpu.xcr0_zmm) path = kernel_avx512;
-        }
-    }
+    const avx512 = info.has(.avx512f) and info.has(.avx512dq) and
+        info.has(.avx512bw) and info.has(.avx512vl);
+    const path: u8 = if (avx512 and info.has(.avx2) and info.has(.vaes) and info.has(.vpclmulqdq))
+        kernel_avx512
+    else
+        kernel_sse;
     available_state.store(path, .release);
     return path;
 }

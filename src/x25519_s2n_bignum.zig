@@ -15,6 +15,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const testing = std.testing;
 
+const arch = @import("arch");
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
@@ -48,16 +49,26 @@ extern fn baskingspot_s2n_curve25519_x25519base_byte_alt(
 fn x86UseAlt() bool {
     // AWS-LC's selector is inverted: _alt is the generic x86_64 kernel. The
     // non-alt kernel uses MULX/ADCX/ADOX and therefore requires BMI2 and ADX.
-    if (cpu.cpuid(0, 0).eax < 7) return true;
-    const required = (@as(u32, 1) << 8) | (@as(u32, 1) << 19);
-    return cpu.cpuid(7, 0).ebx & required != required;
+    const info = arch.x86_64.detect();
+    return !(info.has(.bmi2) and info.has(.adx));
+}
+
+fn aarch64HasWideMultiplier() bool {
+    if (comptime cpu.aarch64_macos) return true;
+    if (comptime cpu.aarch64_linux) {
+        // Match CRYPTO_is_ARMv8_wide_multiplier_capable(). MIDR_EL1 is readable
+        // by userspace only when Linux advertises CPUID in AT_HWCAP.
+        const info = arch.aarch64.detect();
+        const implementer = info.implementer orelse return false;
+        const part = info.part orelse return false;
+        return implementer == 0x41 and (part == 0xd40 or part == 0xd4f or part == 0xd84);
+    }
+    return false;
 }
 
 fn armUseAlt() bool {
-    return cpu.aarch64HasWideMultiplier();
+    return aarch64HasWideMultiplier();
 }
-
-var alt_cache: cpu.FeatureCache = .empty;
 
 fn variantAvailable(comptime variant: Variant) bool {
     if (comptime x86_64_linux and variant == .generic) return !x86UseAlt();
@@ -65,7 +76,7 @@ fn variantAvailable(comptime variant: Variant) bool {
 }
 
 fn useAlt() bool {
-    return alt_cache.get(if (comptime x86_64_linux) x86UseAlt else armUseAlt);
+    return if (comptime x86_64_linux) x86UseAlt() else armUseAlt();
 }
 
 /// Both supported architectures have a baseline kernel. Other targets use std.

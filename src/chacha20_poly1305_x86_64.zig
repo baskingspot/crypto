@@ -16,6 +16,7 @@ const print = std.debug.print;
 const mem = std.mem;
 const testing = std.testing;
 
+const arch = @import("arch");
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
@@ -264,29 +265,18 @@ fn detectKernel() Kernel {
         5 => return .avx512_ifma,
         else => {},
     }
-    const max_leaf = cpu.cpuid(0, 0).eax;
-    const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
-    const sse4_1 = basic.ecx & (1 << 19) != 0;
-    const osxsave = basic.ecx & (1 << 27) != 0;
-    const avx = basic.ecx & (1 << 28) != 0;
-    const xcr0 = if (osxsave and avx) cpu.xgetbv0() else 0;
-    const ymm_saved = xcr0 & cpu.xcr0_ymm == cpu.xcr0_ymm;
-    const zmm_saved = xcr0 & cpu.xcr0_zmm == cpu.xcr0_zmm;
-    const extended = if (max_leaf >= 7) cpu.cpuid(7, 0) else mem.zeroes(cpu.CpuidLeaf);
-    const avx2 = extended.ebx & (1 << 5) != 0;
-    const bmi2 = extended.ebx & (1 << 8) != 0;
-    const avx512f = @as(u32, 1) << 16;
-    const avx512dq = @as(u32, 1) << 17;
-    const avx512ifma = @as(u32, 1) << 21;
-    const avx512bw = @as(u32, 1) << 30;
-    const avx512vl = @as(u32, 1) << 31;
-    const avx512_required = avx512f | avx512dq | avx512bw | avx512vl;
-    const ifma_required = avx512_required | avx512ifma;
-    const kernel: Kernel = if (zmm_saved and avx2 and extended.ebx & ifma_required == ifma_required)
+    const info = arch.x86_64.detect();
+    const sse4_1 = info.has(.sse4_1);
+    const avx2 = info.has(.avx2);
+    const bmi2 = info.has(.bmi2);
+    const avx512 = info.has(.avx512f);
+    const avx512_required = avx512 and info.has(.avx512dq) and
+        info.has(.avx512bw) and info.has(.avx512vl);
+    const kernel: Kernel = if (avx512_required and avx2 and info.has(.avx512ifma))
         .avx512_ifma
-    else if (zmm_saved and avx2 and extended.ebx & avx512f != 0)
+    else if (avx512 and avx2)
         .avx512
-    else if (sse4_1 and ymm_saved and avx2 and bmi2)
+    else if (sse4_1 and avx2 and bmi2)
         .avx2
     else if (sse4_1)
         .sse

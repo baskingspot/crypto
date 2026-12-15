@@ -18,6 +18,7 @@ const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 
+const arch = @import("arch");
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
@@ -91,17 +92,14 @@ fn initializeX86Capabilities() void {
                     continue;
                 }
 
-                const max_leaf = cpu.cpuid(0, 0).eax;
-                const basic = if (max_leaf >= 1) cpu.cpuid(1, 0) else mem.zeroes(cpu.CpuidLeaf);
-                var features = if (max_leaf >= 7) cpu.cpuid(7, 0).ebx else 0;
-
+                const info = arch.x86_64.detect();
+                var features: u32 = 0;
                 // The AVX2 table selection uses YMM registers. BMI2/ADX point
                 // arithmetic does not, but AWS-LC disables ADX without XSAVE
                 // to avoid the Knights Landing path.
-                const ymm_saved = basic.ecx & (1 << 27) != 0 and
-                    cpu.xgetbv0() & cpu.xcr0_ymm == cpu.xcr0_ymm;
-                if (!ymm_saved) features &= ~@as(u32, 1 << 5);
-                if (basic.ecx & (1 << 26) == 0) features &= ~@as(u32, 1 << 19);
+                if (info.has(.avx2)) features |= @as(u32, 1) << 5;
+                if (info.has(.bmi2)) features |= @as(u32, 1) << 8;
+                if (info.has(.adx) and info.has(.xsave)) features |= @as(u32, 1) << 19;
 
                 baskingspot_p256_ia32cap_P[2] = features;
                 x86_state.store(2, .release);

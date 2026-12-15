@@ -17,6 +17,7 @@ const mem = std.mem;
 const testing = std.testing;
 const builtin = @import("builtin");
 
+const arch = @import("arch");
 const stdx = @import("stdx");
 const ct = stdx.ct;
 
@@ -102,21 +103,14 @@ const two_pass_threshold = 4096;
 /// Linux `AT_HWCAP` and macOS arm64 report the NEON/ASIMD instructions used by
 /// both kernels. Other aarch64 targets and targets without ASIMD retain the std
 /// implementation. Detection runs once; every later call reads an atomic.
-var available_cache: cpu.FeatureCache = .empty;
-var sve2_available_cache: cpu.FeatureCache = .empty;
-
-fn detectAvailable() bool {
-    return cpu.aarch64HasNeon();
-}
-
 pub fn available() bool {
     if (comptime !compiled) return false;
-    return available_cache.get(detectAvailable);
+    return arch.aarch64.detect().has(.neon);
 }
 
 fn sve2Available() bool {
     if (comptime !compiled) return false;
-    return sve2_available_cache.get(cpu.aarch64HasSve2);
+    return arch.aarch64.detect().has(.sve2);
 }
 
 pub fn encrypt(
@@ -580,7 +574,7 @@ test "ChaCha20-Poly1305 two-pass matches std and stitched kernels" {
 
 test "ChaCha20 SVE2 forced kernel matches NEON at vector and remainder lengths" {
     if (comptime !compiled) return error.SkipZigTest;
-    if (!available() or !cpu.aarch64HasSve2()) return error.SkipZigTest;
+    if (!available() or !arch.aarch64.detect().has(.sve2)) return error.SkipZigTest;
     const lengths = [_]usize{
         0,   1,    63,   64,   65,   255,  256,       257,   511,   512,
         513, 1024, 4096, 8192, 8193, 8255, 8704 + 17, 16383, 16384,
