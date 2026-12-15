@@ -18,6 +18,9 @@ const std = @import("std");
 const crypto = std.crypto;
 const Sha512 = crypto.hash.sha2.Sha512;
 const Ed = crypto.sign.Ed25519;
+
+const stdx = @import("stdx");
+const ct = stdx.ct;
 const Curve = Ed.Curve;
 const Fe = Curve.Fe;
 const Scalar = Curve.scalar;
@@ -68,15 +71,16 @@ fn conditionalMove(dst: *Niels, src: Niels, condition: u64) void {
 fn select(pos: usize, magnitude: u8) Niels {
     var selected = identityNiels();
     inline for (0..8) |i| {
-        const equal: u64 = @intFromBool(magnitude == @as(u8, i + 1));
+        const equal: u64 = ct.isZero(@as(u8, magnitude ^ @as(u8, i + 1))) & 1;
         conditionalMove(&selected, table.precomputed[pos][i], equal);
     }
     return selected;
 }
 
 fn selectSigned(pos: usize, digit: i8) Niels {
-    // Two's-complement absolute value without a secret-dependent branch.
-    const negative: u64 = @intFromBool(digit < 0);
+    // Two's-complement absolute value without a secret-dependent branch. The
+    // sign bit is taken arithmetically so no comparison reaches the compiler.
+    const negative: u64 = @as(u8, @bitCast(digit)) >> 7;
     const sign_mask = @as(i8, 0) -% @as(i8, @intCast(negative));
     const magnitude: u8 = @intCast((digit ^ sign_mask) -% sign_mask);
     var selected = select(pos, magnitude);
