@@ -60,10 +60,19 @@ fn identityNiels() Niels {
     return .{ .yplusx = Fe.one, .yminusx = Fe.one, .xy2d = Fe.zero };
 }
 
+fn moveFe(dst: *Fe, src: Fe, mask: u64) void {
+    inline for (0..5) |i| {
+        dst.limbs[i] = (src.limbs[i] & mask) | (dst.limbs[i] & ~mask);
+    }
+}
+
 fn conditionalMove(dst: *Niels, src: Niels, condition: u64) void {
-    dst.yplusx.cMov(src.yplusx, condition);
-    dst.yminusx.cMov(src.yminusx, condition);
-    dst.xy2d.cMov(src.xy2d, condition);
+    // The barrier keeps LLVM from recognizing this as a select and emitting
+    // cmov/csel on the secret mask; the mask arithmetic stays intact.
+    const mask = ct.valueBarrier(@as(u64, 0) -% condition);
+    moveFe(&dst.yplusx, src.yplusx, mask);
+    moveFe(&dst.yminusx, src.yminusx, mask);
+    moveFe(&dst.xy2d, src.xy2d, mask);
 }
 
 /// Select `magnitude * 256^pos * B`, or the identity for magnitude zero.
