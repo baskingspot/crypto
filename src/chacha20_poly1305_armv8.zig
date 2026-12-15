@@ -97,7 +97,7 @@ extern fn baskingspot_poly1305_emit_neon(
 // The separate passes amortize their extra traversal and Poly1305 setup on
 // large messages, but the NEON ChaCha pair regressed Neoverse-N2. Select them
 // only with the SVE2 ChaCha core; all other hosts retain the stitched kernel.
-const two_pass_threshold = 8192;
+const two_pass_threshold = 4096;
 
 /// Linux `AT_HWCAP` and macOS arm64 report the NEON/ASIMD instructions used by
 /// both kernels. Other aarch64 targets and targets without ASIMD retain the std
