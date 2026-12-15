@@ -315,6 +315,13 @@ baskingspot_keccak1600_permute_x86_64:
 	notq	60(%rdi)
 	leaq	-100(%rdi),%rdi
 
+	// Wipe the 200-byte state copy before releasing the frame.
+	xorl	%eax,%eax
+	movq	%rsp,%rdi
+	movl	$25,%ecx
+	cld
+	rep stosq
+
 	addq	$200,%rsp
 .cfi_adjust_cfa_offset	-200
 

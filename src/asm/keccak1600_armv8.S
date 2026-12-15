@@ -260,6 +260,8 @@ ASM_SYM(baskingspot_keccak1600_permute_armv8):
 	stp	x22,x23,[x26,#16*11]
 	str	x24,[x26,#16*12]
 
+	// Wipe the offloaded state pair before releasing the frame.
+	stp	xzr,xzr,[sp,#0]
 	ldp	x19,x20,[x29,#16]
 	add	sp,sp,#48
 	ldp	x21,x22,[x29,#32]
