@@ -11,7 +11,8 @@
 //!     just scute dh --alg x25519 --secret <hex> --peer <hex>
 //!     just scute sign --alg ml-dsa-65 --key <64-hex> --in msg.txt --out sig.bin
 //!     just scute verify --alg ml-dsa-65 --pub <hex> --sig sig.bin --in msg.txt
-//!     just scute key-inspect --key-pem key.pem [--pass secret] [--cert leaf.der]
+//!     just scute key-encode --alg p256 --secret <hex> --out key
+//!     just scute key-inspect --key-pem key.key [--pass secret] [--cert leaf.der] [--raw]
 //!     just scute kem --alg ml-kem-768 roundtrip
 //!
 //! Runs against whichever `-Dcrypto` backend the binary was built with (native
@@ -43,6 +44,7 @@ const Command = enum {
     seal,
     open,
     keygen,
+    @"key-encode",
     dh,
     sign,
     verify,
@@ -111,12 +113,13 @@ fn run(init: std.process.Init) !u8 {
         .kdf => cmdKdf(gpa, &args),
         .seal => cmdSeal(gpa, io, &args),
         .open => cmdOpen(gpa, io, &args),
-        .keygen => cmdKeygen(io, &args),
-        .dh => cmdDh(&args),
+        .keygen => cmdKeygen(gpa, io, &args),
+        .@"key-encode" => cmdKeyEncode(gpa, io, &args),
+        .dh => cmdDh(gpa, io, &args),
         .sign => cmdSign(gpa, io, &args),
         .verify => cmdVerify(gpa, io, &args),
         .@"key-inspect" => cmdKeyInspect(gpa, io, &args),
-        .kem => cmdKem(io, &args),
+        .kem => cmdKem(gpa, io, &args),
     };
 }
 
@@ -129,14 +132,15 @@ fn printTopUsage() void {
         \\  speed         benchmark primitives (openssl speed style)
         \\  rand          generate random bytes from OS entropy
         \\  dgst          compute SHA-256/384/512 digest or HMAC
-        \\  kdf           derive key material with HKDF-SHA256/384
+        \\  kdf           derive key material with HKDF-SHA256/384/512
         \\  seal          encrypt and authenticate data with AEAD
         \\  open          decrypt and verify AEAD ciphertext
         \\  keygen        generate raw keypair (x25519, p256, p384, ed25519, ml-dsa-*)
+        \\  key-encode    convert raw P-256/P-384/Ed25519 keys to PKCS#8/SPKI PEM or DER
         \\  dh            compute raw ECDH shared secret (x25519, p256, p384)
         \\  sign          sign data with a PEM/DER or raw private key
         \\  verify        verify a signature with a PEM/DER or raw public key
-        \\  key-inspect   inspect a PEM private key and optional leaf certificate
+        \\  key-inspect   inspect a private or public key and optional leaf certificate
         \\  kem           exercise FIPS 203 ML-KEM-768 / ML-KEM-1024
         \\
         \\Run `scute <command> --help` for command options.
@@ -228,6 +232,7 @@ fn yesNo(v: bool) []const u8 {
 
 fn cmdSpeed(arena: Allocator, io: Io, args: *cli.Args) !u8 {
     var duration_ms: u64 = 250;
+    var json = false;
     var filters: std.ArrayList([]const u8) = .empty;
 
     while (args.next()) |tok| switch (tok) {
@@ -235,7 +240,7 @@ fn cmdSpeed(arena: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute speed [--ms N | --seconds N] [filter ...]
+                    \\usage: scute speed [--ms N | --seconds N] [--json] [filter ...]
                     \\
                     \\Benchmark symmetric ciphers, hashes, curves, signatures, and PQC.
                     \\Positional arguments filter operations by substring, e.g.:
@@ -243,6 +248,8 @@ fn cmdSpeed(arena: Allocator, io: Io, args: *cli.Args) !u8 {
                     \\
                 );
                 return 0;
+            } else if (opt.isSwitch("json", null)) {
+                json = true;
             } else if (opt.is("ms", null)) {
                 const raw = args.takeValue(opt) orelse return 2;
                 duration_ms = cli.parse(u64, raw) catch return 2;
@@ -259,7 +266,7 @@ fn cmdSpeed(arena: Allocator, io: Io, args: *cli.Args) !u8 {
         },
     };
 
-    try speed.run(io, .{ .duration_ms = duration_ms, .filters = filters.items });
+    try speed.run(io, .{ .duration_ms = duration_ms, .filters = filters.items, .json = json });
     return 0;
 }
 
@@ -326,6 +333,7 @@ const HashAlg = enum { sha256, sha384, sha512 };
 fn cmdDgst(gpa: Allocator, arena: Allocator, io: Io, args: *cli.Args) !u8 {
     var alg: HashAlg = .sha256;
     var hmac_key_hex: ?[]const u8 = null;
+    var hmac_key_file: ?[]const u8 = null;
     var paths: std.ArrayList([]const u8) = .empty;
 
     while (args.next()) |tok| switch (tok) {
@@ -333,9 +341,10 @@ fn cmdDgst(gpa: Allocator, arena: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute dgst [--sha256|--sha384|--sha512] [--hmac <hex-key>] [file ...]
+                    \\usage: scute dgst [--sha256|--sha384|--sha512]
+                    \\                  [--hmac <hex-key> | --hmac-file <file>] [file ...]
                     \\
-                    \\Reads stdin when no files are given.
+                    \\Reads stdin when no files are given. --hmac-file reads raw key bytes.
                     \\
                 );
                 return 0;
@@ -347,6 +356,8 @@ fn cmdDgst(gpa: Allocator, arena: Allocator, io: Io, args: *cli.Args) !u8 {
                 alg = .sha512;
             } else if (opt.is("hmac", null)) {
                 hmac_key_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("hmac-file", null)) {
+                hmac_key_file = args.takeValue(opt) orelse return 2;
             } else {
                 err.print("scute dgst: unknown option\n", .{});
                 return 2;
@@ -359,8 +370,14 @@ fn cmdDgst(gpa: Allocator, arena: Allocator, io: Io, args: *cli.Args) !u8 {
         std.crypto.secureZero(u8, k);
         gpa.free(k);
     };
+    if (hmac_key_hex != null and hmac_key_file != null) {
+        err.print("scute dgst: choose --hmac or --hmac-file, not both\n", .{});
+        return 2;
+    }
     if (hmac_key_hex) |hex| {
         key_buf = try decodeHexAlloc(gpa, hex);
+    } else if (hmac_key_file) |path| {
+        key_buf = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_pem_bytes));
     }
 
     if (paths.items.len == 0) {
@@ -439,7 +456,7 @@ fn digestWith(
 }
 
 fn cmdKdf(gpa: Allocator, args: *cli.Args) !u8 {
-    var use_sha384 = false;
+    var hash: enum { sha256, sha384, sha512 } = .sha256;
     var ikm_hex: ?[]const u8 = null;
     var salt_hex: ?[]const u8 = null;
     var info: []const u8 = "";
@@ -450,15 +467,17 @@ fn cmdKdf(gpa: Allocator, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute kdf [--sha256|--sha384] --ikm <hex>
+                    \\usage: scute kdf [--sha256|--sha384|--sha512] --ikm <hex>
                     \\                  [--salt <hex>] [--info <str>] [--len N]
                     \\
                 );
                 return 0;
             } else if (opt.isSwitch("sha256", null)) {
-                use_sha384 = false;
+                hash = .sha256;
             } else if (opt.isSwitch("sha384", null)) {
-                use_sha384 = true;
+                hash = .sha384;
+            } else if (opt.isSwitch("sha512", null)) {
+                hash = .sha512;
             } else if (opt.is("ikm", null)) {
                 ikm_hex = args.takeValue(opt) orelse return 2;
             } else if (opt.is("salt", null)) {
@@ -493,16 +512,25 @@ fn cmdKdf(gpa: Allocator, args: *cli.Args) !u8 {
         gpa.free(derived);
     }
 
-    if (use_sha384) {
-        const Hkdf = std.crypto.kdf.hkdf.Hkdf(std.crypto.auth.hmac.Hmac(crypto.sha2.Sha384));
-        if (out_len > 255 * Hkdf.prk_length) return error.OutputTooLong;
-        const prk = Hkdf.extract(salt, ikm);
-        Hkdf.expand(derived, info, prk);
-    } else {
-        const Hkdf = std.crypto.kdf.hkdf.Hkdf(std.crypto.auth.hmac.Hmac(crypto.sha2.Sha256));
-        if (out_len > 255 * Hkdf.prk_length) return error.OutputTooLong;
-        const prk = Hkdf.extract(salt, ikm);
-        Hkdf.expand(derived, info, prk);
+    switch (hash) {
+        .sha256 => {
+            const Hkdf = std.crypto.kdf.hkdf.Hkdf(std.crypto.auth.hmac.Hmac(crypto.sha2.Sha256));
+            if (out_len > 255 * Hkdf.prk_length) return error.OutputTooLong;
+            const prk = Hkdf.extract(salt, ikm);
+            Hkdf.expand(derived, info, prk);
+        },
+        .sha384 => {
+            const Hkdf = std.crypto.kdf.hkdf.Hkdf(std.crypto.auth.hmac.Hmac(crypto.sha2.Sha384));
+            if (out_len > 255 * Hkdf.prk_length) return error.OutputTooLong;
+            const prk = Hkdf.extract(salt, ikm);
+            Hkdf.expand(derived, info, prk);
+        },
+        .sha512 => {
+            const Hkdf = std.crypto.kdf.hkdf.Hkdf(std.crypto.auth.hmac.Hmac(crypto.sha2.Sha512));
+            if (out_len > 255 * Hkdf.prk_length) return error.OutputTooLong;
+            const prk = Hkdf.extract(salt, ikm);
+            Hkdf.expand(derived, info, prk);
+        },
     }
     writeHex(derived);
     out.writeByte('\n');
@@ -526,8 +554,11 @@ fn aeadKeyLen(alg: crypto.AeadAlgorithm) usize {
 fn cmdSeal(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var alg: crypto.AeadAlgorithm = .aes_256_gcm;
     var key_hex: ?[]const u8 = null;
+    var key_file: ?[]const u8 = null;
     var nonce_hex: ?[]const u8 = null;
+    var nonce_file: ?[]const u8 = null;
     var aad: []const u8 = "";
+    var aad_file: ?[]const u8 = null;
     var in_path: ?[]const u8 = null;
     var out_path: ?[]const u8 = null;
 
@@ -537,10 +568,13 @@ fn cmdSeal(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
                     \\usage: scute seal [--alg aes-256-gcm|aes-128-gcm|chacha20-poly1305]
-                    \\                  --key <hex> [--nonce <24-hex>] [--aad <str>]
+                    \\                  (--key <hex> | --key-file <file>)
+                    \\                  [--nonce <24-hex> | --nonce-file <file>]
+                    \\                  [--aad <str> | --aad-file <file>]
                     \\                  [--in <file>] [--out <file>]
                     \\
                     \\Output format: 12-byte nonce || ciphertext || 16-byte tag.
+                    \\Key files accept hex text or raw bytes.
                     \\
                 );
                 return 0;
@@ -552,10 +586,16 @@ fn cmdSeal(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 };
             } else if (opt.is("key", 'k')) {
                 key_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("key-file", null)) {
+                key_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("nonce", null)) {
                 nonce_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("nonce-file", null)) {
+                nonce_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("aad", null)) {
                 aad = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("aad-file", null)) {
+                aad_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("in", 'i')) {
                 in_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("out", 'o')) {
@@ -573,25 +613,32 @@ fn cmdSeal(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         });
         return 1;
     }
-    const key_str = key_hex orelse {
-        err.print("scute seal: --key <hex> is required\n", .{});
-        return 2;
-    };
-    const key = try decodeHexAlloc(gpa, key_str);
-    defer {
-        std.crypto.secureZero(u8, key);
-        gpa.free(key);
-    }
-    if (key.len != aeadKeyLen(alg)) {
-        err.print("scute seal: expected {d}-byte key, got {d}\n", .{ aeadKeyLen(alg), key.len });
+    var key_buf: [32]u8 = undefined;
+    defer std.crypto.secureZero(u8, &key_buf);
+    const key = key_buf[0..aeadKeyLen(alg)];
+    if (!try resolveFixedBytes(
+        gpa,
+        io,
+        .{ .hex = key_hex, .file = key_file },
+        key,
+        "key",
+    )) {
+        err.print("scute seal: --key <hex> or --key-file <file> is required\n", .{});
         return 2;
     }
 
     var nonce: crypto.aead.Nonce = undefined;
     if (nonce_hex) |nh| {
         try decodeHexFixed(nh, &nonce);
-    } else {
+    } else if (!try resolveFixedBytes(gpa, io, .{ .file = nonce_file }, &nonce, "nonce")) {
         crypto.entropy.fill(&nonce);
+    }
+
+    var aad_alloc: ?[]u8 = null;
+    defer if (aad_alloc) |a| gpa.free(a);
+    if (aad_file) |path| {
+        aad_alloc = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_file_bytes));
+        aad = aad_alloc.?;
     }
 
     const plaintext = try readInput(gpa, io, in_path, max_file_bytes);
@@ -621,7 +668,9 @@ fn cmdSeal(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
 fn cmdOpen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var alg: crypto.AeadAlgorithm = .aes_256_gcm;
     var key_hex: ?[]const u8 = null;
+    var key_file: ?[]const u8 = null;
     var aad: []const u8 = "";
+    var aad_file: ?[]const u8 = null;
     var in_path: ?[]const u8 = null;
     var out_path: ?[]const u8 = null;
 
@@ -631,7 +680,9 @@ fn cmdOpen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
                     \\usage: scute open [--alg aes-256-gcm|aes-128-gcm|chacha20-poly1305]
-                    \\                  --key <hex> [--aad <str>] [--in <file>] [--out <file>]
+                    \\                  (--key <hex> | --key-file <file>)
+                    \\                  [--aad <str> | --aad-file <file>]
+                    \\                  [--in <file>] [--out <file>]
                     \\
                 );
                 return 0;
@@ -643,8 +694,12 @@ fn cmdOpen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 };
             } else if (opt.is("key", 'k')) {
                 key_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("key-file", null)) {
+                key_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("aad", null)) {
                 aad = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("aad-file", null)) {
+                aad_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("in", 'i')) {
                 in_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("out", 'o')) {
@@ -662,18 +717,25 @@ fn cmdOpen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         });
         return 1;
     }
-    const key_str = key_hex orelse {
-        err.print("scute open: --key <hex> is required\n", .{});
+    var key_buf: [32]u8 = undefined;
+    defer std.crypto.secureZero(u8, &key_buf);
+    const key = key_buf[0..aeadKeyLen(alg)];
+    if (!try resolveFixedBytes(
+        gpa,
+        io,
+        .{ .hex = key_hex, .file = key_file },
+        key,
+        "key",
+    )) {
+        err.print("scute open: --key <hex> or --key-file <file> is required\n", .{});
         return 2;
-    };
-    const key = try decodeHexAlloc(gpa, key_str);
-    defer {
-        std.crypto.secureZero(u8, key);
-        gpa.free(key);
     }
-    if (key.len != aeadKeyLen(alg)) {
-        err.print("scute open: expected {d}-byte key, got {d}\n", .{ aeadKeyLen(alg), key.len });
-        return 2;
+
+    var aad_alloc: ?[]u8 = null;
+    defer if (aad_alloc) |a| gpa.free(a);
+    if (aad_file) |path| {
+        aad_alloc = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_file_bytes));
+        aad = aad_alloc.?;
     }
 
     const boxed = try readInput(gpa, io, in_path, max_file_bytes);
@@ -718,43 +780,57 @@ const KeyAlg = enum {
     @"ml-dsa-87",
 };
 
-fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
-    var alg: KeyAlg = .ed25519;
-    var prefix: ?[]const u8 = null;
-    var pem_out = false;
+const KeygenInput = struct {
+    alg: KeyAlg = .ed25519,
+    prefix: ?[]const u8 = null,
+    pem_out: bool = false,
+    seed_hex: ?[]const u8 = null,
+    seed_file: ?[]const u8 = null,
+};
 
+fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
+    var opts: KeygenInput = .{};
     while (args.next()) |tok| switch (tok) {
         .positional => |raw| {
-            alg = std.meta.stringToEnum(KeyAlg, raw) orelse return 2;
+            opts.alg = std.meta.stringToEnum(KeyAlg, raw) orelse return 2;
         },
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
                     \\usage: scute keygen [--alg x25519|p256|p384|ed25519|ml-dsa-44]
                     \\                    [--ml-dsa-65|ml-dsa-87] [--pem] [--out <prefix>]
-                    \\                    [--pem] [--out <prefix>]
+                    \\                    [--seed <hex> | --seed-file <file>]
                     \\
                     \\Prints hex secret and public keys (or PKCS#8/SPKI PEM with --pem for
                     \\p256, p384, and ed25519), or writes <prefix>.key and <prefix>.pub.
+                    \\A seed makes generation deterministic.
                     \\
                 );
                 return 0;
             } else if (opt.is("alg", 'a')) {
                 const raw = args.takeValue(opt) orelse return 2;
-                alg = std.meta.stringToEnum(KeyAlg, raw) orelse {
+                opts.alg = std.meta.stringToEnum(KeyAlg, raw) orelse {
                     err.print("scute keygen: unknown algorithm '{s}'\n", .{raw});
                     return 2;
                 };
             } else if (opt.isSwitch("pem", null)) {
-                pem_out = true;
+                opts.pem_out = true;
             } else if (opt.is("out", 'o')) {
-                prefix = args.takeValue(opt) orelse return 2;
+                opts.prefix = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("seed", null)) {
+                opts.seed_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("seed-file", null)) {
+                opts.seed_file = args.takeValue(opt) orelse return 2;
             } else {
                 err.print("scute keygen: unknown option\n", .{});
                 return 2;
             }
         },
     };
+    const alg = opts.alg;
+    const prefix = opts.prefix;
+    const pem_out = opts.pem_out;
+    const seed_source: FixedSource = .{ .hex = opts.seed_hex, .file = opts.seed_file };
 
     switch (alg) {
         .x25519 => {
@@ -764,7 +840,9 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
             }
             var secret: crypto.x25519.SecretKey = undefined;
             defer std.crypto.secureZero(u8, &secret);
-            crypto.entropy.fill(&secret);
+            if (!try resolveFixedBytes(gpa, io, seed_source, &secret, "seed")) {
+                crypto.entropy.fill(&secret);
+            }
             var key = try crypto.x25519.privateKeyFromSecret(&secret);
             defer crypto.x25519.freeKey(&key);
             const pub_bytes = try crypto.x25519.rawPublicKeyFromPrivate(&key);
@@ -773,7 +851,12 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
         .p256 => {
             var secret: crypto.p256.Scalar = undefined;
             defer std.crypto.secureZero(u8, &secret);
-            const pub_bytes = while (true) {
+            const pub_bytes = if (try resolveFixedBytes(gpa, io, seed_source, &secret, "seed"))
+                crypto.p256.publicFromSecret(&secret) catch {
+                    err.print("scute keygen: invalid p256 secret scalar\n", .{});
+                    return 2;
+                }
+            else while (true) {
                 crypto.entropy.fill(&secret);
                 break crypto.p256.publicFromSecret(&secret) catch continue;
             };
@@ -791,7 +874,12 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
         .p384 => {
             var secret: crypto.p384.Scalar = undefined;
             defer std.crypto.secureZero(u8, &secret);
-            var key = while (true) {
+            var key = if (try resolveFixedBytes(gpa, io, seed_source, &secret, "seed"))
+                crypto.p384.privateKeyFromSecret(&secret) catch {
+                    err.print("scute keygen: invalid p384 secret scalar\n", .{});
+                    return 2;
+                }
+            else while (true) {
                 crypto.entropy.fill(&secret);
                 break crypto.p384.privateKeyFromSecret(&secret) catch continue;
             };
@@ -811,7 +899,9 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
         .ed25519 => {
             var seed: crypto.sign.Ed25519Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
-            crypto.entropy.fill(&seed);
+            if (!try resolveFixedBytes(gpa, io, seed_source, &seed, "seed")) {
+                crypto.entropy.fill(&seed);
+            }
             var key = try crypto.sign.privateKeyFromEd25519Seed(&seed);
             defer crypto.sign.freeKey(&key);
             const pub_bytes = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
@@ -839,7 +929,9 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
             };
             var seed: crypto.mldsa.Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
-            crypto.entropy.fill(&seed);
+            if (!try resolveFixedBytes(gpa, io, seed_source, &seed, "seed")) {
+                crypto.entropy.fill(&seed);
+            }
             var pk_buf: crypto.mldsa.PublicKeyBuffer = undefined;
             const pk = try crypto.mldsa.publicFromSeed(set, &seed, &pk_buf);
             try emitKeypair(io, @tagName(alg), &seed, pk, prefix);
@@ -890,18 +982,24 @@ fn emitKeypair(
     out.writeByte('\n');
 }
 
-fn cmdDh(args: *cli.Args) !u8 {
+fn cmdDh(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var curve: crypto.CurveId = .x25519;
     var secret_hex: ?[]const u8 = null;
+    var secret_file: ?[]const u8 = null;
     var peer_hex: ?[]const u8 = null;
+    var peer_file: ?[]const u8 = null;
+    var out_path: ?[]const u8 = null;
 
     while (args.next()) |tok| switch (tok) {
         .positional => return 2,
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    "usage: scute dh --alg <x25519|p256|p384> --secret <hex> " ++
-                        "--peer <hex>\n",
+                    \\usage: scute dh --alg <x25519|p256|p384>
+                    \\                (--secret <hex> | --secret-file <file>)
+                    \\                (--peer <hex> | --peer-file <file>)
+                    \\                [--out <file>]
+                    \\
                 );
                 return 0;
             } else if (opt.is("alg", 'a')) {
@@ -912,8 +1010,14 @@ fn cmdDh(args: *cli.Args) !u8 {
                 };
             } else if (opt.is("secret", 'k')) {
                 secret_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("secret-file", null)) {
+                secret_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("peer", 'p')) {
                 peer_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("peer-file", null)) {
+                peer_file = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("out", 'o')) {
+                out_path = args.takeValue(opt) orelse return 2;
             } else {
                 err.print("scute dh: unknown option\n", .{});
                 return 2;
@@ -921,16 +1025,20 @@ fn cmdDh(args: *cli.Args) !u8 {
         },
     };
 
-    const sec_str = secret_hex orelse return 2;
-    const peer_str = peer_hex orelse return 2;
+    const secret_source: FixedSource = .{ .hex = secret_hex, .file = secret_file };
+    const peer_source: FixedSource = .{ .hex = peer_hex, .file = peer_file };
+    if (secret_source.empty() or peer_source.empty()) {
+        err.print("scute dh: --secret/--secret-file and --peer/--peer-file are required\n", .{});
+        return 2;
+    }
 
     switch (curve) {
         .x25519 => {
             var secret: crypto.x25519.SecretKey = undefined;
             defer std.crypto.secureZero(u8, &secret);
             var peer_raw: crypto.x25519.PublicKey = undefined;
-            try decodeHexFixed(sec_str, &secret);
-            try decodeHexFixed(peer_str, &peer_raw);
+            _ = try resolveFixedBytes(gpa, io, secret_source, &secret, "secret key");
+            _ = try resolveFixedBytes(gpa, io, peer_source, &peer_raw, "peer public key");
             var ours = try crypto.x25519.privateKeyFromSecret(&secret);
             defer crypto.x25519.freeKey(&ours);
             var peer = try crypto.x25519.publicKeyFromRaw(&peer_raw);
@@ -938,15 +1046,19 @@ fn cmdDh(args: *cli.Args) !u8 {
             var shared: crypto.x25519.SharedSecret = undefined;
             defer std.crypto.secureZero(u8, &shared);
             try crypto.x25519.sharedSecretDerive(&ours, &peer, &shared);
-            writeHex(&shared);
-            out.writeByte('\n');
+            if (out_path) |p| {
+                try writeOutput(io, p, &shared);
+            } else {
+                writeHex(&shared);
+                out.writeByte('\n');
+            }
         },
         .p256 => {
             var secret: crypto.p256.Scalar = undefined;
             defer std.crypto.secureZero(u8, &secret);
             var peer_raw: crypto.p256.PublicKey = undefined;
-            try decodeHexFixed(sec_str, &secret);
-            try decodeHexFixed(peer_str, &peer_raw);
+            _ = try resolveFixedBytes(gpa, io, secret_source, &secret, "secret key");
+            _ = try resolveFixedBytes(gpa, io, peer_source, &peer_raw, "peer public key");
             var ours = try crypto.p256.ecdhKeyFromSecret(&secret);
             defer crypto.p256.freeKey(&ours);
             var peer = try crypto.p256.publicKeyFromRaw(&peer_raw);
@@ -954,15 +1066,19 @@ fn cmdDh(args: *cli.Args) !u8 {
             var shared: crypto.p256.SharedSecret = undefined;
             defer std.crypto.secureZero(u8, &shared);
             try crypto.p256.sharedSecretDerive(ours, peer, &shared);
-            writeHex(&shared);
-            out.writeByte('\n');
+            if (out_path) |p| {
+                try writeOutput(io, p, &shared);
+            } else {
+                writeHex(&shared);
+                out.writeByte('\n');
+            }
         },
         .p384 => {
             var secret: crypto.p384.Scalar = undefined;
             defer std.crypto.secureZero(u8, &secret);
             var peer_raw: crypto.p384.PublicKey = undefined;
-            try decodeHexFixed(sec_str, &secret);
-            try decodeHexFixed(peer_str, &peer_raw);
+            _ = try resolveFixedBytes(gpa, io, secret_source, &secret, "secret key");
+            _ = try resolveFixedBytes(gpa, io, peer_source, &peer_raw, "peer public key");
             var ours = try crypto.p384.privateKeyFromSecret(&secret);
             defer crypto.p384.freeKey(&ours);
             var peer = try crypto.p384.publicKeyFromRaw(&peer_raw);
@@ -970,8 +1086,12 @@ fn cmdDh(args: *cli.Args) !u8 {
             var shared: crypto.p384.SharedSecret = undefined;
             defer std.crypto.secureZero(u8, &shared);
             try crypto.p384.sharedSecretDerive(ours, peer, &shared);
-            writeHex(&shared);
-            out.writeByte('\n');
+            if (out_path) |p| {
+                try writeOutput(io, p, &shared);
+            } else {
+                writeHex(&shared);
+                out.writeByte('\n');
+            }
         },
     }
     return 0;
@@ -984,15 +1104,27 @@ const SignAlg = enum {
     @"rsa-pss-sha256",
     @"rsa-pss-sha384",
     @"rsa-pss-sha512",
+    @"rsa-pkcs1-sha256",
+    @"rsa-pkcs1-sha384",
+    @"rsa-pkcs1-sha512",
     @"ml-dsa-44",
     @"ml-dsa-65",
     @"ml-dsa-87",
+
+    fn isPkcs1(self: SignAlg) bool {
+        return switch (self) {
+            .@"rsa-pkcs1-sha256", .@"rsa-pkcs1-sha384", .@"rsa-pkcs1-sha512" => true,
+            else => false,
+        };
+    }
 };
 
 fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var alg: ?SignAlg = null;
     var key_hex: ?[]const u8 = null;
+    var key_file: ?[]const u8 = null;
     var key_pem_path: ?[]const u8 = null;
+    var key_der_path: ?[]const u8 = null;
     var pass: ?[]const u8 = null;
     var context: []const u8 = "";
     var deterministic = false;
@@ -1009,7 +1141,8 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 out.writeAll(
                     \\usage: scute sign [--alg ed25519|p256|p384|rsa-pss-sha256|rsa-pss-sha384|
                     \\                         rsa-pss-sha512|ml-dsa-44|ml-dsa-65|ml-dsa-87]
-                    \\                  (--key <hex> | --key-pem <file> [--pass <pw>])
+                    \\                  (--key <hex> | --key-file <file>
+                    \\                   | --key-pem <file> [--pass <pw>] | --key-der <file>)
                     \\                  [--context <str>] [--deterministic]
                     \\                  [--in <file>] [--out <file>]
                     \\
@@ -1025,8 +1158,12 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 };
             } else if (opt.is("key", 'k')) {
                 key_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("key-file", null)) {
+                key_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("key-pem", null)) {
                 key_pem_path = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("key-der", null)) {
+                key_der_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("pass", null)) {
                 pass = args.takeValue(opt) orelse return 2;
             } else if (opt.is("context", 'c')) {
@@ -1049,16 +1186,35 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
 
     const nonce_mode: crypto.sign.NonceMode = if (deterministic) .deterministic else .random;
 
-    if (key_pem_path) |pem_path| {
-        const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
-        defer {
-            std.crypto.secureZero(u8, pem);
-            gpa.free(pem);
-        }
-        var key = if (pass) |pw|
-            try crypto.sign.privateKeyFromPemWithPassword(pem, pw)
-        else
-            try crypto.sign.privateKeyFromPem(pem);
+    if (key_pem_path != null or key_der_path != null) {
+        var pem_buf: ?[]u8 = null;
+        defer if (pem_buf) |p| {
+            std.crypto.secureZero(u8, p);
+            gpa.free(p);
+        };
+        var der_buf: ?[]u8 = null;
+        defer if (der_buf) |d| {
+            std.crypto.secureZero(u8, d);
+            gpa.free(d);
+        };
+
+        var key = if (key_pem_path) |pem_path| blk: {
+            const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
+            pem_buf = pem;
+            break :blk if (pass) |pw|
+                try crypto.sign.privateKeyFromPemWithPassword(pem, pw)
+            else
+                try crypto.sign.privateKeyFromPem(pem);
+        } else blk: {
+            const der = try Io.Dir.cwd().readFileAlloc(
+                io,
+                key_der_path.?,
+                gpa,
+                .limited(max_pem_bytes),
+            );
+            der_buf = der;
+            break :blk try crypto.sign.privateKeyFromDer(der);
+        };
         defer crypto.sign.freeKey(&key);
 
         const scheme: crypto.SignatureAlgorithm = if (alg) |a| switch (a) {
@@ -1069,6 +1225,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             .@"rsa-pss-sha384" => .rsa_pss_sha384,
             .@"rsa-pss-sha512" => .rsa_pss_sha512,
             else => {
+                if (a.isPkcs1()) return pkcs1SignError();
                 err.print("scute sign: PEM keys do not support {s}\n", .{@tagName(a)});
                 return 2;
             },
@@ -1080,10 +1237,15 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         return 0;
     }
 
-    const khex = key_hex orelse {
-        err.print("scute sign: --key <hex> or --key-pem <file> is required\n", .{});
+    const key_source: FixedSource = .{ .hex = key_hex, .file = key_file };
+    if (key_source.empty()) {
+        err.print(
+            "scute sign: --key <hex>, --key-file <file>, --key-pem <file>, " ++
+                "or --key-der <file> is required\n",
+            .{},
+        );
         return 2;
-    };
+    }
     const chosen = alg orelse {
         err.print("scute sign: --alg is required with raw --key\n", .{});
         return 2;
@@ -1093,7 +1255,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .ed25519 => {
             var seed: crypto.sign.Ed25519Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
-            try decodeHexFixed(khex, &seed);
+            _ = try resolveFixedBytes(gpa, io, key_source, &seed, "private key");
             var key = try crypto.sign.privateKeyFromEd25519Seed(&seed);
             defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.Ed25519SignatureBuffer = undefined;
@@ -1103,7 +1265,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .p256 => {
             var scalar: crypto.p256.Scalar = undefined;
             defer std.crypto.secureZero(u8, &scalar);
-            try decodeHexFixed(khex, &scalar);
+            _ = try resolveFixedBytes(gpa, io, key_source, &scalar, "private key");
             var key = try crypto.sign.privateKeyFromP256Scalar(&scalar);
             defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
@@ -1113,7 +1275,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .p384 => {
             var scalar: crypto.p384.Scalar = undefined;
             defer std.crypto.secureZero(u8, &scalar);
-            try decodeHexFixed(khex, &scalar);
+            _ = try resolveFixedBytes(gpa, io, key_source, &scalar, "private key");
             var key = try crypto.sign.privateKeyFromP384Scalar(&scalar);
             defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.EcdsaP384SignatureBuffer = undefined;
@@ -1129,17 +1291,23 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             };
             var seed: crypto.mldsa.Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
-            try decodeHexFixed(khex, &seed);
+            _ = try resolveFixedBytes(gpa, io, key_source, &seed, "private key");
             var sig_buf: crypto.mldsa.SignatureBuffer = undefined;
             const sig = try crypto.mldsa.signWithContext(set, &seed, msg, context, &sig_buf);
             try emitSig(io, out_path, sig);
         },
         else => {
-            err.print("scute sign: {s} requires --key-pem\n", .{@tagName(chosen)});
+            if (chosen.isPkcs1()) return pkcs1SignError();
+            err.print("scute sign: {s} requires --key-pem or --key-der\n", .{@tagName(chosen)});
             return 2;
         },
     }
     return 0;
+}
+
+fn pkcs1SignError() u8 {
+    err.print("scute sign: RSA-PKCS#1 is verify-only; use an rsa-pss-* scheme to sign\n", .{});
+    return 2;
 }
 
 fn emitSig(io: Io, out_path: ?[]const u8, sig: []const u8) !void {
@@ -1154,7 +1322,9 @@ fn emitSig(io: Io, out_path: ?[]const u8, sig: []const u8) !void {
 fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var alg: ?SignAlg = null;
     var pub_hex: ?[]const u8 = null;
+    var pub_file: ?[]const u8 = null;
     var pub_pem_path: ?[]const u8 = null;
+    var pub_der_path: ?[]const u8 = null;
     var sig_hex: ?[]const u8 = null;
     var sig_path: ?[]const u8 = null;
     var context: []const u8 = "";
@@ -1169,8 +1339,10 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
                     \\usage: scute verify [--alg ed25519|p256|p384|rsa-pss-sha256|rsa-pss-sha384|
-                    \\                           rsa-pss-sha512|ml-dsa-44|ml-dsa-65|ml-dsa-87]
-                    \\                    (--pub <hex> | --pub-pem <file>)
+                    \\                           rsa-pss-sha512|rsa-pkcs1-sha256|rsa-pkcs1-sha384|
+                    \\                           rsa-pkcs1-sha512|ml-dsa-44|ml-dsa-65|ml-dsa-87]
+                    \\                    (--pub <hex> | --pub-file <file>
+                    \\                     | --pub-pem <file> | --pub-der <file>)
                     \\                    (--sig <file> | --sig-hex <hex>)
                     \\                    [--context <str>] [--in <file>]
                     \\
@@ -1184,8 +1356,12 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 };
             } else if (opt.is("pub", 'p')) {
                 pub_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub-file", null)) {
+                pub_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("pub-pem", null)) {
                 pub_pem_path = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub-der", null)) {
+                pub_der_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("sig", 's')) {
                 sig_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("sig-hex", null)) {
@@ -1212,10 +1388,38 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     const msg = try readInput(gpa, io, in_path, max_file_bytes);
     defer gpa.free(msg);
 
-    if (pub_pem_path) |pem_path| {
-        const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
-        defer gpa.free(pem);
-        var key = try crypto.sign.publicKeyFromPem(pem);
+    if (alg) |a| {
+        if (a.isPkcs1()) {
+            return verifyPkcs1(
+                gpa,
+                io,
+                a,
+                msg,
+                sig,
+                .{ .hex = pub_hex, .file = pub_file },
+                pub_pem_path,
+                pub_der_path,
+            );
+        }
+    }
+
+    if (pub_pem_path != null or pub_der_path != null) {
+        var der_buf: ?[]u8 = null;
+        defer if (der_buf) |d| gpa.free(d);
+        var key = if (pub_pem_path) |pem_path| blk: {
+            const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
+            defer gpa.free(pem);
+            break :blk try crypto.sign.publicKeyFromPem(pem);
+        } else blk: {
+            const der = try Io.Dir.cwd().readFileAlloc(
+                io,
+                pub_der_path.?,
+                gpa,
+                .limited(max_pem_bytes),
+            );
+            der_buf = der;
+            break :blk try crypto.sign.publicKeyFromSpkiDer(der);
+        };
         defer crypto.sign.freeKey(&key);
 
         const scheme: crypto.SignatureAlgorithm = if (alg) |a| switch (a) {
@@ -1240,12 +1444,13 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     }
 
     const chosen = alg orelse return 2;
-    const phex = pub_hex orelse return 2;
+    const pub_source: FixedSource = .{ .hex = pub_hex, .file = pub_file };
+    if (pub_source.empty()) return 2;
 
     const ok: bool = switch (chosen) {
         .ed25519 => blk: {
             var pub_raw: crypto.sign.Ed25519PublicKey = undefined;
-            try decodeHexFixed(phex, &pub_raw);
+            _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
             var key = try crypto.sign.publicKeyFromEd25519Raw(&pub_raw);
             defer crypto.sign.freeKey(&key);
             crypto.sign.verify(key, .ed25519, msg, sig) catch break :blk false;
@@ -1253,7 +1458,7 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         },
         .p256 => blk: {
             var pub_raw: crypto.p256.PublicKey = undefined;
-            try decodeHexFixed(phex, &pub_raw);
+            _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
             var key = try crypto.p256.publicKeyFromRaw(&pub_raw);
             defer crypto.p256.freeKey(&key);
             crypto.sign.verify(key, .ecdsa_p256_sha256, msg, sig) catch break :blk false;
@@ -1261,7 +1466,7 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         },
         .p384 => blk: {
             var pub_raw: crypto.p384.PublicKey = undefined;
-            try decodeHexFixed(phex, &pub_raw);
+            _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
             var key = try crypto.p384.publicKeyFromRaw(&pub_raw);
             defer crypto.p384.freeKey(&key);
             crypto.sign.verify(key, .ecdsa_p384_sha384, msg, sig) catch break :blk false;
@@ -1274,9 +1479,16 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 .@"ml-dsa-87" => .mldsa87,
                 else => unreachable,
             };
-            const pub_raw = try decodeHexAlloc(gpa, phex);
-            defer gpa.free(pub_raw);
-            crypto.mldsa.verifyWithContext(set, pub_raw, msg, sig, context) catch break :blk false;
+            var pub_buf: crypto.mldsa.PublicKeyBuffer = undefined;
+            const pub_len = set.publicKeyLen();
+            _ = try resolveFixedBytes(gpa, io, pub_source, pub_buf[0..pub_len], "public key");
+            crypto.mldsa.verifyWithContext(
+                set,
+                pub_buf[0..pub_len],
+                msg,
+                sig,
+                context,
+            ) catch break :blk false;
             break :blk true;
         },
         else => {
@@ -1296,10 +1508,313 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     return 1;
 }
 
+fn verifyPkcs1(
+    gpa: Allocator,
+    io: Io,
+    alg: SignAlg,
+    msg: []const u8,
+    sig: []const u8,
+    pub_source: FixedSource,
+    pub_pem_path: ?[]const u8,
+    pub_der_path: ?[]const u8,
+) !u8 {
+    var der_buf: ?[]u8 = null;
+    defer if (der_buf) |d| gpa.free(d);
+    var key_der: []const u8 = undefined;
+    if (pub_pem_path) |pem_path| {
+        const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
+        defer gpa.free(pem);
+        const decoded = try decodePem(gpa, pem);
+        der_buf = decoded.der;
+        if (mem.eql(u8, decoded.label, "RSA PUBLIC KEY")) {
+            key_der = decoded.der;
+        } else if (mem.eql(u8, decoded.label, "PUBLIC KEY")) {
+            key_der = spkiPublicKeyBits(decoded.der) catch {
+                err.print("scute verify: malformed RSA SPKI PEM\n", .{});
+                return 2;
+            };
+        } else {
+            err.print("scute verify: expected an RSA PUBLIC KEY or PUBLIC KEY PEM block\n", .{});
+            return 2;
+        }
+    } else if (pub_der_path) |path| {
+        const data = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_pem_bytes));
+        der_buf = data;
+        key_der = data;
+    } else {
+        const bytes = (try resolveBytesAlloc(gpa, io, pub_source, "public key")) orelse {
+            err.print(
+                "scute verify: --pub, --pub-file, --pub-pem, or --pub-der is required\n",
+                .{},
+            );
+            return 2;
+        };
+        der_buf = bytes;
+        key_der = bytes;
+    }
+
+    var pub_key = crypto.rsa.PublicKey.fromDer(key_der) catch blk: {
+        const bits = spkiPublicKeyBits(key_der) catch {
+            err.print("scute verify: invalid RSA public key encoding\n", .{});
+            return 2;
+        };
+        break :blk crypto.rsa.PublicKey.fromDer(bits) catch {
+            err.print("scute verify: invalid RSA public key encoding\n", .{});
+            return 2;
+        };
+    };
+    const ok = switch (alg) {
+        .@"rsa-pkcs1-sha256" => blk: {
+            crypto.rsa.PublicKey.verifyPkcs1(
+                &pub_key,
+                std.crypto.hash.sha2.Sha256,
+                msg,
+                sig,
+            ) catch break :blk false;
+            break :blk true;
+        },
+        .@"rsa-pkcs1-sha384" => blk: {
+            crypto.rsa.PublicKey.verifyPkcs1(
+                &pub_key,
+                std.crypto.hash.sha2.Sha384,
+                msg,
+                sig,
+            ) catch break :blk false;
+            break :blk true;
+        },
+        .@"rsa-pkcs1-sha512" => blk: {
+            crypto.rsa.PublicKey.verifyPkcs1(
+                &pub_key,
+                std.crypto.hash.sha2.Sha512,
+                msg,
+                sig,
+            ) catch break :blk false;
+            break :blk true;
+        },
+        else => unreachable,
+    };
+    if (ok) {
+        out.writeAll("verified ok\n");
+        return 0;
+    }
+    err.writeAll("verification failed\n");
+    return 1;
+}
+
+const EncodeAlg = enum { p256, p384, ed25519 };
+
+fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
+    var alg: ?EncodeAlg = null;
+    var secret_hex: ?[]const u8 = null;
+    var secret_file: ?[]const u8 = null;
+    var pub_hex: ?[]const u8 = null;
+    var pub_file: ?[]const u8 = null;
+    var prefix: ?[]const u8 = null;
+    var der = false;
+
+    while (args.next()) |tok| switch (tok) {
+        .positional => return 2,
+        .option => |opt| {
+            if (opt.isSwitch("help", 'h')) {
+                out.writeAll(
+                    \\usage: scute key-encode --alg p256|p384|ed25519
+                    \\                       (--secret <hex> | --secret-file <file>
+                    \\                        | --pub <hex> | --pub-file <file>)
+                    \\                       [--der|--pem] [--out <prefix>]
+                    \\
+                    \\Encodes raw key material as PKCS#8/SPKI PEM (default) or DER.
+                    \\A secret derives the public key when no public key is given.
+                    \\With --out, writes <prefix>.key and <prefix>.pub.
+                    \\
+                );
+                return 0;
+            } else if (opt.is("alg", 'a')) {
+                const raw = args.takeValue(opt) orelse return 2;
+                alg = std.meta.stringToEnum(EncodeAlg, raw) orelse {
+                    err.print("scute key-encode: unknown algorithm '{s}'\n", .{raw});
+                    return 2;
+                };
+            } else if (opt.is("secret", 'k')) {
+                secret_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("secret-file", null)) {
+                secret_file = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub", 'p')) {
+                pub_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub-file", null)) {
+                pub_file = args.takeValue(opt) orelse return 2;
+            } else if (opt.isSwitch("der", null)) {
+                der = true;
+            } else if (opt.isSwitch("pem", null)) {
+                der = false;
+            } else if (opt.is("out", 'o')) {
+                prefix = args.takeValue(opt) orelse return 2;
+            } else {
+                err.print("scute key-encode: unknown option\n", .{});
+                return 2;
+            }
+        },
+    };
+
+    const chosen = alg orelse {
+        err.print("scute key-encode: --alg p256|p384|ed25519 is required\n", .{});
+        return 2;
+    };
+    var secret_buf: [48]u8 = undefined;
+    defer std.crypto.secureZero(u8, &secret_buf);
+    const secret_len: usize = switch (chosen) {
+        .p256, .ed25519 => 32,
+        .p384 => 48,
+    };
+    const have_secret = try resolveFixedBytes(
+        gpa,
+        io,
+        .{ .hex = secret_hex, .file = secret_file },
+        secret_buf[0..secret_len],
+        "secret key",
+    );
+    var pub_buf: [97]u8 = undefined;
+    var pub_len: usize = switch (chosen) {
+        .p256 => 65,
+        .p384 => 97,
+        .ed25519 => 32,
+    };
+    var have_pub = try resolveFixedBytes(
+        gpa,
+        io,
+        .{ .hex = pub_hex, .file = pub_file },
+        pub_buf[0..pub_len],
+        "public key",
+    );
+    if (!have_secret and !have_pub) {
+        err.print(
+            "scute key-encode: --secret/--secret-file or --pub/--pub-file is required\n",
+            .{},
+        );
+        return 2;
+    }
+    if (have_secret and !have_pub) {
+        switch (chosen) {
+            .p256 => {
+                const scalar: *const [32]u8 = @ptrCast(&secret_buf);
+                const derived = crypto.p256.publicFromSecret(scalar) catch {
+                    err.print("scute key-encode: invalid p256 secret scalar\n", .{});
+                    return 2;
+                };
+                pub_buf[0..65].* = derived;
+                pub_len = 65;
+                have_pub = true;
+            },
+            .p384 => {
+                const scalar: *const [48]u8 = @ptrCast(&secret_buf);
+                var key = crypto.p384.privateKeyFromSecret(scalar) catch {
+                    err.print("scute key-encode: invalid p384 secret scalar\n", .{});
+                    return 2;
+                };
+                defer crypto.p384.freeKey(&key);
+                const derived = crypto.p384.rawPublicKeyFromPrivate(key) catch {
+                    err.print("scute key-encode: invalid p384 secret scalar\n", .{});
+                    return 2;
+                };
+                pub_buf[0..97].* = derived;
+                pub_len = 97;
+                have_pub = true;
+            },
+            .ed25519 => {
+                const seed: *const [32]u8 = @ptrCast(&secret_buf);
+                var key = try crypto.sign.privateKeyFromEd25519Seed(seed);
+                defer crypto.sign.freeKey(&key);
+                const derived = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
+                pub_buf[0..32].* = derived;
+                pub_len = 32;
+                have_pub = true;
+            },
+        }
+    }
+
+    var priv_out: [crypto.key_encode.max_pkcs8_pem_len]u8 = undefined;
+    defer std.crypto.secureZero(u8, &priv_out);
+    var priv_bytes: []const u8 = &.{};
+    if (have_secret) {
+        priv_bytes = switch (chosen) {
+            .p256 => blk: {
+                const scalar: *const [32]u8 = @ptrCast(&secret_buf);
+                break :blk if (der)
+                    try crypto.key_encode.p256Pkcs8Der(scalar, &priv_out)
+                else
+                    try crypto.key_encode.p256Pkcs8Pem(scalar, &priv_out);
+            },
+            .p384 => blk: {
+                const scalar: *const [48]u8 = @ptrCast(&secret_buf);
+                break :blk if (der)
+                    try crypto.key_encode.p384Pkcs8Der(scalar, &priv_out)
+                else
+                    try crypto.key_encode.p384Pkcs8Pem(scalar, &priv_out);
+            },
+            .ed25519 => blk: {
+                const seed: *const [32]u8 = @ptrCast(&secret_buf);
+                break :blk if (der)
+                    try crypto.key_encode.ed25519Pkcs8Der(seed, &priv_out)
+                else
+                    try crypto.key_encode.ed25519Pkcs8Pem(seed, &priv_out);
+            },
+        };
+    }
+
+    var pub_out: [crypto.key_encode.max_spki_pem_len]u8 = undefined;
+    var pub_bytes: []const u8 = &.{};
+    if (have_pub) {
+        pub_bytes = switch (chosen) {
+            .p256 => blk: {
+                const pub_key: *const [65]u8 = @ptrCast(&pub_buf);
+                break :blk if (der)
+                    try crypto.key_encode.p256SpkiDer(pub_key, &pub_out)
+                else
+                    try crypto.key_encode.p256SpkiPem(pub_key, &pub_out);
+            },
+            .p384 => blk: {
+                const pub_key: *const [97]u8 = @ptrCast(&pub_buf);
+                break :blk if (der)
+                    try crypto.key_encode.p384SpkiDer(pub_key, &pub_out)
+                else
+                    try crypto.key_encode.p384SpkiPem(pub_key, &pub_out);
+            },
+            .ed25519 => blk: {
+                const pub_key: *const [32]u8 = @ptrCast(&pub_buf);
+                break :blk if (der)
+                    try crypto.key_encode.ed25519SpkiDer(pub_key, &pub_out)
+                else
+                    try crypto.key_encode.ed25519SpkiPem(pub_key, &pub_out);
+            },
+        };
+    }
+
+    if (prefix) |p| {
+        var path_buf: [512]u8 = undefined;
+        if (have_secret) {
+            const sec_path = try mem.print(&path_buf, "{s}.key", .{p});
+            try Io.Dir.cwd().writeFile(io, .{ .sub_path = sec_path, .data = priv_bytes });
+        }
+        if (have_pub) {
+            const pub_path = try mem.print(&path_buf, "{s}.pub", .{p});
+            try Io.Dir.cwd().writeFile(io, .{ .sub_path = pub_path, .data = pub_bytes });
+        }
+        out.print("wrote {s} files ({s})\n", .{ p, if (der) "DER" else "PEM" });
+        return 0;
+    }
+
+    if (have_secret) try writeOutput(io, null, priv_bytes);
+    if (have_pub) try writeOutput(io, null, pub_bytes);
+    return 0;
+}
+
 fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var key_pem_path: ?[]const u8 = null;
+    var key_der_path: ?[]const u8 = null;
+    var pub_pem_path: ?[]const u8 = null;
+    var pub_der_path: ?[]const u8 = null;
     var pass: ?[]const u8 = null;
     var cert_der_path: ?[]const u8 = null;
+    var show_raw = false;
 
     while (args.next()) |tok| switch (tok) {
         .positional => |p| {
@@ -1309,16 +1824,26 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    "usage: scute key-inspect --key-pem <file> [--pass <pw>] " ++
-                        "[--cert <der-file>]\n",
+                    \\usage: scute key-inspect (--key-pem <file> | --key-der <file> |
+                    \\                          --pub-pem <file> | --pub-der <file>)
+                    \\                          [--pass <pw>] [--cert <der-file>] [--raw]
+                    \\
                 );
                 return 0;
             } else if (opt.is("key-pem", 'k')) {
                 key_pem_path = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("key-der", null)) {
+                key_der_path = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub-pem", null)) {
+                pub_pem_path = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub-der", null)) {
+                pub_der_path = args.takeValue(opt) orelse return 2;
             } else if (opt.is("pass", null)) {
                 pass = args.takeValue(opt) orelse return 2;
             } else if (opt.is("cert", 'c')) {
                 cert_der_path = args.takeValue(opt) orelse return 2;
+            } else if (opt.isSwitch("raw", null)) {
+                show_raw = true;
             } else {
                 err.print("scute key-inspect: unknown option\n", .{});
                 return 2;
@@ -1326,38 +1851,157 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         },
     };
 
-    const pem_path = key_pem_path orelse return 2;
-    const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
-    defer {
-        std.crypto.secureZero(u8, pem);
-        gpa.free(pem);
+    var sources: usize = 0;
+    if (key_pem_path != null) sources += 1;
+    if (key_der_path != null) sources += 1;
+    if (pub_pem_path != null) sources += 1;
+    if (pub_der_path != null) sources += 1;
+    if (sources != 1) {
+        err.print(
+            "scute key-inspect: exactly one of --key-pem, --key-der, --pub-pem, " ++
+                "--pub-der is required\n",
+            .{},
+        );
+        return 2;
     }
 
-    var key = if (pass) |pw|
-        try crypto.sign.privateKeyFromPemWithPassword(pem, pw)
-    else
-        try crypto.sign.privateKeyFromPem(pem);
-    defer crypto.sign.freeKey(&key);
+    if (key_pem_path != null or key_der_path != null) {
+        var pem_buf: ?[]u8 = null;
+        defer if (pem_buf) |p| {
+            std.crypto.secureZero(u8, p);
+            gpa.free(p);
+        };
+        var der_buf: ?[]u8 = null;
+        defer if (der_buf) |d| {
+            std.crypto.secureZero(u8, d);
+            gpa.free(d);
+        };
 
+        var key = if (key_pem_path) |pem_path| blk: {
+            const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
+            pem_buf = pem;
+            break :blk if (pass) |pw|
+                try crypto.sign.privateKeyFromPemWithPassword(pem, pw)
+            else
+                try crypto.sign.privateKeyFromPem(pem);
+        } else blk: {
+            const path = key_der_path.?;
+            const der = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_pem_bytes));
+            der_buf = der;
+            break :blk try crypto.sign.privateKeyFromDer(der);
+        };
+        defer crypto.sign.freeKey(&key);
+
+        const scheme = try crypto.sign.keyScheme(key);
+        out.writeAll("type: private\n");
+        out.print("scheme: {s}\n", .{@tagName(scheme)});
+
+        if (show_raw) {
+            switch (scheme) {
+                .ecdsa_p256_sha256 => {
+                    const pub_raw = try crypto.p256.rawPublicKeyFromPrivate(key);
+                    out.writeAll("public: ");
+                    writeHex(&pub_raw);
+                    out.writeByte('\n');
+                },
+                .ecdsa_p384_sha384 => {
+                    const pub_raw = try crypto.p384.rawPublicKeyFromPrivate(key);
+                    out.writeAll("public: ");
+                    writeHex(&pub_raw);
+                    out.writeByte('\n');
+                },
+                .ed25519 => {
+                    const pub_raw = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
+                    out.writeAll("public: ");
+                    writeHex(&pub_raw);
+                    out.writeByte('\n');
+                },
+                else => {
+                    err.print("scute key-inspect: --raw is not available for RSA keys\n", .{});
+                    return 1;
+                },
+            }
+        }
+
+        if (cert_der_path) |cpath| {
+            const cert_der = try Io.Dir.cwd().readFileAlloc(
+                io,
+                cpath,
+                gpa,
+                .limited(max_pem_bytes),
+            );
+            defer gpa.free(cert_der);
+            const matches = try crypto.sign.privateKeyPairsWithCertificate(key, cert_der);
+            out.print("cert_match: {}\n", .{matches});
+            if (!matches) return 1;
+        }
+        return 0;
+    }
+
+    if (cert_der_path != null) {
+        err.print("scute key-inspect: --cert match requires a private key\n", .{});
+        return 2;
+    }
+
+    var pem_buf: ?[]u8 = null;
+    defer if (pem_buf) |p| {
+        std.crypto.secureZero(u8, p);
+        gpa.free(p);
+    };
+    var der_buf: ?[]u8 = null;
+    defer if (der_buf) |d| gpa.free(d);
+
+    const der: []const u8 = if (pub_pem_path) |pem_path| blk: {
+        const pem = try Io.Dir.cwd().readFileAlloc(io, pem_path, gpa, .limited(max_pem_bytes));
+        pem_buf = pem;
+        const decoded = try decodePem(gpa, pem);
+        if (!mem.eql(u8, decoded.label, "PUBLIC KEY")) {
+            gpa.free(decoded.der);
+            err.print("scute key-inspect: expected a PUBLIC KEY PEM block\n", .{});
+            return 2;
+        }
+        der_buf = decoded.der;
+        break :blk decoded.der;
+    } else blk: {
+        const p = try Io.Dir.cwd().readFileAlloc(io, pub_der_path.?, gpa, .limited(max_pem_bytes));
+        der_buf = p;
+        break :blk p;
+    };
+
+    var key = try crypto.sign.publicKeyFromSpkiDer(der);
+    defer crypto.sign.freeKey(&key);
     const scheme = try crypto.sign.keyScheme(key);
+    out.writeAll("type: public\n");
     out.print("scheme: {s}\n", .{@tagName(scheme)});
 
-    if (cert_der_path) |cpath| {
-        const cert_der = try Io.Dir.cwd().readFileAlloc(io, cpath, gpa, .limited(max_pem_bytes));
-        defer gpa.free(cert_der);
-        const matches = try crypto.sign.privateKeyPairsWithCertificate(key, cert_der);
-        out.print("cert_match: {}\n", .{matches});
-        if (!matches) return 1;
+    if (show_raw) {
+        switch (scheme) {
+            .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => {
+                err.print("scute key-inspect: --raw is not available for RSA keys\n", .{});
+                return 1;
+            },
+            else => {
+                const bits = try spkiPublicKeyBits(der);
+                out.writeAll("public: ");
+                writeHex(bits);
+                out.writeByte('\n');
+            },
+        }
     }
     return 0;
 }
 
-fn cmdKem(io: Io, args: *cli.Args) !u8 {
+fn cmdKem(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var set: crypto.ParameterSet = .mlkem768;
     var mode: enum { roundtrip, keygen, encap, decap } = .roundtrip;
     var pub_hex: ?[]const u8 = null;
+    var pub_file: ?[]const u8 = null;
     var secret_hex: ?[]const u8 = null;
+    var secret_file: ?[]const u8 = null;
     var ct_hex: ?[]const u8 = null;
+    var ct_file: ?[]const u8 = null;
+    var seed_hex: ?[]const u8 = null;
+    var seed_file: ?[]const u8 = null;
     var prefix: ?[]const u8 = null;
 
     while (args.next()) |tok| switch (tok) {
@@ -1376,8 +2020,12 @@ fn cmdKem(io: Io, args: *cli.Args) !u8 {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
                     \\usage: scute kem [--alg ml-kem-768|ml-kem-1024]
-                    \\                 (roundtrip | keygen [--out <prefix>] |
-                    \\                  encap --pub <hex> | decap --secret <128-hex> --ct <hex>)
+                    \\                 (roundtrip |
+                    \\                  keygen [--seed <hex> | --seed-file <file>]
+                    \\                         [--out <prefix>] |
+                    \\                  encap (--pub <hex> | --pub-file <file>) |
+                    \\                  decap (--secret <128-hex> | --secret-file <file>)
+                    \\                        (--ct <hex> | --ct-file <file>))
                     \\
                 );
                 return 0;
@@ -1390,10 +2038,20 @@ fn cmdKem(io: Io, args: *cli.Args) !u8 {
                 } else return 2;
             } else if (opt.is("pub", 'p')) {
                 pub_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("pub-file", null)) {
+                pub_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("secret", 'k')) {
                 secret_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("secret-file", null)) {
+                secret_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("ct", 'c')) {
                 ct_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("ct-file", null)) {
+                ct_file = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("seed", null)) {
+                seed_hex = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("seed-file", null)) {
+                seed_file = args.takeValue(opt) orelse return 2;
             } else if (opt.is("out", 'o')) {
                 prefix = args.takeValue(opt) orelse return 2;
             } else {
@@ -1441,7 +2099,15 @@ fn cmdKem(io: Io, args: *cli.Args) !u8 {
         .keygen => {
             var seed: crypto.kem.Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
-            crypto.entropy.fill(&seed);
+            if (!try resolveFixedBytes(
+                gpa,
+                io,
+                .{ .hex = seed_hex, .file = seed_file },
+                &seed,
+                "seed",
+            )) {
+                crypto.entropy.fill(&seed);
+            }
             var key = try crypto.kem.kemKeyFromSeed(set, &seed);
             defer crypto.kem.freeKey(&key);
             var pub_buf: crypto.kem.PublicKeyBuffer = undefined;
@@ -1449,13 +2115,18 @@ fn cmdKem(io: Io, args: *cli.Args) !u8 {
             try emitKeypair(io, @tagName(set), &seed, pub_bytes, prefix);
         },
         .encap => {
-            const phex = pub_hex orelse {
-                err.print("scute kem encap: --pub <hex> is required\n", .{});
-                return 2;
-            };
             var pub_buf: crypto.kem.PublicKeyBuffer = undefined;
             const pub_len = set.publicKeyLen();
-            try decodeHexFixed(phex, pub_buf[0..pub_len]);
+            if (!try resolveFixedBytes(
+                gpa,
+                io,
+                .{ .hex = pub_hex, .file = pub_file },
+                pub_buf[0..pub_len],
+                "public key",
+            )) {
+                err.print("scute kem encap: --pub <hex> or --pub-file <file> is required\n", .{});
+                return 2;
+            }
             var peer = try crypto.kem.kemLoadPublic(set, pub_buf[0..pub_len]);
             defer crypto.kem.freeKey(&peer);
 
@@ -1470,20 +2141,33 @@ fn cmdKem(io: Io, args: *cli.Args) !u8 {
             out.writeByte('\n');
         },
         .decap => {
-            const shex = secret_hex orelse {
-                err.print("scute kem decap: --secret <128-hex> is required\n", .{});
-                return 2;
-            };
-            const chex = ct_hex orelse {
-                err.print("scute kem decap: --ct <hex> is required\n", .{});
-                return 2;
-            };
             var seed: crypto.kem.Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
-            try decodeHexFixed(shex, &seed);
+            if (!try resolveFixedBytes(
+                gpa,
+                io,
+                .{ .hex = secret_hex, .file = secret_file },
+                &seed,
+                "secret key",
+            )) {
+                err.print(
+                    "scute kem decap: --secret <128-hex> or --secret-file <file> is required\n",
+                    .{},
+                );
+                return 2;
+            }
             var ct_buf: crypto.kem.CiphertextBuffer = undefined;
             const ct_len = set.ciphertextLen();
-            try decodeHexFixed(chex, ct_buf[0..ct_len]);
+            if (!try resolveFixedBytes(
+                gpa,
+                io,
+                .{ .hex = ct_hex, .file = ct_file },
+                ct_buf[0..ct_len],
+                "ciphertext",
+            )) {
+                err.print("scute kem decap: --ct <hex> or --ct-file <file> is required\n", .{});
+                return 2;
+            }
             var key = try crypto.kem.kemKeyFromSeed(set, &seed);
             defer crypto.kem.freeKey(&key);
             var ss: crypto.kem.SharedSecret = undefined;
@@ -1572,4 +2256,134 @@ fn decodeHexAlloc(gpa: Allocator, hex: []const u8) ![]u8 {
     errdefer gpa.free(dst);
     try decodeHexFixed(trimmed, dst);
     return dst;
+}
+
+const FixedSource = struct {
+    hex: ?[]const u8 = null,
+    file: ?[]const u8 = null,
+    fn empty(self: FixedSource) bool {
+        return self.hex == null and self.file == null;
+    }
+};
+
+fn isHexText(s: []const u8) bool {
+    if (s.len == 0 or s.len % 2 != 0) return false;
+    for (s) |c| _ = hexNibble(c) catch return false;
+    return true;
+}
+
+/// Load a fixed-size value from hex or from a file that contains either the
+/// raw bytes or a hex text line. Returns false when neither source is set.
+fn resolveFixedBytes(
+    gpa: Allocator,
+    io: Io,
+    source: FixedSource,
+    dst: []u8,
+    what: []const u8,
+) !bool {
+    if (source.hex) |hex| {
+        try decodeHexFixed(hex, dst);
+        return true;
+    }
+    const path = source.file orelse return false;
+    const data = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_pem_bytes));
+    defer gpa.free(data);
+    const trimmed = mem.trim(u8, data, " \t\r\n");
+    if (trimmed.len == dst.len * 2 and isHexText(trimmed)) {
+        try decodeHexFixed(trimmed, dst);
+        return true;
+    }
+    if (data.len == dst.len) {
+        @memcpy(dst, data);
+        return true;
+    }
+    err.print(
+        "scute: {s} file '{s}' must be {d} raw bytes or {d} hex characters\n",
+        .{ what, path, dst.len, dst.len * 2 },
+    );
+    return error.InvalidInput;
+}
+
+fn resolveBytesAlloc(
+    gpa: Allocator,
+    io: Io,
+    source: FixedSource,
+    what: []const u8,
+) !?[]u8 {
+    if (source.hex) |hex| {
+        const bytes = try decodeHexAlloc(gpa, hex);
+        return bytes;
+    }
+    const path = source.file orelse return null;
+    const data = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_pem_bytes));
+    const trimmed = mem.trim(u8, data, " \t\r\n");
+    if (trimmed.len > 0 and isHexText(trimmed)) {
+        defer gpa.free(data);
+        const decoded = try gpa.alloc(u8, trimmed.len / 2);
+        errdefer gpa.free(decoded);
+        try decodeHexFixed(trimmed, decoded);
+        return decoded;
+    }
+    if (data.len == 0) {
+        gpa.free(data);
+        err.print("scute: {s} file '{s}' is empty\n", .{ what, path });
+        return error.InvalidInput;
+    }
+    return data;
+}
+
+const DecodedPem = struct {
+    label: []const u8,
+    der: []u8,
+};
+
+fn decodePem(gpa: Allocator, pem: []const u8) !DecodedPem {
+    const begin_prefix = "-----BEGIN ";
+    const end_prefix = "-----END ";
+    const begin = mem.find(u8, pem, begin_prefix) orelse return error.InvalidPem;
+    const label_start = begin + begin_prefix.len;
+    const label_end = label_start +
+        (mem.find(u8, pem[label_start..], "-----") orelse return error.InvalidPem);
+    if (label_end == label_start) return error.InvalidPem;
+    const body_start = label_end + "-----".len;
+    const end = mem.find(u8, pem[body_start..], end_prefix) orelse
+        return error.InvalidPem;
+    const body = pem[body_start .. body_start + end];
+    var tmp = try gpa.alloc(u8, body.len);
+    defer gpa.free(tmp);
+    const decoder = std.base64.standard.decoderWithIgnore("\t\n\x0b\x0c\r ");
+    const n = decoder.decode(tmp, body) catch return error.InvalidPem;
+    const der = try gpa.dupe(u8, tmp[0..n]);
+    return .{ .label = pem[label_start..label_end], .der = der };
+}
+
+fn derReadTlv(bytes: []const u8, pos: *usize, tag: u8) ![]const u8 {
+    if (pos.* + 2 > bytes.len or bytes[pos.*] != tag) return error.InvalidDer;
+    var p = pos.* + 1;
+    const first = bytes[p];
+    p += 1;
+    var len: usize = 0;
+    if (first & 0x80 == 0) {
+        len = first;
+    } else {
+        const n: usize = first & 0x7f;
+        if (n == 0 or n > 4 or p + n > bytes.len) return error.InvalidDer;
+        for (bytes[p .. p + n]) |b| len = (len << 8) | b;
+        p += n;
+    }
+    if (p + len > bytes.len) return error.InvalidDer;
+    pos.* = p + len;
+    return bytes[p .. p + len];
+}
+
+/// Return the BIT STRING payload of an X.509 SubjectPublicKeyInfo.
+fn spkiPublicKeyBits(der: []const u8) ![]const u8 {
+    var pos: usize = 0;
+    const seq = try derReadTlv(der, &pos, 0x30);
+    if (pos != der.len) return error.InvalidDer;
+    var inner: usize = 0;
+    _ = try derReadTlv(seq, &inner, 0x30);
+    const bits = try derReadTlv(seq, &inner, 0x03);
+    if (inner != seq.len or bits.len < 2 or bits[0] != 0) return error.InvalidDer;
+    return bits[1..];
 }

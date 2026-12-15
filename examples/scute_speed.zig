@@ -16,10 +16,34 @@ const out = stdx.stdio.out;
 
 const block_sizes = [_]usize{ 16, 64, 256, 1024, 4096, 16384 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: callers override the output mode
 pub const Options = struct {
     duration_ms: u64,
     filters: []const []const u8,
+    json: bool = false,
 };
+
+var json_mode = false;
+var json_first = true;
+
+fn emitSizeRow(name: []const u8, rates: []const f64) void {
+    if (json_mode) {
+        if (!json_first) out.writeAll(",\n");
+        json_first = false;
+        out.print("{{\"operation\":\"{s}\",\"unit\":\"MB/s\",\"block_size_bytes\":{{", .{name});
+        for (block_sizes, 0..) |sz, i| {
+            if (i != 0) out.writeAll(",");
+            out.print("\"{d}\":{d:.2}", .{ sz, rates[i] });
+        }
+        out.writeAll("}}");
+        out.flush();
+        return;
+    }
+    out.print("{s:<24}", .{name});
+    for (rates) |r| out.print(" {d:>10.1}", .{r});
+    out.print("\n", .{});
+    out.flush();
+}
 
 fn matchesFilter(name: []const u8, filters: []const []const u8) bool {
     if (filters.len == 0) return true;
@@ -83,30 +107,39 @@ fn measure(comptime step: anytype, io: Io, duration_ns: i96, ctx: anytype) Timin
 
 pub fn run(io: Io, opts: Options) !void {
     const duration_ns: i96 = @as(i96, opts.duration_ms) * 1_000_000;
+    json_mode = opts.json;
+    json_first = true;
 
-    out.print("backend: {s} ({s}-{s}, cpu={s}, optimize={s}, approved_only={})\n", .{
-        @tagName(crypto.active),
-        @tagName(builtin.cpu.arch),
-        @tagName(builtin.os.tag),
-        builtin.cpu.model.name,
-        @tagName(builtin.mode),
-        crypto.approved_only,
-    });
-    if (builtin.mode == .debug) {
-        out.print(
-            "warning: debug build; run with -Doptimize=fast " ++
-                "(or `just scute speed`) for real numbers\n",
-            .{},
-        );
+    if (json_mode) {
+        out.writeAll("[\n");
+        out.flush();
+    } else {
+        out.print("backend: {s} ({s}-{s}, cpu={s}, optimize={s}, approved_only={})\n", .{
+            @tagName(crypto.active),
+            @tagName(builtin.cpu.arch),
+            @tagName(builtin.os.tag),
+            builtin.cpu.model.name,
+            @tagName(builtin.mode),
+            crypto.approved_only,
+        });
+        if (builtin.mode == .debug) {
+            out.print(
+                "warning: debug build; run with -Doptimize=fast " ++
+                    "(or `just scute speed`) for real numbers\n",
+                .{},
+            );
+        }
+        out.print("window:  {d} ms per operation\n\n", .{opts.duration_ms});
+        out.flush();
     }
-    out.print("window:  {d} ms per operation\n\n", .{opts.duration_ms});
-    out.flush();
 
     try runSymmetricAndHash(io, duration_ns, opts.filters);
     try runAsymmetricAndPqc(io, duration_ns, opts.filters);
+    if (json_mode) out.writeAll("\n]\n");
 }
 
 fn printSizeHeader() void {
+    if (json_mode) return;
     out.print("Symmetric & Hash (MB/s):\n", .{});
     out.print("{s:<24}", .{"operation"});
     for (block_sizes) |sz| out.print(" {d:>8} B", .{sz});
@@ -162,8 +195,8 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
             var ctx = try crypto.aead.init(case.alg, key[0..case.key_len]);
             defer crypto.aead.deinit(&ctx);
 
-            out.print("{s:<24}", .{case.seal_name});
-            for (block_sizes) |sz| {
+            var rates: [block_sizes.len]f64 = undefined;
+            for (block_sizes, 0..) |sz, si| {
                 const SealState = struct {
                     ctx: *crypto.aead.Context,
                     cipher: []u8,
@@ -192,10 +225,9 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
                         return s.tag[0];
                     }
                 }.f, io, duration_ns, &state);
-                out.print(" {d:>10.1}", .{t.mbPerSec(sz)});
+                rates[si] = t.mbPerSec(sz);
             }
-            out.print("\n", .{});
-            out.flush();
+            emitSizeRow(case.seal_name, &rates);
         }
 
         if (matchesFilter(case.open_name, filters)) {
@@ -206,8 +238,8 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
             var ctx = try crypto.aead.init(case.alg, key[0..case.key_len]);
             defer crypto.aead.deinit(&ctx);
 
-            out.print("{s:<24}", .{case.open_name});
-            for (block_sizes) |sz| {
+            var rates: [block_sizes.len]f64 = undefined;
+            for (block_sizes, 0..) |sz, si| {
                 var tag: crypto.aead.Tag = undefined;
                 try crypto.aead.encrypt(&ctx, cipher[0..sz], &tag, plain[0..sz], &aad, &nonce);
 
@@ -240,10 +272,9 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
                         return s.dec[0];
                     }
                 }.f, io, duration_ns, &state);
-                out.print(" {d:>10.1}", .{t.mbPerSec(sz)});
+                rates[si] = t.mbPerSec(sz);
             }
-            out.print("\n", .{});
-            out.flush();
+            emitSizeRow(case.open_name, &rates);
         }
     }
 
@@ -259,8 +290,8 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 printSizeHeader();
                 printed_header = true;
             }
-            out.print("{s:<24}", .{name});
-            for (block_sizes) |sz| {
+            var rates: [block_sizes.len]f64 = undefined;
+            for (block_sizes, 0..) |sz, si| {
                 const HashState = struct { data: []const u8 };
                 var state: HashState = .{ .data = plain[0..sz] };
                 const t = measure(struct {
@@ -272,17 +303,27 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
                         return digest[0];
                     }
                 }.f, io, duration_ns, &state);
-                out.print(" {d:>10.1}", .{t.mbPerSec(sz)});
+                rates[si] = t.mbPerSec(sz);
             }
-            out.print("\n", .{});
-            out.flush();
+            emitSizeRow(name, &rates);
         }
     }
 
-    if (printed_header) out.print("\n", .{});
+    if (printed_header and !json_mode) out.print("\n", .{});
 }
 
 fn printAsymRow(printed_header: *bool, name: []const u8, t: Timing) void {
+    if (json_mode) {
+        if (!json_first) out.writeAll(",\n");
+        json_first = false;
+        out.print(
+            "{{\"operation\":\"{s}\",\"unit\":\"ops/s\"," ++
+                "\"ops_per_sec\":{d:.1},\"us_per_op\":{d:.2}}}",
+            .{ name, t.opsPerSec(), t.usPerOp() },
+        );
+        out.flush();
+        return;
+    }
     if (!printed_header.*) {
         out.print("Asymmetric & Post-Quantum:\n", .{});
         out.print("{s:<24} {s:>12} {s:>12}\n", .{ "operation", "ops/s", "us/op" });

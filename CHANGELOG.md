@@ -7,6 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `scute` adds `key-encode`, public-key/DER/`--raw` inspection in `key-inspect`, file-based key and input options, deterministic `--seed` key generation, RSA PKCS#1 v1.5 verification, HKDF-SHA512, `dgst --hmac-file`, and `scute speed --json`.
 - `crypto.key_encode` provides allocation-free PKCS#8 private-key and SPKI public-key DER and PEM encoders for P-256, P-384, and Ed25519 (`encodePem`, `{p256,p384,ed25519}{Pkcs8,Spki}{Der,Pem}`, and named buffer aliases) (#40).
 - `crypto.sign.privateKeyFromP384Scalar`, `crypto.sign.publicKeyFromSpkiDer`, and `crypto.sign.publicKeyFromPem` load raw P-384 private scalars and SPKI DER/PEM public keys (ECDSA P-256/P-384, Ed25519, and RSA) across native and libcrypto backends (#39).
 - `crypto.kem.kemKeyFromSeed` deterministically loads an ML-KEM-768 or ML-KEM-1024 keypair from a 64-byte FIPS 203 `d || z` seed (`crypto.kem.Seed`) across native, OpenSSL 3.5/4.1, AWS-LC, and BoringSSL (#37).
