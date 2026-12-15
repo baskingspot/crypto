@@ -18,6 +18,7 @@ const cpu = @import("cpu.zig");
 pub const compiled = cpu.aarch64_asm;
 
 const block_length = 16;
+const unroll8_threshold = 512;
 // OpenSSL's unroll8 kernel addresses H1-H8 through Xi, matching the Xi, H,
 // Htable fields in gcm128_context. The 4x fallback uses only the first six
 // entries, through H4 and its Karatsuba constants. The AWS-LC and OpenSSL
@@ -192,13 +193,51 @@ fn absorb(
     absorbBlock(state, table, &final_block, use_unroll8);
 }
 
+/// Key-dependent state shared by every seal/open under one AEAD context.
+/// The two generators use opposite lane order, so retain each kernel's table.
+pub const CachedKey = struct {
+    key: AesKey,
+    h: [block_length]u8,
+    table: HTable align(16),
+    unroll8_table: HTable align(16),
+    has_unroll8: bool,
+
+    fn initKernels(secret: anytype, cache_4x: bool, cache_unroll8: bool) CachedKey {
+        assert(cache_4x or cache_unroll8);
+        var result: CachedKey = undefined;
+        result.key = expandKey(secret);
+        const h = encryptBlock(&result.key, &@splat(0));
+        // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
+        inline for (0..2) |half| {
+            inline for (0..8) |i| result.h[half * 8 + i] = h[half * 8 + 7 - i];
+        }
+        if (cache_4x) baskingspot_gcm_init_v8(&result.table, &result.h);
+        result.has_unroll8 = cache_unroll8;
+        if (cache_unroll8) {
+            baskingspot_gcm_unroll8_init_v8(&result.unroll8_table, &result.h);
+        }
+        return result;
+    }
+
+    pub fn init(secret: anytype) CachedKey {
+        return initKernels(secret, true, unroll8Available());
+    }
+
+    fn initForLength(secret: anytype, message_len: usize) CachedKey {
+        const use_unroll8 = unroll8Available() and message_len >= unroll8_threshold;
+        return initKernels(secret, !use_unroll8, use_unroll8);
+    }
+};
+
 // Xi must be immediately followed by H and Htable for OpenSSL's Xi-relative
-// H-power loads. Keeping that layout in State avoids a per-call table copy.
+// H-power loads. The unroll8 table is copied into that per-call prefix; the 4x
+// path uses its cached table directly and does not pay for the copy.
 const State = extern struct {
     xi: [block_length]u8,
     h: [block_length]u8,
     table: HTable align(16),
-    key: AesKey,
+    key: *const AesKey,
+    table_4x: *const HTable,
     counter: [block_length]u8,
     tag_mask: [block_length]u8,
 };
@@ -209,27 +248,21 @@ comptime {
     assert(@offsetOf(State, "table") == 32);
 }
 
-fn init(ad: []const u8, npub: [12]u8, secret: anytype, use_unroll8: bool) State {
+fn init(ad: []const u8, npub: [12]u8, cached: *const CachedKey, use_unroll8: bool) State {
+    assert(!use_unroll8 or cached.has_unroll8);
     var result: State = undefined;
-    result.key = expandKey(secret);
+    result.key = &cached.key;
+    result.table_4x = &cached.table;
     result.xi = @splat(0);
     result.counter[0..12].* = npub;
     mem.writeInt(u32, result.counter[12..16], 1, .big);
-    result.tag_mask = encryptBlock(&result.key, &result.counter);
+    result.tag_mask = encryptBlock(result.key, &result.counter);
     mem.writeInt(u32, result.counter[12..16], 2, .big);
-    const h = encryptBlock(&result.key, &@splat(0));
-    // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
-    var h_swapped: [block_length]u8 = undefined;
-    inline for (0..2) |half| {
-        inline for (0..8) |i| h_swapped[half * 8 + i] = h[half * 8 + 7 - i];
-    }
-    result.h = h_swapped;
     if (use_unroll8) {
-        baskingspot_gcm_unroll8_init_v8(&result.table, &result.h);
-    } else {
-        baskingspot_gcm_init_v8(&result.table, &result.h);
+        result.h = cached.h;
+        result.table = cached.unroll8_table;
     }
-    absorb(&result.xi, &result.table, ad, use_unroll8);
+    absorb(&result.xi, if (use_unroll8) &result.table else result.table_4x, ad, use_unroll8);
     return result;
 }
 
@@ -237,7 +270,7 @@ fn finalTag(state: *State, ad_len: usize, message_len: usize, use_unroll8: bool)
     var length_block: [block_length]u8 = undefined;
     mem.writeInt(u64, length_block[0..8], @as(u64, ad_len) * 8, .big);
     mem.writeInt(u64, length_block[8..16], @as(u64, message_len) * 8, .big);
-    absorbBlock(&state.xi, &state.table, &length_block, use_unroll8);
+    absorbBlock(&state.xi, if (use_unroll8) &state.table else state.table_4x, &length_block, use_unroll8);
     for (&state.xi, state.tag_mask) |*byte, mask| byte.* ^= mask;
     return state.xi;
 }
@@ -264,7 +297,7 @@ fn unroll8Crypt(
                 output,
                 &state.xi,
                 &state.counter,
-                &state.key,
+                state.key,
             )
         else
             baskingspot_unroll8_eor3_aes_gcm_enc_128_kernel(
@@ -273,7 +306,7 @@ fn unroll8Crypt(
                 output,
                 &state.xi,
                 &state.counter,
-                &state.key,
+                state.key,
             ),
         14 => if (is_decrypt)
             baskingspot_unroll8_eor3_aes_gcm_dec_256_kernel(
@@ -282,7 +315,7 @@ fn unroll8Crypt(
                 output,
                 &state.xi,
                 &state.counter,
-                &state.key,
+                state.key,
             )
         else
             baskingspot_unroll8_eor3_aes_gcm_enc_256_kernel(
@@ -291,7 +324,7 @@ fn unroll8Crypt(
                 output,
                 &state.xi,
                 &state.counter,
-                &state.key,
+                state.key,
             ),
         else => unreachable,
     };
@@ -303,12 +336,12 @@ fn crypt(
     input: []const u8,
     ad: []const u8,
     npub: [12]u8,
-    secret: anytype,
+    cached: *const CachedKey,
     use_unroll8: bool,
 ) [block_length]u8 {
     assert(output.len == input.len);
     assert(input.len <= block_length * ((1 << 32) - 2));
-    var state = init(ad, npub, secret, use_unroll8);
+    var state = init(ad, npub, cached, use_unroll8);
     defer crypto.secureZero(u8, mem.asBytes(&state));
 
     const full_len = input.len & ~@as(usize, block_length - 1);
@@ -323,8 +356,8 @@ fn crypt(
                 output.ptr,
                 &state.xi,
                 &state.counter,
-                &state.key,
-                &state.table,
+                state.key,
+                state.table_4x,
             )
         else
             baskingspot_aes_gcm_enc_kernel(
@@ -333,8 +366,8 @@ fn crypt(
                 output.ptr,
                 &state.xi,
                 &state.counter,
-                &state.key,
-                &state.table,
+                state.key,
+                state.table_4x,
             );
         assert(processed == full_len);
     }
@@ -342,16 +375,49 @@ fn crypt(
     if (full_len != input.len) {
         // The kernel leaves the next counter in the same form as AWS-LC's
         // fallback loop; an untouched counter already starts at two.
-        const stream = encryptBlock(&state.key, &state.counter);
+        const stream = encryptBlock(state.key, &state.counter);
         var final_block: [block_length]u8 = @splat(0);
         for (input[full_len..], 0..) |byte, i| {
             const transformed = byte ^ stream[i];
             output[full_len + i] = transformed;
             final_block[i] = if (is_decrypt) byte else transformed;
         }
-        absorbBlock(&state.xi, &state.table, &final_block, use_unroll8);
+        absorbBlock(&state.xi, if (use_unroll8) &state.table else state.table_4x, &final_block, use_unroll8);
     }
     return finalTag(&state, ad.len, input.len, use_unroll8);
+}
+
+fn useUnroll8(cached: *const CachedKey, message_len: usize) bool {
+    return cached.has_unroll8 and message_len >= unroll8_threshold;
+}
+
+pub fn encryptCached(
+    ciphertext: []u8,
+    tag: *[block_length]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+) void {
+    tag.* = crypt(false, ciphertext, plaintext, ad, npub, cached, useUnroll8(cached, plaintext.len));
+}
+
+pub fn decryptCached(
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: [block_length]u8,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+) crypto.errors.AuthenticationError!void {
+    var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, cached, useUnroll8(cached, ciphertext.len));
+    defer crypto.secureZero(u8, &computed_tag);
+    var valid = ct.eq(&computed_tag, &tag);
+    ct.declassify(&valid);
+    if (valid == 0) {
+        crypto.secureZero(u8, plaintext);
+        return error.AuthenticationFailed;
+    }
 }
 
 pub fn encrypt(
@@ -362,7 +428,9 @@ pub fn encrypt(
     npub: [12]u8,
     key: anytype,
 ) void {
-    tag.* = crypt(false, ciphertext, plaintext, ad, npub, key, unroll8Available());
+    var cached: CachedKey = .initForLength(key, plaintext.len);
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    encryptCached(ciphertext, tag, plaintext, ad, npub, &cached);
 }
 
 pub fn decrypt(
@@ -373,14 +441,9 @@ pub fn decrypt(
     npub: [12]u8,
     key: anytype,
 ) crypto.errors.AuthenticationError!void {
-    var computed_tag = crypt(true, plaintext, ciphertext, ad, npub, key, unroll8Available());
-    defer crypto.secureZero(u8, &computed_tag);
-    var valid = ct.eq(&computed_tag, &tag);
-    ct.declassify(&valid);
-    if (valid == 0) {
-        crypto.secureZero(u8, plaintext);
-        return error.AuthenticationFailed;
-    }
+    var cached: CachedKey = .initForLength(key, ciphertext.len);
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    return decryptCached(plaintext, ciphertext, tag, ad, npub, &cached);
 }
 
 fn expectKernelDifferential(comptime Gcm: type, key: [Gcm.key_length]u8) !void {
@@ -396,6 +459,8 @@ fn expectKernelDifferential(comptime Gcm: type, key: [Gcm.key_length]u8) !void {
     @memcpy(lengths[65..], &boundaries);
 
     const nonce: [12]u8 = .{ 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab };
+    var cached: CachedKey = .init(key);
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
     var plaintext: [max_message]u8 = undefined;
     var aad: [1000]u8 = undefined;
     for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
@@ -411,15 +476,15 @@ fn expectKernelDifferential(comptime Gcm: type, key: [Gcm.key_length]u8) !void {
         try Gcm.decrypt(expected_open[0..len], expected_ciphertext[0..len], expected_tag, ad, nonce, key);
 
         for ([_]bool{ false, true }) |use_unroll8| {
-            const enabled = if (use_unroll8) unroll8Available() else true;
+            const enabled = if (use_unroll8) cached.has_unroll8 else true;
             if (!enabled) continue;
             var ciphertext: [max_message]u8 = undefined;
-            const tag = crypt(false, ciphertext[0..len], plaintext[0..len], ad, nonce, key, use_unroll8);
+            const tag = crypt(false, ciphertext[0..len], plaintext[0..len], ad, nonce, &cached, use_unroll8);
             try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
             try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
             var opened: [max_message]u8 = undefined;
-            const opened_tag = crypt(true, opened[0..len], ciphertext[0..len], ad, nonce, key, use_unroll8);
+            const opened_tag = crypt(true, opened[0..len], ciphertext[0..len], ad, nonce, &cached, use_unroll8);
             try testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
             try testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
             try testing.expectEqualSlices(u8, &expected_tag, &opened_tag);
