@@ -212,13 +212,11 @@ pub const p256 = struct {
     }
 
     /// One fixed-base multiplication, SEC1-encoded.
-    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn publicFromSecret(secret: *const Scalar) Error!PublicKey {
         return Impl.p256PublicFromSecret(secret);
     }
 
     /// The scalar alone, for ECDH.
-    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn ecdhKeyFromSecret(secret: *const Scalar) Error!pkey {
         return Impl.p256EcdhKeyFromSecret(secret);
     }
@@ -295,7 +293,6 @@ pub const aead = struct {
         ctx.* = undefined;
     }
 
-    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn encrypt(
         ctx: *Context,
         ciphertext: []u8,
@@ -313,7 +310,6 @@ pub const aead = struct {
         return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
     }
 
-    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn decrypt(
         ctx: *Context,
         plaintext: []u8,
@@ -465,7 +461,6 @@ pub const sign = struct {
     /// ECDSA P-256/P-384, RSA-PSS SHA-256, and Ed25519 verify on every lane.
     /// Every lane uses the strict std Ed25519 verifier, including its rejection
     /// of identity and small-order results.
-    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn verify(
         key: pkey,
         scheme: SignatureAlgorithm,
@@ -508,14 +503,12 @@ pub const mldsa = struct {
     };
 
     /// Comptime-known. False when the selected headers lack the symbols.
-    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn supports(parameter_set: MldsaParameterSet) bool {
         return Impl.mldsaSupports(parameter_set);
     }
 
     /// Comptime-known. False when the selected headers lack the signing
     /// loader or its seed parameter.
-    // ziglint-ignore: Z037 — pub inline fn is public; the rule misses the inline modifier
     pub inline fn supportsSign(parameter_set: MldsaParameterSet) bool {
         return Impl.mldsaSignSupports(parameter_set);
     }
