@@ -122,8 +122,10 @@ fuzz LIMIT="10M":
 check-macos-asm:
     #!/usr/bin/env bash
     set -euo pipefail
+    tmpdir="$(mktemp -d)"
+    trap 'rm -rf "$tmpdir"' EXIT
     for f in src/asm/*armv8*.S; do
-        zig cc -target aarch64-macos -c "$f" -o /dev/null
+        zig cc -target aarch64-macos -c "$f" -o "$tmpdir/$(basename "$f").o"
     done
 
 [doc("Build the scute example CLI without running it")]
