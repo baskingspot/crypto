@@ -421,7 +421,14 @@ test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
             if (len != 0) {
                 var bad_ciphertext = ciphertext;
                 bad_ciphertext[len - 1] ^= 1;
-                try expectFailedOpenZero(opened[0..len], bad_ciphertext[0..len], tag, ad, nonce, key);
+                try expectFailedOpenZero(
+                    opened[0..len],
+                    bad_ciphertext[0..len],
+                    tag,
+                    ad,
+                    nonce,
+                    key,
+                );
             }
             if (aad_len != 0) {
                 var bad_aad = aad_bytes;
@@ -506,9 +513,20 @@ fn expectTwoPassMatches(
         var dispatched_ciphertext: [16384]u8 = undefined;
         var dispatched_tag: [tag_length]u8 = undefined;
         encrypt(dispatched_ciphertext[0..len], &dispatched_tag, source[0..len], ad, nonce, key);
-        try testing.expectEqualSlices(u8, expected_ciphertext[0..len], dispatched_ciphertext[0..len]);
+        try testing.expectEqualSlices(
+            u8,
+            expected_ciphertext[0..len],
+            dispatched_ciphertext[0..len],
+        );
         try testing.expectEqualSlices(u8, &expected_tag, &dispatched_tag);
-        try decrypt(dispatched_ciphertext[0..len], dispatched_ciphertext[0..len], dispatched_tag, ad, nonce, key);
+        try decrypt(
+            dispatched_ciphertext[0..len],
+            dispatched_ciphertext[0..len],
+            dispatched_tag,
+            ad,
+            nonce,
+            key,
+        );
         try testing.expectEqualSlices(u8, source[0..len], dispatched_ciphertext[0..len]);
     }
 }

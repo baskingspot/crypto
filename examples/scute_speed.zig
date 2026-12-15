@@ -48,7 +48,8 @@ const Timing = struct {
 
     fn usPerOp(self: Timing) f64 {
         if (self.ops == 0) return 0;
-        return (@as(f64, @floatFromInt(self.elapsed_ns)) / @as(f64, @floatFromInt(self.ops))) / 1000.0;
+        return (@as(f64, @floatFromInt(self.elapsed_ns)) /
+            @as(f64, @floatFromInt(self.ops))) / 1000.0;
     }
 };
 
@@ -92,7 +93,11 @@ pub fn run(io: Io, opts: Options) !void {
         crypto.approved_only,
     });
     if (builtin.mode == .debug) {
-        out.print("warning: debug build; run with -Doptimize=fast (or `just scute speed`) for real numbers\n", .{});
+        out.print(
+            "warning: debug build; run with -Doptimize=fast " ++
+                "(or `just scute speed`) for real numbers\n",
+            .{},
+        );
     }
     out.print("window:  {d} ms per operation\n\n", .{opts.duration_ms});
     out.flush();
@@ -118,8 +123,18 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
         seal_name: []const u8,
         open_name: []const u8,
     }{
-        .{ .alg = .aes_128_gcm, .key_len = 16, .seal_name = "aes-128-gcm seal", .open_name = "aes-128-gcm open" },
-        .{ .alg = .aes_256_gcm, .key_len = 32, .seal_name = "aes-256-gcm seal", .open_name = "aes-256-gcm open" },
+        .{
+            .alg = .aes_128_gcm,
+            .key_len = 16,
+            .seal_name = "aes-128-gcm seal",
+            .open_name = "aes-128-gcm open",
+        },
+        .{
+            .alg = .aes_256_gcm,
+            .key_len = 32,
+            .seal_name = "aes-256-gcm seal",
+            .open_name = "aes-256-gcm open",
+        },
         .{
             .alg = .chacha20_poly1305,
             .key_len = 32,
@@ -166,7 +181,14 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 };
                 const t = measure(struct {
                     fn f(s: *SealState) u8 {
-                        crypto.aead.encrypt(s.ctx, s.cipher, &s.tag, s.plain, s.aad, s.nonce) catch unreachable;
+                        crypto.aead.encrypt(
+                            s.ctx,
+                            s.cipher,
+                            &s.tag,
+                            s.plain,
+                            s.aad,
+                            s.nonce,
+                        ) catch unreachable;
                         return s.tag[0];
                     }
                 }.f, io, duration_ns, &state);
@@ -207,7 +229,14 @@ fn runSymmetricAndHash(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 };
                 const t = measure(struct {
                     fn f(s: *OpenState) u8 {
-                        crypto.aead.decrypt(s.ctx, s.dec, s.cipher, s.tag, s.aad, s.nonce) catch unreachable;
+                        crypto.aead.decrypt(
+                            s.ctx,
+                            s.dec,
+                            s.cipher,
+                            s.tag,
+                            s.aad,
+                            s.nonce,
+                        ) catch unreachable;
                         return s.dec[0];
                     }
                 }.f, io, duration_ns, &state);
@@ -293,7 +322,10 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             printAsymRow(&printed_header, "x25519 keygen", t);
         }
         if (matchesFilter("x25519 derive", filters)) {
-            const State = struct { ours: *const crypto.x25519.pkey, peer: *const crypto.x25519.pkey };
+            const State = struct {
+                ours: *const crypto.x25519.pkey,
+                peer: *const crypto.x25519.pkey,
+            };
             var state: State = .{ .ours = &ours, .peer = &peer };
             const t = measure(struct {
                 fn f(s: *State) u8 {
@@ -346,7 +378,13 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             var sign_key = try crypto.sign.privateKeyFromP256Scalar(&our_scalar);
             defer crypto.sign.freeKey(&sign_key);
             var sig_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
-            const sample_sig = try crypto.sign.sign(sign_key, .ecdsa_p256_sha256, msg, &sig_buf, .random);
+            const sample_sig = try crypto.sign.sign(
+                sign_key,
+                .ecdsa_p256_sha256,
+                msg,
+                &sig_buf,
+                .random,
+            );
             const our_pub_raw = try crypto.p256.publicFromSecret(&our_scalar);
             var verify_key = try crypto.p256.publicKeyFromRaw(&our_pub_raw);
             defer crypto.p256.freeKey(&verify_key);
@@ -374,7 +412,12 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 var state: State = .{ .key = verify_key, .msg = msg, .sig = sample_sig };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
-                        crypto.sign.verify(s.key, .ecdsa_p256_sha256, s.msg, s.sig) catch unreachable;
+                        crypto.sign.verify(
+                            s.key,
+                            .ecdsa_p256_sha256,
+                            s.msg,
+                            s.sig,
+                        ) catch unreachable;
                         return s.sig[0];
                     }
                 }.f, io, duration_ns, &state);
@@ -410,7 +453,13 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
 
         if (crypto.supportsScheme(.ecdsa_p384_sha384)) {
             var sig_buf: crypto.sign.EcdsaP384SignatureBuffer = undefined;
-            const sample_sig = try crypto.sign.sign(ours, .ecdsa_p384_sha384, msg, &sig_buf, .random);
+            const sample_sig = try crypto.sign.sign(
+                ours,
+                .ecdsa_p384_sha384,
+                msg,
+                &sig_buf,
+                .random,
+            );
             const our_pub_raw = try crypto.p384.rawPublicKeyFromPrivate(ours);
             var verify_key = try crypto.p384.publicKeyFromRaw(&our_pub_raw);
             defer crypto.p384.freeKey(&verify_key);
@@ -438,7 +487,12 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 var state: State = .{ .key = verify_key, .msg = msg, .sig = sample_sig };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
-                        crypto.sign.verify(s.key, .ecdsa_p384_sha384, s.msg, s.sig) catch unreachable;
+                        crypto.sign.verify(
+                            s.key,
+                            .ecdsa_p384_sha384,
+                            s.msg,
+                            s.sig,
+                        ) catch unreachable;
                         return s.sig[0];
                     }
                 }.f, io, duration_ns, &state);
@@ -464,7 +518,13 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             const t = measure(struct {
                 fn f(s: *State) u8 {
                     var buf: crypto.sign.Ed25519SignatureBuffer = undefined;
-                    const sig = crypto.sign.sign(s.key, .ed25519, s.msg, &buf, .deterministic) catch unreachable;
+                    const sig = crypto.sign.sign(
+                        s.key,
+                        .ed25519,
+                        s.msg,
+                        &buf,
+                        .deterministic,
+                    ) catch unreachable;
                     return sig[0];
                 }
             }.f, io, duration_ns, &state);
@@ -573,7 +633,11 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         const seed: crypto.mldsa.Seed = @splat(0x42);
 
         if (crypto.mldsa.supportsSign(set) and matchesFilter(sign_name, filters)) {
-            const State = struct { set: crypto.mldsa.ParameterSet, seed: *const crypto.mldsa.Seed, msg: []const u8 };
+            const State = struct {
+                set: crypto.mldsa.ParameterSet,
+                seed: *const crypto.mldsa.Seed,
+                msg: []const u8,
+            };
             var state: State = .{ .set = set, .seed = &seed, .msg = msg };
             const t = measure(struct {
                 fn f(s: *State) u8 {
@@ -585,7 +649,10 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             printAsymRow(&printed_header, sign_name, t);
         }
 
-        if (crypto.mldsa.supports(set) and crypto.mldsa.supportsSign(set) and matchesFilter(verify_name, filters)) {
+        if (crypto.mldsa.supports(set) and crypto.mldsa.supportsSign(set) and matchesFilter(
+            verify_name,
+            filters,
+        )) {
             var pk_buf: crypto.mldsa.PublicKeyBuffer = undefined;
             const pk = try crypto.mldsa.publicFromSeed(set, &seed, &pk_buf);
             var sig_buf: crypto.mldsa.SignatureBuffer = undefined;

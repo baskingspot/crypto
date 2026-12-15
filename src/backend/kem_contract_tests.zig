@@ -87,7 +87,12 @@ test "backend.kem: kemKeyFromSeed matches native public key and decapsulates acr
         try testing.expectEqualSlices(u8, enc.secret, dec);
 
         var native_dec: backend.kem.SharedSecret = undefined;
-        const native_ss = try backend_native.kemDecapsulate(set, &native_key, enc.ciphertext, &native_dec);
+        const native_ss = try backend_native.kemDecapsulate(
+            set,
+            &native_key,
+            enc.ciphertext,
+            &native_dec,
+        );
         try testing.expectEqualSlices(u8, enc.secret, native_ss);
     }
 }

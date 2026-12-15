@@ -101,7 +101,10 @@ test "backend.sign: Ed25519 matches RFC 8032 TEST 1" {
 
     var private_key = try backend.sign.privateKeyFromEd25519Seed(&seed);
     defer backend.sign.freeKey(&private_key);
-    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(private_key));
+    try testing.expectEqual(
+        types.SignatureAlgorithm.ed25519,
+        try backend.sign.keyScheme(private_key),
+    );
     const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(private_key);
     try testing.expectEqualSlices(u8, &expected_public, &public_bytes);
 
@@ -878,10 +881,19 @@ test "backend.sign: privateKeyFromP384Scalar signs and verifies" {
     const scalar: backend.p384.Scalar = @splat(0x2a);
     var key = try backend.sign.privateKeyFromP384Scalar(&scalar);
     defer backend.sign.freeKey(&key);
-    try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p384_sha384, try backend.sign.keyScheme(key));
+    try testing.expectEqual(
+        backend.SignatureAlgorithm.ecdsa_p384_sha384,
+        try backend.sign.keyScheme(key),
+    );
 
     var sig_buf: backend.sign.EcdsaP384SignatureBuffer = undefined;
-    const sig = try backend.sign.sign(key, .ecdsa_p384_sha384, "p384 scalar test", &sig_buf, .random);
+    const sig = try backend.sign.sign(
+        key,
+        .ecdsa_p384_sha384,
+        "p384 scalar test",
+        &sig_buf,
+        .random,
+    );
 
     const raw_pub = try backend.p384.rawPublicKeyFromPrivate(key);
     var pub_key = try backend.p384.publicKeyFromRaw(&raw_pub);
@@ -923,7 +935,10 @@ test "backend.sign: publicKeyFromSpkiDer and publicKeyFromPem verify P-384, Ed25
 
         var pub_der = try backend.sign.publicKeyFromSpkiDer(&p384_spki);
         defer backend.sign.freeKey(&pub_der);
-        try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p384_sha384, try backend.sign.keyScheme(pub_der));
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ecdsa_p384_sha384,
+            try backend.sign.keyScheme(pub_der),
+        );
         try backend.sign.verify(pub_der, .ecdsa_p384_sha384, "spki p384", sig);
 
         var b64_buf: [256]u8 = undefined;
@@ -948,7 +963,10 @@ test "backend.sign: publicKeyFromSpkiDer and publicKeyFromPem verify P-384, Ed25
 
         var pub_der = try backend.sign.publicKeyFromSpkiDer(&ed25519_spki);
         defer backend.sign.freeKey(&pub_der);
-        try testing.expectEqual(backend.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(pub_der));
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ed25519,
+            try backend.sign.keyScheme(pub_der),
+        );
         try backend.sign.verify(pub_der, .ed25519, "spki ed25519", sig);
     }
 

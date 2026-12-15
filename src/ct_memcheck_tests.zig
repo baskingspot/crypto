@@ -294,11 +294,21 @@ test "ct memcheck: native ECDSA P-256 deterministic signing" {
     var secret: [32]u8 = @splat(0x37);
     secret[0] = 0x19;
     var expected_buf: EcdsaP256.DerSignatureBuffer = undefined;
-    const expected_sig = try EcdsaP256.sign(&secret, "memcheck ecdsa p256", &expected_buf, .deterministic);
+    const expected_sig = try EcdsaP256.sign(
+        &secret,
+        "memcheck ecdsa p256",
+        &expected_buf,
+        .deterministic,
+    );
 
     classify(&secret);
     var actual_buf: EcdsaP256.DerSignatureBuffer = undefined;
-    const actual_sig = try EcdsaP256.sign(&secret, "memcheck ecdsa p256", &actual_buf, .deterministic);
+    const actual_sig = try EcdsaP256.sign(
+        &secret,
+        "memcheck ecdsa p256",
+        &actual_buf,
+        .deterministic,
+    );
     try testing.expectEqualSlices(u8, expected_sig, actual_sig);
 }
 
@@ -313,7 +323,14 @@ test "ct memcheck: native PEM AES-128-CBC and AES-256-CBC decrypt" {
     crypto.core.aes.Aes128.initEnc(key128).encrypt(&ct128, &xored);
     classify(&key128);
     var out128: [16]u8 = undefined;
-    const len128 = try native_key_loader.decryptCbc(aes_ct.Aes128DecryptCtx, 16, &key128, iv, &ct128, &out128);
+    const len128 = try native_key_loader.decryptCbc(
+        aes_ct.Aes128DecryptCtx,
+        16,
+        &key128,
+        iv,
+        &ct128,
+        &out128,
+    );
     declassify(&out128);
     try testing.expectEqual(@as(usize, 12), len128);
     try testing.expectEqualSlices(u8, pt[0..12], out128[0..len128]);
@@ -323,7 +340,14 @@ test "ct memcheck: native PEM AES-128-CBC and AES-256-CBC decrypt" {
     crypto.core.aes.Aes256.initEnc(key256).encrypt(&ct256, &xored);
     classify(&key256);
     var out256: [16]u8 = undefined;
-    const len256 = try native_key_loader.decryptCbc(aes_ct.Aes256DecryptCtx, 32, &key256, iv, &ct256, &out256);
+    const len256 = try native_key_loader.decryptCbc(
+        aes_ct.Aes256DecryptCtx,
+        32,
+        &key256,
+        iv,
+        &ct256,
+        &out256,
+    );
     declassify(&out256);
     try testing.expectEqual(@as(usize, 12), len256);
     try testing.expectEqualSlices(u8, pt[0..12], out256[0..len256]);

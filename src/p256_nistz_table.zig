@@ -13,6 +13,7 @@ pub const AffinePoint = extern struct {
     y: [4]u64,
 };
 
+// ziglint-ignore-start: Z024
 pub const precomputed: [37][64]AffinePoint align(4096) = .{
     .{
         .{
@@ -9561,3 +9562,4 @@ pub const precomputed: [37][64]AffinePoint align(4096) = .{
         },
     },
 };
+// ziglint-ignore-end: Z024

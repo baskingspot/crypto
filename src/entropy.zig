@@ -15,7 +15,10 @@ const has_arc4random = builtin.link_libc and @TypeOf(c.arc4random_buf) != void;
 
 comptime {
     if (!has_arc4random and builtin.os.tag != .linux)
-        @compileError("crypto entropy: unsupported target; requires libc arc4random_buf or Linux getrandom");
+        @compileError(
+            "crypto entropy: unsupported target; requires libc arc4random_buf " ++
+                "or Linux getrandom",
+        );
 }
 
 /// Fill `buf` from the OS CSPRNG. Aborts the process if the OS CSPRNG is
@@ -36,7 +39,10 @@ pub fn fill(buf: []u8) void {
     }
 
     if (comptime builtin.os.tag == .linux) {
-        const getrandom = if (builtin.link_libc and @TypeOf(c.getrandom) != void) c.getrandom else linux.getrandom;
+        const getrandom = if (builtin.link_libc and @TypeOf(c.getrandom) != void)
+            c.getrandom
+        else
+            linux.getrandom;
         var remaining = buf;
         while (remaining.len != 0) {
             const rc = getrandom(remaining.ptr, remaining.len, 0);

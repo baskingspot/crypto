@@ -71,7 +71,10 @@ extern fn baskingspot_aes_encrypt_x86_64(
     key: *const AesKey,
 ) callconv(.c) void;
 extern fn baskingspot_gcm_init_x86_64(table: *HTable, h: *const [block_length]u8) callconv(.c) void;
-extern fn baskingspot_gcm_gmult_x86_64(xi: *[block_length]u8, table: *const HTable) callconv(.c) void;
+extern fn baskingspot_gcm_gmult_x86_64(
+    xi: *[block_length]u8,
+    table: *const HTable,
+) callconv(.c) void;
 extern fn baskingspot_gcm_ghash_x86_64(
     xi: *[block_length]u8,
     table: *const HTable,
@@ -84,7 +87,10 @@ extern fn baskingspot_aesni_ctr32_4x_x86_64(
     key: *const AesKey,
     counter: *const [block_length]u8,
 ) callconv(.c) void;
-extern fn baskingspot_aes_gcm_init_avx512(key: *const AesKey, context: *GcmContext) callconv(.c) void;
+extern fn baskingspot_aes_gcm_init_avx512(
+    key: *const AesKey,
+    context: *GcmContext,
+) callconv(.c) void;
 extern fn baskingspot_aes_gcm_setiv_avx512(
     key: *const AesKey,
     context: *GcmContext,
@@ -96,8 +102,14 @@ extern fn baskingspot_aes_gcm_update_aad_avx512(
     ad: [*]const u8,
     ad_len: usize,
 ) callconv(.c) void;
-extern fn baskingspot_aes_gcm_finalize_avx512(context: *GcmContext, partial_len: u64) callconv(.c) void;
-extern fn baskingspot_gcm_gmult_avx512(xi: *[block_length]u8, context: *const GcmContext) callconv(.c) void;
+extern fn baskingspot_aes_gcm_finalize_avx512(
+    context: *GcmContext,
+    partial_len: u64,
+) callconv(.c) void;
+extern fn baskingspot_gcm_gmult_avx512(
+    xi: *[block_length]u8,
+    context: *const GcmContext,
+) callconv(.c) void;
 extern fn baskingspot_aes_gcm_encrypt_avx512(
     key: *const AesKey,
     context: *GcmContext,
@@ -570,7 +582,9 @@ test "x86_64 batched GHASH matches iterated multiplication" {
         const input = blocks[0 .. block_count * block_length];
         var expected: [block_length]u8 = @splat(0);
         for (0..block_count) |i| {
-            for (&expected, input[i * block_length ..][0..block_length]) |*left, right| left.* ^= right;
+            for (&expected, input[i * block_length ..][0..block_length]) |*left, right| {
+                left.* ^= right;
+            }
             baskingspot_gcm_gmult_x86_64(&expected, &cached.table);
         }
         var actual: [block_length]u8 = @splat(0);

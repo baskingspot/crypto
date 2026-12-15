@@ -47,7 +47,8 @@ pub const OverflowError = error{Overflow};
 pub const InvalidModulusError = error{ EvenModulus, ModulusTooSmall };
 
 /// Exponentiation with a null exponent.
-/// Exponentiation in cryptographic protocols is almost always a sign of a bug which can lead to trivial attacks.
+/// Exponentiation in cryptographic protocols is almost always a sign of a bug
+/// which can lead to trivial attacks.
 /// Therefore, this module returns an error when a null exponent is encountered,
 /// encouraging applications to handle this case explicitly.
 pub const NullExponentError = error{NullExponent};
@@ -68,9 +69,11 @@ pub const Error = OverflowError ||
     RepresentationError ||
     DivisionByZeroError;
 
-/// An unsigned big integer with a fixed maximum size (`max_bits`), suitable for cryptographic operations.
+/// An unsigned big integer with a fixed maximum size (`max_bits`), suitable
+/// for cryptographic operations.
 /// Storage rounds up to whole limbs and can hold up to `capacity_bits` bits.
-/// Unless side-channels mitigations are explicitly disabled, operations are designed to be constant-time.
+/// Unless side-channels mitigations are explicitly disabled, operations are
+/// designed to be constant-time.
 pub fn Uint(comptime max_bits: comptime_int) type {
     comptime assert(@bitSizeOf(Limb) % 8 == 0); // Limb size must be a multiple of 8
     comptime assert(max_bits > 0);
@@ -143,8 +146,13 @@ pub fn Uint(comptime max_bits: comptime_int) type {
             var x: U = 0;
             var i = self.limbs_len - 1;
             while (true) : (i -= 1) {
-                // Check for overflow before shifting, even when the destination is narrower than a limb.
-                const discarded = if (@bitSizeOf(U) >= t_bits) math.shr(U, x, @bitSizeOf(U) - t_bits) else x;
+                // Check for overflow before shifting, even when the destination
+                // is narrower than a limb.
+                const discarded = if (@bitSizeOf(U) >= t_bits) math.shr(
+                    U,
+                    x,
+                    @bitSizeOf(U) - t_bits,
+                ) else x;
                 if (discarded != 0) {
                     return error.Overflow;
                 }
@@ -356,7 +364,8 @@ pub fn Uint(comptime max_bits: comptime_int) type {
                 a.shiftRightPublic(a.trailingZeroBitsPublic());
             }
 
-            a.shiftLeft(@min(a_shift, b_shift)); // GCD always fits in either input, overflow is never an issue
+            // GCD always fits in either input, overflow is never an issue.
+            a.shiftLeft(@min(a_shift, b_shift));
             return a;
         }
 
@@ -459,8 +468,13 @@ fn FieldElement(comptime bits: comptime_int) type {
 
         /// Creates a field element from a primitive.
         /// This function may not run in constant time.
-        pub fn fromPrimitive(comptime T: type, m: Modulus(bits), x: T) (OverflowError || FieldElementError)!Self {
-            comptime assert(@bitSizeOf(T) <= bits); // Primitive type is larger than the modulus type.
+        pub fn fromPrimitive(
+            comptime T: type,
+            m: Modulus(bits),
+            x: T,
+        ) (OverflowError || FieldElementError)!Self {
+            // Primitive type is larger than the modulus type.
+            comptime assert(@bitSizeOf(T) <= bits);
             const v = try FeUint.fromPrimitive(T, x);
             var fe = Self{ .v = v };
             try m.shrink(&fe);
@@ -493,7 +507,11 @@ fn FieldElement(comptime bits: comptime_int) type {
 
         /// Converts the field element to a byte string.
         /// Returns an error if the element is in Montgomery form.
-        pub fn toBytes(self: Self, bytes: []u8, comptime endian: Endian) (OverflowError || RepresentationError)!void {
+        pub fn toBytes(
+            self: Self,
+            bytes: []u8,
+            comptime endian: Endian,
+        ) (OverflowError || RepresentationError)!void {
             if (self.montgomery) {
                 return error.UnexpectedRepresentation;
             }
@@ -501,7 +519,8 @@ fn FieldElement(comptime bits: comptime_int) type {
         }
 
         /// Returns `true` if the field elements are equal, in constant time.
-        /// Elements in different representations compare unequal; convert them to the same form to compare values.
+        /// Elements in different representations compare unequal; convert them
+        /// to the same form to compare values.
         pub fn eql(x: Self, y: Self) bool {
             const values_equal = x.v.eql(y.v);
             return x.montgomery == y.montgomery and values_equal;
@@ -600,7 +619,8 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         const Self = @This();
 
         /// A field element, representing a value within the field defined by this modulus.
-        /// Use elements only with the modulus that created them, even if another modulus has the same size.
+        /// Use elements only with the modulus that created them, even if another
+        /// modulus has the same size.
         pub const Fe = FieldElement(max_bits);
 
         const FeUint = Fe.FeUint;
@@ -680,13 +700,17 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         /// Creates a new modulus from a primitive value.
         /// The modulus must be odd and larger than 2.
         pub fn fromPrimitive(comptime T: type, x: T) (InvalidModulusError || OverflowError)!Self {
-            comptime assert(@bitSizeOf(T) <= max_bits); // Primitive type is larger than the modulus type.
+            // Primitive type is larger than the modulus type.
+            comptime assert(@bitSizeOf(T) <= max_bits);
             const v = try FeUint.fromPrimitive(T, x);
             return try Self.fromUint(v);
         }
 
         /// Creates a new modulus from a byte string.
-        pub fn fromBytes(bytes: []const u8, comptime endian: Endian) (InvalidModulusError || OverflowError)!Self {
+        pub fn fromBytes(
+            bytes: []const u8,
+            comptime endian: Endian,
+        ) (InvalidModulusError || OverflowError)!Self {
             const v = try FeUint.fromBytes(bytes, endian);
             return try Self.fromUint(v);
         }
@@ -940,7 +964,13 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
             return self.powWithValidatedExponent(x, e_be, .big, false);
         }
 
-        fn powWithValidatedExponent(self: Self, x: Fe, e: []const u8, endian: Endian, comptime public: bool) Fe {
+        fn powWithValidatedExponent(
+            self: Self,
+            x: Fe,
+            e: []const u8,
+            endian: Endian,
+            comptime public: bool,
+        ) Fe {
             const was_montgomery = x.montgomery;
 
             var out = self.one();
@@ -1100,20 +1130,33 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         }
 
         /// Returns x^e (mod m), with the exponent provided as a byte string.
-        /// Exponents are usually small, so this function is faster than `powPublic` as a field element
-        /// doesn't have to be created if a serialized representation is already available.
+        /// Exponents are usually small, so this function is faster than `powPublic`
+        /// because a field element does not have to be created if a serialized
+        /// representation is already available.
         ///
-        /// If the exponent is public, `powWithEncodedPublicExponent()` can be used instead for a slight speedup.
-        pub fn powWithEncodedExponent(self: Self, x: Fe, e: []const u8, endian: Endian) NullExponentError!Fe {
+        /// If the exponent is public, `powWithEncodedPublicExponent()` can be used
+        /// instead for a slight speedup.
+        pub fn powWithEncodedExponent(
+            self: Self,
+            x: Fe,
+            e: []const u8,
+            endian: Endian,
+        ) NullExponentError!Fe {
             return self.powWithEncodedExponentInternal(x, e, endian, false);
         }
 
         /// Returns x^e (mod m), the exponent being public and provided as a byte string.
-        /// Exponents are usually small, so this function is faster than `powPublic` as a field element
-        /// doesn't have to be created if a serialized representation is already available.
+        /// Exponents are usually small, so this function is faster than `powPublic`
+        /// because a field element does not have to be created if a serialized
+        /// representation is already available.
         ///
         /// If the exponent is secret, `powWithEncodedExponent` must be used instead.
-        pub fn powWithEncodedPublicExponent(self: Self, x: Fe, e: []const u8, endian: Endian) NullExponentError!Fe {
+        pub fn powWithEncodedPublicExponent(
+            self: Self,
+            x: Fe,
+            e: []const u8,
+            endian: Endian,
+        ) NullExponentError!Fe {
             return self.powWithEncodedExponentInternal(x, e, endian, true);
         }
     };
@@ -1182,7 +1225,11 @@ const ct = struct {
 test "finite field arithmetic" {
     const M = Modulus(256);
     const m = try M.fromPrimitive(u256, 3429938563481314093726330772853735541133072814650493833233);
-    var x = try M.Fe.fromPrimitive(u256, m, 80169837251094269539116136208111827396136208141182357733);
+    var x = try M.Fe.fromPrimitive(
+        u256,
+        m,
+        80169837251094269539116136208111827396136208141182357733,
+    );
     const y = try M.Fe.fromPrimitive(u256, m, 24620149608466364616251608466389896540098571);
 
     const x_ = try x.toPrimitive(u256);
@@ -1193,29 +1240,47 @@ test "finite field arithmetic" {
     try testing.expectEqual(bits, 192);
 
     var x_y = m.mul(x, y);
-    try testing.expectEqual(x_y.toPrimitive(u256), 1666576607955767413750776202132407807424848069716933450241);
+    try testing.expectEqual(
+        x_y.toPrimitive(u256),
+        1666576607955767413750776202132407807424848069716933450241,
+    );
 
     try m.toMontgomery(&x);
     x_y = m.mul(x, y);
     try testing.expect(x_y.montgomery); // result preserves first operand's form
     try m.fromMontgomery(&x_y);
-    try testing.expectEqual(x_y.toPrimitive(u256), 1666576607955767413750776202132407807424848069716933450241);
+    try testing.expectEqual(
+        x_y.toPrimitive(u256),
+        1666576607955767413750776202132407807424848069716933450241,
+    );
     try m.fromMontgomery(&x);
 
     x = m.add(x, y);
-    try testing.expectEqual(x.toPrimitive(u256), 80169837251118889688724602572728079004602598037722456304);
+    try testing.expectEqual(
+        x.toPrimitive(u256),
+        80169837251118889688724602572728079004602598037722456304,
+    );
     x = m.sub(x, y);
-    try testing.expectEqual(x.toPrimitive(u256), 80169837251094269539116136208111827396136208141182357733);
+    try testing.expectEqual(
+        x.toPrimitive(u256),
+        80169837251094269539116136208111827396136208141182357733,
+    );
 
     const big_val: u495 =
         (@as(u495, 0x60b51410f2dc2f7dcf429602075a8f10c6784c5e288e7e93327f70a2b17b) << 256) |
         0x764a44b75458b31c6368602cb5ac14647f26429f0169602099251d66a7351011;
     const big = try Uint(512).fromPrimitive(u495, big_val);
     const reduced = m.reduce(big);
-    try testing.expectEqual(reduced.toPrimitive(u495), 858047099884257670294681641776170038885500210968322054970);
+    try testing.expectEqual(
+        reduced.toPrimitive(u495),
+        858047099884257670294681641776170038885500210968322054970,
+    );
 
     const x_pow_y = try m.powPublic(x, y);
-    try testing.expectEqual(x_pow_y.toPrimitive(u256), 1631933139300737762906024873185789093007782131928298618473);
+    try testing.expectEqual(
+        x_pow_y.toPrimitive(u256),
+        1631933139300737762906024873185789093007782131928298618473,
+    );
     try testing.expect(!x_pow_y.montgomery);
     try m.toMontgomery(&x);
     var x_pow_y2 = try m.powPublic(x, y);
@@ -1276,7 +1341,10 @@ test "finite field arithmetic" {
     try m.fromMontgomery(&mul_m_nm);
     try testing.expect(mul_m_nm.eql(mul_nm_nm));
 
-    try testing.expectEqual(x.toPrimitive(u256), 80169837251094269539116136208111827396136208141182357733);
+    try testing.expectEqual(
+        x.toPrimitive(u256),
+        80169837251094269539116136208111827396136208141182357733,
+    );
     try testing.expectError(error.UnexpectedRepresentation, x_mont.toPrimitive(u256));
 }
 
@@ -1292,7 +1360,11 @@ test "ff ct helpers" {
 
     const M = Modulus(256);
     const m = try M.fromPrimitive(u256, 3429938563481314093726330772853735541133072814650493833233);
-    const x = try M.Fe.fromPrimitive(u256, m, 80169837251094269539116136208111827396136208141182357733);
+    const x = try M.Fe.fromPrimitive(
+        u256,
+        m,
+        80169837251094269539116136208111827396136208141182357733,
+    );
     const y = try M.Fe.fromPrimitive(u256, m, 24620149608466364616251608466389896540098571);
     try testing.expectEqual(@as(Limb, 0), ct.limbsCmpLtMask(x.v, y.v));
     try testing.expectEqual(~@as(Limb, 0), ct.limbsCmpGeqMask(x.v, y.v));
@@ -1347,7 +1419,10 @@ test "Uint serialization" {
     try testing.expectError(error.Overflow, max.toPrimitive(@Int(.unsigned, t_bits - 1)));
     const signed_max = try U.fromPrimitive(u128, math.maxInt(i128));
     try testing.expectEqual(math.maxInt(i128), try signed_max.toPrimitive(i128));
-    try testing.expectError(error.Overflow, (try U.fromPrimitive(u128, 1 << 127)).toPrimitive(i128));
+    try testing.expectError(
+        error.Overflow,
+        (try U.fromPrimitive(u128, 1 << 127)).toPrimitive(i128),
+    );
 
     inline for (.{ .big, .little }) |endian| {
         const zero = try U.fromBytes(&.{}, endian);
@@ -1411,7 +1486,15 @@ test "Uint bit measurement and shifts" {
     }
 
     const v: u256 = (1 << 255) | (1 << t_bits) | 3;
-    for ([_]usize{ 0, 1, t_bits - 1, t_bits, t_bits + 1, U.max_limbs_count * t_bits, 10_000 }) |shift| {
+    for ([_]usize{
+        0,
+        1,
+        t_bits - 1,
+        t_bits,
+        t_bits + 1,
+        U.max_limbs_count * t_bits,
+        10_000,
+    }) |shift| {
         var x = try U.fromPrimitive(u256, v);
         x.shiftRightPublic(shift);
         try testing.expectEqual(math.shr(u256, v, shift), try x.toPrimitive(u256));
@@ -1452,7 +1535,12 @@ test "Uint division and gcd" {
     try testing.expectEqual(142, try x.divRemPublic(1000));
     try testing.expectEqual(0, try x.divRemPublic(7));
 
-    for ([_][3]u256{ .{ 0, 5, 5 }, .{ 6, 6, 6 }, .{ 17, 4, 1 }, .{ 15 << 200, 21 << 100, 3 << 100 } }) |c| {
+    for ([_][3]u256{
+        .{ 0, 5, 5 },
+        .{ 6, 6, 6 },
+        .{ 17, 4, 1 },
+        .{ 15 << 200, 21 << 100, 3 << 100 },
+    }) |c| {
         const a = (try U.fromPrimitive(u256, c[0])).normalize();
         const b = try U.fromPrimitive(u256, c[1]);
         try testing.expectEqual(c[2], try (try a.gcdPublic(b)).toPrimitive(u256));
@@ -1494,7 +1582,10 @@ test "Uint addition and multiply-add" {
     const a: u256 = (1 << 100) + 3;
     const b: u256 = (1 << 80) + 7;
     var acc = try U.fromPrimitive(u256, a);
-    try testing.expectEqual(0, acc.mulAddWithOverflow(try U.fromPrimitive(u256, a), try U.fromPrimitive(u256, b)));
+    try testing.expectEqual(
+        0,
+        acc.mulAddWithOverflow(try U.fromPrimitive(u256, a), try U.fromPrimitive(u256, b)),
+    );
     try testing.expectEqual(a + a * b, try acc.toPrimitive(u256));
 
     var short = one.normalize();

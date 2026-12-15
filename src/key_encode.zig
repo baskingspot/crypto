@@ -199,7 +199,10 @@ pub fn encodePem(label: []const u8, der: []const u8, out: []u8) Error![]u8 {
     var der_pos: usize = 0;
     while (der_pos < der.len) {
         const take: usize = @min(der.len - der_pos, 48);
-        const line = base64.encode(out[pos..][0..base64.encodedLen(take)], der[der_pos .. der_pos + take]);
+        const line = base64.encode(
+            out[pos..][0..base64.encodedLen(take)],
+            der[der_pos .. der_pos + take],
+        );
         pos += line.len;
         out[pos] = '\n';
         pos += 1;
@@ -265,8 +268,14 @@ test "key_encode: PEM conveniences match hand-composed DER + encodePem bytes" {
     const conv = try p256Pkcs8Pem(&p256_scalar, &actual);
     try testing.expectEqualSlices(u8, hand, conv);
 
-    try testing.expectError(error.BufferTooShort, p256Pkcs8Pem(&p256_scalar, actual[0 .. conv.len - 1]));
-    try testing.expectError(error.BufferTooShort, p256Pkcs8Der(&p256_scalar, der_buf[0 .. p256_pkcs8_der_len - 1]));
+    try testing.expectError(
+        error.BufferTooShort,
+        p256Pkcs8Pem(&p256_scalar, actual[0 .. conv.len - 1]),
+    );
+    try testing.expectError(
+        error.BufferTooShort,
+        p256Pkcs8Der(&p256_scalar, der_buf[0 .. p256_pkcs8_der_len - 1]),
+    );
 }
 
 test "key_encode: P-256, P-384, and Ed25519 PKCS#8 and SPKI round-trip through active backend" {
@@ -287,8 +296,14 @@ test "key_encode: P-256, P-384, and Ed25519 PKCS#8 and SPKI round-trip through a
         var pub_key = try backend.sign.publicKeyFromPem(pub_pem);
         defer backend.sign.freeKey(&pub_key);
 
-        try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p256_sha256, try backend.sign.keyScheme(priv));
-        try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p256_sha256, try backend.sign.keyScheme(pub_key));
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ecdsa_p256_sha256,
+            try backend.sign.keyScheme(priv),
+        );
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ecdsa_p256_sha256,
+            try backend.sign.keyScheme(pub_key),
+        );
 
         var sig_buf: backend.sign.EcdsaP256SignatureBuffer = undefined;
         const sig = try backend.sign.sign(priv, .ecdsa_p256_sha256, msg, &sig_buf, .random);
@@ -312,8 +327,14 @@ test "key_encode: P-256, P-384, and Ed25519 PKCS#8 and SPKI round-trip through a
         var pub_key = try backend.sign.publicKeyFromPem(pub_pem);
         defer backend.sign.freeKey(&pub_key);
 
-        try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p384_sha384, try backend.sign.keyScheme(priv));
-        try testing.expectEqual(backend.SignatureAlgorithm.ecdsa_p384_sha384, try backend.sign.keyScheme(pub_key));
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ecdsa_p384_sha384,
+            try backend.sign.keyScheme(priv),
+        );
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ecdsa_p384_sha384,
+            try backend.sign.keyScheme(pub_key),
+        );
 
         var sig_buf: backend.sign.EcdsaP384SignatureBuffer = undefined;
         const sig = try backend.sign.sign(priv, .ecdsa_p384_sha384, msg, &sig_buf, .random);
@@ -337,8 +358,14 @@ test "key_encode: P-256, P-384, and Ed25519 PKCS#8 and SPKI round-trip through a
         var pub_key = try backend.sign.publicKeyFromPem(pub_pem);
         defer backend.sign.freeKey(&pub_key);
 
-        try testing.expectEqual(backend.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(priv));
-        try testing.expectEqual(backend.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(pub_key));
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ed25519,
+            try backend.sign.keyScheme(priv),
+        );
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ed25519,
+            try backend.sign.keyScheme(pub_key),
+        );
 
         var sig_buf: backend.sign.Ed25519SignatureBuffer = undefined;
         const sig = try backend.sign.sign(priv, .ed25519, msg, &sig_buf, .deterministic);

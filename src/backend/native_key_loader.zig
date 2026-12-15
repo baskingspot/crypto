@@ -345,8 +345,22 @@ fn encryptedPkcs8PrivateKeyFromDer(der: []const u8, password: []const u8) KeyLoa
     var plaintext: [max_private_key_der_len]u8 = undefined;
     defer crypto.secureZero(u8, &plaintext);
     const plaintext_len = switch (pbes2.cipher) {
-        .aes128 => try decryptCbc(aes_ct.Aes128DecryptCtx, 16, key[0..16], pbes2.iv, ciphertext, &plaintext),
-        .aes256 => try decryptCbc(aes_ct.Aes256DecryptCtx, 32, key[0..32], pbes2.iv, ciphertext, &plaintext),
+        .aes128 => try decryptCbc(
+            aes_ct.Aes128DecryptCtx,
+            16,
+            key[0..16],
+            pbes2.iv,
+            ciphertext,
+            &plaintext,
+        ),
+        .aes256 => try decryptCbc(
+            aes_ct.Aes256DecryptCtx,
+            32,
+            key[0..32],
+            pbes2.iv,
+            ciphertext,
+            &plaintext,
+        ),
     };
     // One failure category for the whole decrypted path: a distinct
     // InvalidDer for a well-padded but malformed plaintext would give a

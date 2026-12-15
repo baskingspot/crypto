@@ -56,7 +56,10 @@ test "native Ed25519 matches RFC 8032 TEST 1" {
         "",
         &signature,
     ));
-    try testing.expectError(error.InvalidEncoding, native.ed25519.verify(&expected_public, "", "short"));
+    try testing.expectError(
+        error.InvalidEncoding,
+        native.ed25519.verify(&expected_public, "", "short"),
+    );
 
     var short: [native.ed25519.signature_length - 1]u8 = undefined;
     try testing.expectError(error.BufferTooShort, native.ed25519.sign(&key, "", &short));
@@ -93,7 +96,10 @@ test "native PKCS#8 loads P-256 and P-384 from PEM and DER" {
 test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
     var der_key = try native.privateKeyFromDer(&fixtures.native_p256_sec1_der);
     defer native.freeEcKey(&der_key);
-    try testing.expect(try native.privateKeyPairsWithCertificate(der_key, &fixtures.server_cert_der));
+    try testing.expect(try native.privateKeyPairsWithCertificate(
+        der_key,
+        &fixtures.server_cert_der,
+    ));
 
     var crlf: buffer.Array(u8, 512) = .empty;
     for (fixtures.native_p256_sec1_pem) |byte| {
@@ -139,7 +145,10 @@ test "native RSA loads PEM and DER and signs PSS" {
     try testing.expect(pem_key.rsa_private.n.toUint().eql(der_key.rsa_private.n.toUint()));
     try testing.expect(pem_key.rsa_private.d.eql(der_key.rsa_private.d));
     try testing.expect(pem_key.rsa_private.d.eql(pkcs1_key.rsa_private.d));
-    try testing.expect(try native.privateKeyPairsWithCertificate(pem_key, &fixtures.rsa_pss_cert_der));
+    try testing.expect(try native.privateKeyPairsWithCertificate(
+        pem_key,
+        &fixtures.rsa_pss_cert_der,
+    ));
 
     const public = pem_key.rsa_private.publicKey();
     var public_key: native.pkey = .{ .rsa_public = public };
@@ -212,7 +221,11 @@ test "native RSA rejects equal factors and an inconsistent private exponent" {
     );
     defer crypto.secureZero(u8, mem.asBytes(&wrong_key));
     var signature: [rsa.max_modulus_len]u8 = undefined;
-    const signed = try wrong_key.signPss(crypto.hash.sha2.Sha256, "inconsistent exponent", &signature);
+    const signed = try wrong_key.signPss(
+        crypto.hash.sha2.Sha256,
+        "inconsistent exponent",
+        &signature,
+    );
     const public = wrong_key.publicKey();
     try testing.expectError(
         error.SignatureVerificationFailed,
@@ -261,7 +274,10 @@ test "native private-key loading names unsupported algorithms" {
         0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01,
         0x01, 0x0a,
     };
-    try testing.expectError(error.RsaPssParametersUnsupported, native.privateKeyFromDer(&rsassa_pss));
+    try testing.expectError(
+        error.RsaPssParametersUnsupported,
+        native.privateKeyFromDer(&rsassa_pss),
+    );
 }
 
 // RFC 7468 §2 — label mismatch, truncated base64, and encrypted containers
@@ -275,7 +291,10 @@ test "native PEM rejects wrong labels truncated base64 and encrypted keys" {
         fixtures.rsa_pss_key_encrypted_pkcs8_pem,
         fixtures.rsa_pss_key_encrypted_legacy_pem,
     }) |pem| {
-        try testing.expectError(error.EncryptedPrivateKeyUnsupported, native.privateKeyFromPem(pem));
+        try testing.expectError(
+            error.EncryptedPrivateKeyUnsupported,
+            native.privateKeyFromPem(pem),
+        );
     }
 }
 
@@ -310,7 +329,10 @@ test "native PEM skips non-key blocks before the first private key" {
     try ecparam_pem.add(fixtures.native_p256_sec1_pem);
     var ecparam_key = try native.privateKeyFromPem(ecparam_pem.text());
     defer native.freeEcKey(&ecparam_key);
-    try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, try native.keyScheme(ecparam_key));
+    try testing.expectEqual(
+        SignatureAlgorithm.ecdsa_p256_sha256,
+        try native.keyScheme(ecparam_key),
+    );
 
     // cat server.crt server.key
     var combined_pem: PemFile = .empty;

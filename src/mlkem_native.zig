@@ -233,7 +233,10 @@ fn Kyber(comptime p: Params) type {
             /// using the provided seed.
             ///
             /// Calling `encaps` instead is recommended.
-            pub fn encapsDeterministic(pk: PublicKey, seed: *const [encaps_seed_length]u8) EncapsulatedSecret {
+            pub fn encapsDeterministic(
+                pk: PublicKey,
+                seed: *const [encaps_seed_length]u8,
+            ) EncapsulatedSecret {
                 defer crypto.secureZero(u8, mem.asBytes(@constCast(&pk)));
                 var m: [inner_plaintext_length]u8 = undefined;
                 defer crypto.secureZero(u8, &m);
@@ -353,7 +356,12 @@ fn Kyber(comptime p: Params) type {
                 j.update(&sk.z);
                 j.update(ct);
                 j.squeeze(&k_bar);
-                cmov(shared_length, kr2[0..shared_length], &k_bar, ctneqMask(ciphertext_length, ct, &ct2));
+                cmov(
+                    shared_length,
+                    kr2[0..shared_length],
+                    &k_bar,
+                    ctneqMask(ciphertext_length, ct, &ct2),
+                );
                 @memcpy(out, kr2[0..shared_length]);
             }
 
@@ -388,7 +396,8 @@ fn Kyber(comptime p: Params) type {
 
             /// Deterministically derive a key pair from a cryptograpically secure secret seed.
             ///
-            /// Except in tests, applications should generally call `generate()` instead of this function.
+            /// Except in tests, applications should generally call `generate()` instead
+            /// of this function.
             pub fn generateDeterministic(seed: [seed_length]u8) !KeyPair {
                 defer crypto.secureZero(u8, @constCast(&seed));
                 var ret: KeyPair = undefined;
@@ -819,7 +828,9 @@ test "Test feToMont" {
 // this happens if and only if x = -nq for some positive integer n.
 fn feBarrettReduce8(x: I16x8) I16x8 {
     const wide: I32x8 = x;
-    const quotient: I16x8 = @truncate((wide * @as(I32x8, @splat(20159))) >> @as(@Vector(8, u5), @splat(26)));
+    const quotient: I16x8 = @truncate(
+        (wide * @as(I32x8, @splat(20159))) >> @as(@Vector(8, u5), @splat(26)),
+    );
     return x -% quotient *% @as(I16x8, @splat(Q));
 }
 
@@ -939,7 +950,8 @@ const Poly = struct {
         //
         // x²⁵⁶ + 1 = (x²)¹²⁸ - ζ¹²⁸
         //          = ((x²)⁶⁴ - ζ⁶⁴)((x²)⁶⁴ + ζ⁶⁴)
-        //          = ((x²)³² - ζ³²)((x²)³² + ζ³²)((x²)³² - ζ⁹⁶)((x²)³² + ζ⁹⁶)
+        //          = ((x²)³² - ζ³²)((x²)³² + ζ³²)
+        //            ((x²)³² - ζ⁹⁶)((x²)³² + ζ⁹⁶)
         //          ⋮
         //          = (x² - ζ)(x² + ζ)(x² - ζ⁶⁵)(x² + ζ⁶⁵) … (x² + ζ¹²⁷)
         //
@@ -1032,9 +1044,9 @@ const Poly = struct {
             var offset: usize = 0;
             while (offset < N - l) : (offset += 2 * l) {
                 // As we're inverting, we need powers of ζ⁻¹ (instead of ζ).
-                // To be precise, we need ζᵇʳᵛ⁽ᵏ⁾⁻¹²⁸. However, as ζ⁻¹²⁸ = -1,
-                // we can use the existing zetas table instead of
-                // keeping a separate invZetas table as in Dilithium.
+                // To be precise, we need ζᵇʳᵛ⁽ᵏ⁾⁻¹²⁸.
+                // As ζ⁻¹²⁸ = -1, we can use the existing zetas table instead
+                // of a separate invZetas table, as in Dilithium.
 
                 // ziglint-ignore: Z006 — retain the derived std implementation.
                 const minZeta = @as(i32, zetas[k]);
@@ -1153,9 +1165,11 @@ const Poly = struct {
                 //                  = DIV((x << d) + q/2, q) & ((1<<d) - 1)
                 const t = @as(u24, @intCast(p.cs[in_off + i])) << d;
                 // Division by invariant multiplication, equivalent to DIV(t + q/2, q).
-                // A division may not be a constant-time operation, even with a constant denominator.
-                // Here, side channels would leak information about the shared secret, see https://kyberslash.cr.yp.to
-                // Multiplication, on the other hand, is a constant-time operation on the CPUs we currently support.
+                // A division may not be a constant-time operation, even with a
+                // constant denominator. Here, side channels would leak information
+                // about the shared secret, see https://kyberslash.cr.yp.to.
+                // Multiplication, on the other hand, is a constant-time operation
+                // on the CPUs we currently support.
                 comptime assert(d <= 11);
                 comptime assert(((20642679 * @as(u64, Q)) >> 36) == 1);
                 const u: u32 = @intCast((@as(u64, t + q_over_2) * 20642679) >> 36);
@@ -2026,7 +2040,11 @@ test "Test happy flow" {
 
 /// Extended Euclidian Algorithm
 /// Only meant to be used on comptime values; correctness matters, performance doesn't.
-fn extendedEuclidean(comptime T: type, comptime a_: T, comptime b_: T) struct { gcd: T, x: T, y: T } {
+fn extendedEuclidean(
+    comptime T: type,
+    comptime a_: T,
+    comptime b_: T,
+) struct { gcd: T, x: T, y: T } {
     var a = a_;
     var b = b_;
     var x0: T = 1;

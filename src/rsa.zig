@@ -326,7 +326,9 @@ fn applyPrivate(
     // Mask the top byte so a modulus that is not a whole number of bytes keeps
     // an acceptable candidate rate; n is public, so the mask is too.
     const top_bits = key.n.bits() % 8;
-    const top_mask: u8 = if (top_bits == 0) 0xff else @truncate((@as(u16, 1) << @intCast(top_bits)) - 1);
+    const top_mask: u8 = if (top_bits == 0) 0xff else @truncate(
+        (@as(u16, 1) << @intCast(top_bits)) - 1,
+    );
 
     var found_inverse = false;
     for (0..2) |_| {

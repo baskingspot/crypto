@@ -450,7 +450,8 @@ fn cmdKdf(gpa: Allocator, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute kdf [--sha256|--sha384] --ikm <hex> [--salt <hex>] [--info <str>] [--len N]
+                    \\usage: scute kdf [--sha256|--sha384] --ikm <hex>
+                    \\                  [--salt <hex>] [--info <str>] [--len N]
                     \\
                 );
                 return 0;
@@ -605,7 +606,8 @@ fn cmdSeal(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
 
     @memcpy(boxed[0..crypto.aead.nonce_len], &nonce);
     const ct_slice = boxed[crypto.aead.nonce_len .. crypto.aead.nonce_len + plaintext.len];
-    const tag_ptr: *crypto.aead.Tag = boxed[crypto.aead.nonce_len + plaintext.len ..][0..crypto.aead.tag_len];
+    const tag_ptr: *crypto.aead.Tag =
+        boxed[crypto.aead.nonce_len + plaintext.len ..][0..crypto.aead.tag_len];
 
     var ctx = try crypto.aead.init(alg, key);
     defer crypto.aead.deinit(&ctx);
@@ -684,7 +686,8 @@ fn cmdOpen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     const nonce: *const crypto.aead.Nonce = boxed[0..crypto.aead.nonce_len];
     const ct_len = boxed.len - overhead;
     const ct_slice = boxed[crypto.aead.nonce_len .. crypto.aead.nonce_len + ct_len];
-    const tag_ptr: *const crypto.aead.Tag = boxed[crypto.aead.nonce_len + ct_len ..][0..crypto.aead.tag_len];
+    const tag_ptr: *const crypto.aead.Tag =
+        boxed[crypto.aead.nonce_len + ct_len ..][0..crypto.aead.tag_len];
 
     const plaintext = try gpa.alloc(u8, ct_len);
     defer {
@@ -725,7 +728,8 @@ fn cmdKeygen(io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute keygen [--alg x25519|p256|p384|ed25519|ml-dsa-44|ml-dsa-65|ml-dsa-87]
+                    \\usage: scute keygen [--alg x25519|p256|p384|ed25519|ml-dsa-44]
+                    \\                    [--ml-dsa-65|ml-dsa-87] [--pem] [--out <prefix>]
                     \\                    [--pem] [--out <prefix>]
                     \\
                     \\Prints hex secret and public keys (or PKCS#8/SPKI PEM with --pem for
@@ -856,7 +860,13 @@ fn emitPemKeypair(io: Io, priv_pem: []const u8, pub_pem: []const u8, prefix: ?[]
     out.writeAll(pub_pem);
 }
 
-fn emitKeypair(io: Io, name: []const u8, secret: []const u8, public: []const u8, prefix: ?[]const u8) !void {
+fn emitKeypair(
+    io: Io,
+    name: []const u8,
+    secret: []const u8,
+    public: []const u8,
+    prefix: ?[]const u8,
+) !void {
     if (prefix) |p| {
         var path_buf: [512]u8 = undefined;
         const sec_path = try mem.print(&path_buf, "{s}.key", .{p});
@@ -887,7 +897,10 @@ fn cmdDh(args: *cli.Args) !u8 {
         .positional => return 2,
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
-                out.writeAll("usage: scute dh --alg <x25519|p256|p384> --secret <hex> --peer <hex>\n");
+                out.writeAll(
+                    "usage: scute dh --alg <x25519|p256|p384> --secret <hex> " ++
+                        "--peer <hex>\n",
+                );
                 return 0;
             } else if (opt.is("alg", 'a')) {
                 const raw = args.takeValue(opt) orelse return 2;
@@ -995,7 +1008,8 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                     \\usage: scute sign [--alg ed25519|p256|p384|rsa-pss-sha256|rsa-pss-sha384|
                     \\                         rsa-pss-sha512|ml-dsa-44|ml-dsa-65|ml-dsa-87]
                     \\                  (--key <hex> | --key-pem <file> [--pass <pw>])
-                    \\                  [--context <str>] [--deterministic] [--in <file>] [--out <file>]
+                    \\                  [--context <str>] [--deterministic]
+                    \\                  [--in <file>] [--out <file>]
                     \\
                     \\Without --out, prints signature bytes as hex. With --out, writes raw bytes.
                     \\
@@ -1264,7 +1278,10 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             break :blk true;
         },
         else => {
-            err.print("scute verify: raw public keys are not supported for {s}\n", .{@tagName(chosen)});
+            err.print(
+                "scute verify: raw public keys are not supported for {s}\n",
+                .{@tagName(chosen)},
+            );
             return 2;
         },
     };
@@ -1289,7 +1306,10 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         },
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
-                out.writeAll("usage: scute key-inspect --key-pem <file> [--pass <pw>] [--cert <der-file>]\n");
+                out.writeAll(
+                    "usage: scute key-inspect --key-pem <file> [--pass <pw>] " ++
+                        "[--cert <der-file>]\n",
+                );
                 return 0;
             } else if (opt.is("key-pem", 'k')) {
                 key_pem_path = args.takeValue(opt) orelse return 2;
@@ -1382,7 +1402,10 @@ fn cmdKem(io: Io, args: *cli.Args) !u8 {
     };
 
     if (!crypto.supportsParameterSet(set)) {
-        err.print("scute kem: {s} not supported on {s}\n", .{ @tagName(set), @tagName(crypto.active) });
+        err.print(
+            "scute kem: {s} not supported on {s}\n",
+            .{ @tagName(set), @tagName(crypto.active) },
+        );
         return 1;
     }
 

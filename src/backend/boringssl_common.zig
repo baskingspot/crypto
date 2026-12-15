@@ -91,9 +91,15 @@ pub const AeadContext = struct {
 
     comptime {
         if (@sizeOf(c.EVP_AEAD_CTX) != c.BASKINGSPOT_EVP_AEAD_CTX_SIZE)
-            @compileError("EVP_AEAD_CTX size differs between translate-c and the provider C compiler");
+            @compileError(
+                "EVP_AEAD_CTX size differs between translate-c and the " ++
+                    "provider C compiler",
+            );
         if (@alignOf(c.EVP_AEAD_CTX) != c.BASKINGSPOT_EVP_AEAD_CTX_ALIGN)
-            @compileError("EVP_AEAD_CTX alignment differs between translate-c and the provider C compiler");
+            @compileError(
+                "EVP_AEAD_CTX alignment differs between translate-c and " ++
+                    "the provider C compiler",
+            );
     }
 };
 pub const aead_tag_len = compat.aead_tag_len;

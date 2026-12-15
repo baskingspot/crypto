@@ -26,7 +26,8 @@ pub const rsa_pkcs1_key_pem = @embedFile("fixtures/rsa_pkcs1_key_pem");
 // Deliberately invalid PKCS#1 key: p and q are products of distinct 512-bit
 // primes, while n = p*q and e*d = 1 (mod lcm(p - 1, q - 1)) still hold.
 pub const rsa_composite_factors_key_pem = @embedFile("fixtures/rsa_composite_factors_key_pem");
-pub const rsa_pss_key_encrypted_legacy_pem = @embedFile("fixtures/rsa_pss_key_encrypted_legacy_pem");
+pub const rsa_pss_key_encrypted_legacy_pem =
+    @embedFile("fixtures/rsa_pss_key_encrypted_legacy_pem");
 pub const rsa_pss_key_encrypted_pkcs8_pem = @embedFile("fixtures/rsa_pss_key_encrypted_pkcs8_pem");
 pub const rsa_pss_key_pem = @embedFile("fixtures/rsa_pss_key_pem");
 // Independent test-only key for wrong-key signature verification.

@@ -455,7 +455,11 @@ fn PolyVec(comptime len: u8) type {
             return w1;
         }
 
-        fn makeHintVec(w0mcs2pct0: Self, w1: Self, comptime gamma2: u32) struct { hint: Self, pop: u32 } {
+        fn makeHintVec(
+            w0mcs2pct0: Self,
+            w1: Self,
+            comptime gamma2: u32,
+        ) struct { hint: Self, pop: u32 } {
             var hint: Self = undefined;
             var pop: u32 = 0;
             for (0..len) |i| {
@@ -638,13 +642,18 @@ fn polyUnpackLeGamma1(comptime gamma1_bits: u8, buf: []const u8) Poly {
         var j: usize = 0;
         var i: usize = 0;
         while (i < buf.len) : (i += 9) {
-            const p0 = @as(u32, buf[i]) | (@as(u32, buf[i + 1]) << 8) | ((@as(u32, buf[i + 2]) & 0x3) << 16);
-            const p1 = (@as(u32, buf[i + 2]) >> 2) | (@as(u32, buf[i + 3]) << 6) | ((@as(u32, buf[i + 4]) & 0xf) << 14);
-            const p2 = (@as(
-                u32,
-                buf[i + 4],
-            ) >> 4) | (@as(u32, buf[i + 5]) << 4) | ((@as(u32, buf[i + 6]) & 0x3f) << 12);
-            const p3 = (@as(u32, buf[i + 6]) >> 6) | (@as(u32, buf[i + 7]) << 2) | (@as(u32, buf[i + 8]) << 10);
+            const p0 = @as(u32, buf[i]) |
+                (@as(u32, buf[i + 1]) << 8) |
+                ((@as(u32, buf[i + 2]) & 0x3) << 16);
+            const p1 = (@as(u32, buf[i + 2]) >> 2) |
+                (@as(u32, buf[i + 3]) << 6) |
+                ((@as(u32, buf[i + 4]) & 0xf) << 14);
+            const p2 = (@as(u32, buf[i + 4]) >> 4) |
+                (@as(u32, buf[i + 5]) << 4) |
+                ((@as(u32, buf[i + 6]) & 0x3f) << 12);
+            const p3 = (@as(u32, buf[i + 6]) >> 6) |
+                (@as(u32, buf[i + 7]) << 2) |
+                (@as(u32, buf[i + 8]) << 10);
             p.cs[j] = centeredToPositive(p0, gamma1);
             p.cs[j + 1] = centeredToPositive(p1, gamma1);
             p.cs[j + 2] = centeredToPositive(p2, gamma1);
@@ -655,8 +664,12 @@ fn polyUnpackLeGamma1(comptime gamma1_bits: u8, buf: []const u8) Poly {
         var j: usize = 0;
         var i: usize = 0;
         while (i < buf.len) : (i += 5) {
-            const p0 = @as(u32, buf[i]) | (@as(u32, buf[i + 1]) << 8) | ((@as(u32, buf[i + 2]) & 0xf) << 16);
-            const p1 = (@as(u32, buf[i + 2]) >> 4) | (@as(u32, buf[i + 3]) << 4) | (@as(u32, buf[i + 4]) << 12);
+            const p0 = @as(u32, buf[i]) |
+                (@as(u32, buf[i + 1]) << 8) |
+                ((@as(u32, buf[i + 2]) & 0xf) << 16);
+            const p1 = (@as(u32, buf[i + 2]) >> 4) |
+                (@as(u32, buf[i + 3]) << 4) |
+                (@as(u32, buf[i + 4]) << 12);
             p.cs[j] = centeredToPositive(p0, gamma1);
             p.cs[j + 1] = centeredToPositive(p1, gamma1);
             j += 2;
@@ -894,7 +907,12 @@ fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
         var k: usize = 0;
         while (k < chosen_len) : (k += 8) {
             const idx_v: V8 = iota8 + @as(V8, @splat(@intCast(k)));
-            const eq_mask: V8 = @select(u32, idx_v == step_splat, @as(V8, @splat(0xffffffff)), @as(V8, @splat(0)));
+            const eq_mask: V8 = @select(
+                u32,
+                idx_v == step_splat,
+                @as(V8, @splat(0xffffffff)),
+                @as(V8, @splat(0)),
+            );
             const m = accept_v & eq_mask;
             const cur: V8 = chosen[k..][0..8].*;
             chosen[k..][0..8].* = ct.select(m, byte_v, cur);
@@ -987,7 +1005,8 @@ fn MldsaImpl(comptime p: Params) type {
         pub const seed_length: usize = 32;
         pub const noise_length: usize = 32;
         pub const public_key_length: usize = 32 + polyT1PackedSize() * p.k;
-        pub const signature_length: usize = p.ctilde_size + polyLeGamma1PackedSize() * p.l + p.omega + p.k;
+        pub const signature_length: usize =
+            p.ctilde_size + polyLeGamma1PackedSize() * p.l + p.omega + p.k;
 
         fn polyLeGamma1PackedSize() usize {
             return ((p.gamma1_bits + 1) * N) / 8;

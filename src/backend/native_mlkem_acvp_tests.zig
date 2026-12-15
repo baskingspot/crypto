@@ -18,21 +18,42 @@ const ml_kem = @import("../mlkem_native.zig").nist;
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const backend_native = @import("native.zig");
 
-fn expectStdDifferential(comptime Native: type, comptime Reference: type, seed: [64]u8, m: [32]u8) !void {
+fn expectStdDifferential(
+    comptime Native: type,
+    comptime Reference: type,
+    seed: [64]u8,
+    m: [32]u8,
+) !void {
     var native = try Native.KeyPair.generateDeterministic(seed);
     defer crypto.secureZero(u8, mem.asBytes(&native));
     var reference = try Reference.KeyPair.generateDeterministic(seed);
     defer crypto.secureZero(u8, mem.asBytes(&reference));
 
-    try testing.expectEqualSlices(u8, &reference.public_key.toBytes(), &native.public_key.toBytes());
-    try testing.expectEqualSlices(u8, &reference.secret_key.toBytes(), &native.secret_key.toBytes());
+    try testing.expectEqualSlices(
+        u8,
+        &reference.public_key.toBytes(),
+        &native.public_key.toBytes(),
+    );
+    try testing.expectEqualSlices(
+        u8,
+        &reference.secret_key.toBytes(),
+        &native.secret_key.toBytes(),
+    );
 
     var native_encapsulated = native.public_key.encapsDeterministic(&m);
     defer crypto.secureZero(u8, mem.asBytes(&native_encapsulated));
     var reference_encapsulated = reference.public_key.encapsDeterministic(&m);
     defer crypto.secureZero(u8, mem.asBytes(&reference_encapsulated));
-    try testing.expectEqualSlices(u8, &reference_encapsulated.ciphertext, &native_encapsulated.ciphertext);
-    try testing.expectEqualSlices(u8, &reference_encapsulated.shared_secret, &native_encapsulated.shared_secret);
+    try testing.expectEqualSlices(
+        u8,
+        &reference_encapsulated.ciphertext,
+        &native_encapsulated.ciphertext,
+    );
+    try testing.expectEqualSlices(
+        u8,
+        &reference_encapsulated.shared_secret,
+        &native_encapsulated.shared_secret,
+    );
 
     const native_secret = try native.secret_key.decaps(&native_encapsulated.ciphertext);
     const reference_secret = try reference.secret_key.decaps(&reference_encapsulated.ciphertext);
@@ -178,12 +199,30 @@ test "native ML-KEM facade round-trips both parameter sets" {
 
 test "native ML-KEM matches ACVP FIPS 203 vectors" {
     const archive = fixtures.mlkem_acvp;
-    try testing.expectEqual(@as(usize, 1), try runKeyGen(ml_kem.MLKem768, archive.get("mlkem768-keygen.txt")));
-    try testing.expectEqual(@as(usize, 1), try runEncapsulate(ml_kem.MLKem768, archive.get("mlkem768-encap.txt")));
-    try testing.expectEqual(@as(usize, 1), try runDecapsulate(ml_kem.MLKem768, archive.get("mlkem768-decap.txt")));
-    try testing.expectEqual(@as(usize, 2), try runKeyGen(ml_kem.MLKem1024, archive.get("mlkem1024-keygen.txt")));
-    try testing.expectEqual(@as(usize, 2), try runEncapsulate(ml_kem.MLKem1024, archive.get("mlkem1024-encap.txt")));
-    try testing.expectEqual(@as(usize, 3), try runDecapsulate(ml_kem.MLKem1024, archive.get("mlkem1024-decap.txt")));
+    try testing.expectEqual(
+        @as(usize, 1),
+        try runKeyGen(ml_kem.MLKem768, archive.get("mlkem768-keygen.txt")),
+    );
+    try testing.expectEqual(
+        @as(usize, 1),
+        try runEncapsulate(ml_kem.MLKem768, archive.get("mlkem768-encap.txt")),
+    );
+    try testing.expectEqual(
+        @as(usize, 1),
+        try runDecapsulate(ml_kem.MLKem768, archive.get("mlkem768-decap.txt")),
+    );
+    try testing.expectEqual(
+        @as(usize, 2),
+        try runKeyGen(ml_kem.MLKem1024, archive.get("mlkem1024-keygen.txt")),
+    );
+    try testing.expectEqual(
+        @as(usize, 2),
+        try runEncapsulate(ml_kem.MLKem1024, archive.get("mlkem1024-encap.txt")),
+    );
+    try testing.expectEqual(
+        @as(usize, 3),
+        try runDecapsulate(ml_kem.MLKem1024, archive.get("mlkem1024-decap.txt")),
+    );
 }
 
 test "native ML-KEM rejects a non-canonical encapsulation key" {
@@ -191,9 +230,16 @@ test "native ML-KEM rejects a non-canonical encapsulation key" {
     var peer: backend_native.KemPeerKey = undefined;
     try testing.expectError(
         error.LibcryptoFailed,
-        backend_native.kemLoadPublic(.mlkem768, bad[0..ParameterSet.mlkem768.publicKeyLen()], &peer),
+        backend_native.kemLoadPublic(
+            .mlkem768,
+            bad[0..ParameterSet.mlkem768.publicKeyLen()],
+            &peer,
+        ),
     );
-    try testing.expectError(error.LibcryptoFailed, backend_native.kemLoadPublic(.mlkem1024, &bad, &peer));
+    try testing.expectError(
+        error.LibcryptoFailed,
+        backend_native.kemLoadPublic(.mlkem1024, &bad, &peer),
+    );
 }
 
 test "native ML-KEM slices oversized output buffers" {

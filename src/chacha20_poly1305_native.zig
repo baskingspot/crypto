@@ -344,7 +344,12 @@ test "ChaCha20-Poly1305 aarch64 stitched kernels match AWS-LC vectors" {
 test "ChaCha20-Poly1305 x86_64 kernels match AWS-LC vectors" {
     if (comptime !x86_64.compiled) return error.SkipZigTest;
     if (!x86_64.available()) return error.SkipZigTest;
-    inline for (.{ x86_64.Kernel.sse, x86_64.Kernel.avx2, x86_64.Kernel.avx512, x86_64.Kernel.avx512_ifma }) |kernel| {
+    inline for (.{
+        x86_64.Kernel.sse,
+        x86_64.Kernel.avx2,
+        x86_64.Kernel.avx512,
+        x86_64.Kernel.avx512_ifma,
+    }) |kernel| {
         if (x86_64.kernelAvailable(kernel)) {
             const Runner = struct {
                 fn enc(

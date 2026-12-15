@@ -166,7 +166,7 @@ fn Hash(comptime digest_length: usize, comptime delim: u8) type {
         const rate = 200 - 2 * digest_length;
         const State = Sponge(rate, delim);
 
-        // ast-grep-ignore: public-struct-field-default -- std.crypto.hash Options bag keeps default delimiter.
+        // ast-grep-ignore: public-struct-field-default -- matches std hash Options bag.
         pub const Options = struct { delim: u8 = delim };
         pub const block_length = rate;
 
@@ -200,7 +200,7 @@ fn Xof(comptime security_level: usize) type {
         const rate = 200 - security_level / 4;
         const State = Sponge(rate, 0x1f);
 
-        // ast-grep-ignore: public-struct-field-default -- std.crypto.hash Options bag keeps default delimiter.
+        // ast-grep-ignore: public-struct-field-default -- matches std hash Options bag.
         pub const Options = struct { delim: u8 = 0x1f };
         pub const block_length = rate;
 

@@ -37,7 +37,12 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
 
         const order_be = blk: {
             var bytes: [scalar_length]u8 = undefined;
-            mem.writeInt(@Int(.unsigned, scalar_length * 8), &bytes, Curve.scalar.field_order, .big);
+            mem.writeInt(
+                @Int(.unsigned, scalar_length * 8),
+                &bytes,
+                Curve.scalar.field_order,
+                .big,
+            );
             break :blk bytes;
         };
 

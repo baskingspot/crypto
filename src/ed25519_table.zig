@@ -11,6 +11,7 @@ pub const Niels = struct {
     xy2d: Fe,
 };
 
+// ziglint-ignore-start: Z024
 pub const precomputed: [32][8]Niels align(64) = .{
     .{
         .{
@@ -2893,3 +2894,4 @@ pub const precomputed: [32][8]Niels align(64) = .{
         },
     },
 };
+// ziglint-ignore-end: Z024

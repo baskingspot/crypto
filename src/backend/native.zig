@@ -301,7 +301,14 @@ pub fn aeadDecrypt(
                     cached,
                 );
             }
-            return aes_gcm.Aes128Gcm.decrypt(plaintext, ciphertext, tag.*, ad, npub.*, ctx.key[0..16].*);
+            return aes_gcm.Aes128Gcm.decrypt(
+                plaintext,
+                ciphertext,
+                tag.*,
+                ad,
+                npub.*,
+                ctx.key[0..16].*,
+            );
         },
         .aes_256_gcm => {
             if (comptime aes_gcm_armv8.compiled) {
@@ -1227,7 +1234,11 @@ fn expectNativeStackAbsent(haystack: []const u8, label: []const u8, needle: []co
     }
 }
 
-fn expectFacadeSecretAbsent(comptime set: ParameterSet, snapshot: []const u8, key: *const KemKey) !void {
+fn expectFacadeSecretAbsent(
+    comptime set: ParameterSet,
+    snapshot: []const u8,
+    key: *const KemKey,
+) !void {
     switch (set) {
         .mlkem768 => {
             try expectNativeStackAbsent(snapshot, "facade z", &key.mlkem768.secret_key.z);
@@ -1248,7 +1259,11 @@ noinline fn residueFacadeFromSeedInto(set: ParameterSet, seed: *const [64]u8, ou
     try kemKeyFromSeedInto(set, seed, out);
 }
 
-noinline fn residueFacadeFromSeedByValue(set: ParameterSet, seed: *const [64]u8, out: *KemKey) !void {
+noinline fn residueFacadeFromSeedByValue(
+    set: ParameterSet,
+    seed: *const [64]u8,
+    out: *KemKey,
+) !void {
     out.* = try kemKeyFromSeed(set, seed);
 }
 

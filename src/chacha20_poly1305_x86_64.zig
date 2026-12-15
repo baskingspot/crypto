@@ -503,7 +503,15 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
 
                 var bad_tag = tag;
                 bad_tag[len % tag_length] ^= 0x80;
-                try expectFailedOpenZero(kernel, opened[0..len], ciphertext[0..len], bad_tag, ad, nonce, key);
+                try expectFailedOpenZero(
+                    kernel,
+                    opened[0..len],
+                    ciphertext[0..len],
+                    bad_tag,
+                    ad,
+                    nonce,
+                    key,
+                );
             }
 
             const ad = &aad_bytes;
@@ -534,10 +542,30 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
                         nonce,
                         key,
                     );
-                    encryptKernel(kernel, ciphertext[0..len], &tag, source[0..len], large_ad, nonce, key);
-                    try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
+                    encryptKernel(
+                        kernel,
+                        ciphertext[0..len],
+                        &tag,
+                        source[0..len],
+                        large_ad,
+                        nonce,
+                        key,
+                    );
+                    try testing.expectEqualSlices(
+                        u8,
+                        expected_ciphertext[0..len],
+                        ciphertext[0..len],
+                    );
                     try testing.expectEqualSlices(u8, &expected_tag, &tag);
-                    try decryptKernel(kernel, opened[0..len], ciphertext[0..len], tag, large_ad, nonce, key);
+                    try decryptKernel(
+                        kernel,
+                        opened[0..len],
+                        ciphertext[0..len],
+                        tag,
+                        large_ad,
+                        nonce,
+                        key,
+                    );
                     try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
                 }
             }
@@ -564,7 +592,14 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
                 var tag: [tag_length]u8 = undefined;
                 encryptKernel(kernel, message[0..len], &tag, message[0..len], ad, nonce, key);
                 var expected_tag: [tag_length]u8 = undefined;
-                Reference.encrypt(expected[0..len], &expected_tag, original[0..len], ad, nonce, key);
+                Reference.encrypt(
+                    expected[0..len],
+                    &expected_tag,
+                    original[0..len],
+                    ad,
+                    nonce,
+                    key,
+                );
                 try testing.expectEqualSlices(u8, expected[0..len], message[0..len]);
                 try testing.expectEqualSlices(u8, &expected_tag, &tag);
 

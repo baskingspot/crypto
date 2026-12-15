@@ -1,5 +1,6 @@
 //! Regenerate `ed25519_table.zig` from the RFC 8032 base point:
-//! `zig run src/ed25519_table_gen.zig 2> /tmp/ed25519_table.zig && mv /tmp/ed25519_table.zig src/ed25519_table.zig`.
+//! `zig run src/ed25519_table_gen.zig 2> /tmp/ed25519_table.zig` and
+//! `mv /tmp/ed25519_table.zig src/ed25519_table.zig`.
 //! Output uses stderr so the command needs no allocator or file I/O setup.
 
 const std = @import("std");
@@ -32,6 +33,7 @@ pub fn main() void {
         \\    xy2d: Fe,
         \\}};
         \\
+        \\// ziglint-ignore-start: Z024
         \\pub const precomputed: [32][8]Niels align(64) = .{{
         \\
     , .{});
@@ -46,5 +48,5 @@ pub fn main() void {
         }
         print("    }},\n", .{});
     }
-    print("}};\n", .{});
+    print("}};\n// ziglint-ignore-end: Z024\n", .{});
 }

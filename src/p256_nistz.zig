@@ -473,7 +473,8 @@ test "p256-nistz arbitrary-point multiplication matches std over random scalars 
         const point = P256.basePoint.mul(point_scalar, .big) catch unreachable;
         const expected_point = point.mul(scalar, .big) catch unreachable;
         const expected = expected_point.affineCoordinates().x.toBytes(.big);
-        const affine_point = P256.fromAffineCoordinates(point.affineCoordinates()) catch unreachable;
+        const affine_point =
+            P256.fromAffineCoordinates(point.affineCoordinates()) catch unreachable;
 
         var actual: [32]u8 = undefined;
         try sharedSecret(affine_point, &scalar, &actual);
@@ -491,7 +492,8 @@ test "p256-nistz public double-scalar multiplication matches std" {
         const generator_scalar = randomScalar(random);
         const point_scalar = randomScalar(random);
         const point = P256.basePoint.mul(randomScalar(random), .big) catch unreachable;
-        const affine_point = P256.fromAffineCoordinates(point.affineCoordinates()) catch unreachable;
+        const affine_point =
+            P256.fromAffineCoordinates(point.affineCoordinates()) catch unreachable;
         const expected_point = P256.mulDoubleBasePublic(
             P256.basePoint,
             P256.Fe.orderSwap(generator_scalar),
