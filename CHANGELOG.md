@@ -97,10 +97,11 @@ All notable changes to crypto are recorded here. The format follows
 - Native x86_64 AES-GCM without AVX-512 now keeps the cached H table out of
   per-call state and uses batched GHASH plus a four-block AES-CTR tail, removing
   fixed per-call copies and separate tail-block multiplies (#21).
-- Native aarch64 ChaCha20-Poly1305 keeps the stitched NEON kernel. An
-  OpenSSL-derived 8-block NEON two-pass composition is implemented and
-  differential-tested but is not selected: it regressed Neoverse-N2 and gained
-  only ~2% on Neoverse-V3, where OpenSSL's default path uses SVE2 (#48).
+- Native aarch64 ChaCha20-Poly1305 selects OpenSSL 3.5.9's SVE2 ChaCha core
+  with the NEON Poly1305 pass for messages of at least 8 KiB when Linux
+  advertises SVE2. Other hosts retain the stitched NEON kernel. On Neoverse-V3,
+  16 KiB seal/open reads 8894/8897 ns against default OpenSSL's 8835/8839 ns;
+  Neoverse-N2 remains unmeasured with this dispatch (#48).
   On x86_64 Linux they prefer OpenSSL's AVX512-IFMA Poly1305
   with AVX512F ChaCha20 when AVX2, AVX512F/VL/BW/DQ/IFMA, and OS ZMM-state
   detection allow it, then the base-2^26 AVX512F Poly1305 path, AVX2+BMI2, or

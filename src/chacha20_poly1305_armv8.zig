@@ -5,9 +5,10 @@
 
 //! ChaCha20-Poly1305 composition for the aarch64 kernels.
 //!
-//! Small messages use AWS-LC's stitched kernel. Large messages use OpenSSL's
-//! 8-block NEON ChaCha20 and separate radix-2^26 NEON Poly1305 passes. The AEAD
-//! API and authentication check stay here, as in the C compositions.
+//! Small messages and hosts without SVE2 use AWS-LC's stitched kernel. Large
+//! SVE2 messages use OpenSSL's SVE2 ChaCha20 and separate radix-2^26 NEON
+//! Poly1305 passes. The AEAD API and authentication check stay here, as in the
+//! C compositions.
 
 const std = @import("std");
 const crypto = std.crypto;
@@ -58,6 +59,14 @@ extern fn baskingspot_chacha20_neon(
     counter_nonce: *const [16]u8,
 ) callconv(.c) void;
 
+extern fn baskingspot_chacha20_sve(
+    out: [*]u8,
+    in: [*]const u8,
+    len: usize,
+    key: *const [key_length]u8,
+    counter_nonce: *const [16]u8,
+) callconv(.c) void;
+
 const PolyContext = extern struct {
     hash: [3]u64,
     is_base2_26: u64,
@@ -85,20 +94,16 @@ extern fn baskingspot_poly1305_emit_neon(
     nonce: *const [tag_length]u8,
 ) callconv(.c) void;
 
-// The separate passes pull ahead of stitching once their extra traversal and
-// Poly1305 setup are amortized. They are currently disabled for selection: on
-// Neoverse-N2 the two-pass path measured 17.1 us against the stitched kernel's
-// 14.2 us at 16 KiB, a regression, and on Neoverse-V3 the gain is ~2% because
-// OpenSSL's default path uses SVE2. The code and its differential tests remain
-// as the base for an SVE2 kernel; do not select this path until that work
-// replaces the NEON pair (#48).
-const two_pass_enabled = false;
+// The separate passes amortize their extra traversal and Poly1305 setup on
+// large messages, but the NEON ChaCha pair regressed Neoverse-N2. Select them
+// only with the SVE2 ChaCha core; all other hosts retain the stitched kernel.
 const two_pass_threshold = 8192;
 
 /// Linux `AT_HWCAP` and macOS arm64 report the NEON/ASIMD instructions used by
 /// both kernels. Other aarch64 targets and targets without ASIMD retain the std
 /// implementation. Detection runs once; every later call reads an atomic.
 var available_cache: cpu.FeatureCache = .empty;
+var sve2_available_cache: cpu.FeatureCache = .empty;
 
 fn detectAvailable() bool {
     return cpu.aarch64HasNeon();
@@ -107,6 +112,11 @@ fn detectAvailable() bool {
 pub fn available() bool {
     if (comptime !compiled) return false;
     return available_cache.get(detectAvailable);
+}
+
+fn sve2Available() bool {
+    if (comptime !compiled) return false;
+    return sve2_available_cache.get(cpu.aarch64HasSve2);
 }
 
 pub fn encrypt(
@@ -119,7 +129,7 @@ pub fn encrypt(
 ) void {
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
-    if (two_pass_enabled and plaintext.len >= two_pass_threshold) {
+    if (plaintext.len >= two_pass_threshold and sve2Available()) {
         return encryptTwoPass(ciphertext, tag, plaintext, ad, npub, key);
     }
     encryptStitched(ciphertext, tag, plaintext, ad, npub, key);
@@ -162,7 +172,7 @@ pub fn decrypt(
 ) crypto.errors.AuthenticationError!void {
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
-    if (two_pass_enabled and ciphertext.len >= two_pass_threshold) {
+    if (ciphertext.len >= two_pass_threshold and sve2Available()) {
         return decryptTwoPass(plaintext, ciphertext, tag, ad, npub, key);
     }
     return decryptStitched(plaintext, ciphertext, tag, ad, npub, key);
@@ -205,13 +215,28 @@ fn chacha20(
     key: [key_length]u8,
     counter: u32,
 ) void {
+    chacha20Kernel(out, in, npub, key, counter, sve2Available());
+}
+
+fn chacha20Kernel(
+    out: []u8,
+    in: []const u8,
+    npub: [nonce_length]u8,
+    key: [key_length]u8,
+    counter: u32,
+    use_sve2: bool,
+) void {
     assert(out.len == in.len);
     if (in.len == 0) return;
     var counter_nonce: [16]u8 = undefined;
     mem.writeInt(u32, counter_nonce[0..4], counter, .little);
     @memcpy(counter_nonce[4..], &npub);
     defer crypto.secureZero(u8, &counter_nonce);
-    baskingspot_chacha20_neon(out.ptr, in.ptr, in.len, &key, &counter_nonce);
+    if (use_sve2) {
+        baskingspot_chacha20_sve(out.ptr, in.ptr, in.len, &key, &counter_nonce);
+    } else {
+        baskingspot_chacha20_neon(out.ptr, in.ptr, in.len, &key, &counter_nonce);
+    }
 }
 
 fn derivePolyKey(npub: [nonce_length]u8, key: [key_length]u8) [32]u8 {
@@ -446,19 +471,49 @@ fn expectTwoPassMatches(
     try decryptStitched(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
     try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
 
-    if (len == two_pass_threshold and aad_len == 17) {
-        var message: [two_pass_threshold]u8 = source[0..two_pass_threshold].*;
-        encryptTwoPass(&message, &tag, &message, ad, nonce, key);
-        try testing.expectEqualSlices(u8, expected_ciphertext[0..len], &message);
-        try decryptTwoPass(&message, &message, tag, ad, nonce, key);
-        try testing.expectEqualSlices(u8, source[0..len], &message);
+    const exercise_alias_and_tamper = aad_len == 17 and switch (len) {
+        two_pass_threshold, 8193, 8255, 8704 + 17, 16383 => true,
+        else => false,
+    };
+    if (exercise_alias_and_tamper) {
+        var message: [16384]u8 = source.*;
+        encryptTwoPass(message[0..len], &tag, message[0..len], ad, nonce, key);
+        try testing.expectEqualSlices(u8, expected_ciphertext[0..len], message[0..len]);
+        try decryptTwoPass(message[0..len], message[0..len], tag, ad, nonce, key);
+        try testing.expectEqualSlices(u8, source[0..len], message[0..len]);
 
-        tag[0] ^= 1;
-        try expectFailedOpenZero(&message, ciphertext[0..len], tag, ad, nonce, key);
+        var bad_tag = tag;
+        bad_tag[0] ^= 1;
+        try expectFailedOpenZero(message[0..len], ciphertext[0..len], bad_tag, ad, nonce, key);
+
+        var bad_ciphertext: [16384]u8 = ciphertext;
+        bad_ciphertext[len - 1] ^= 1;
+        try expectFailedOpenZero(message[0..len], bad_ciphertext[0..len], tag, ad, nonce, key);
+
+        var bad_aad = aad_bytes.*;
+        bad_aad[aad_len - 1] ^= 1;
+        try expectFailedOpenZero(
+            message[0..len],
+            ciphertext[0..len],
+            tag,
+            bad_aad[0..aad_len],
+            nonce,
+            key,
+        );
+    }
+
+    if (len >= two_pass_threshold) {
+        var dispatched_ciphertext: [16384]u8 = undefined;
+        var dispatched_tag: [tag_length]u8 = undefined;
+        encrypt(dispatched_ciphertext[0..len], &dispatched_tag, source[0..len], ad, nonce, key);
+        try testing.expectEqualSlices(u8, expected_ciphertext[0..len], dispatched_ciphertext[0..len]);
+        try testing.expectEqualSlices(u8, &expected_tag, &dispatched_tag);
+        try decrypt(dispatched_ciphertext[0..len], dispatched_ciphertext[0..len], dispatched_tag, ad, nonce, key);
+        try testing.expectEqualSlices(u8, source[0..len], dispatched_ciphertext[0..len]);
     }
 }
 
-test "ChaCha20-Poly1305 two-pass NEON matches std and stitched kernels" {
+test "ChaCha20-Poly1305 two-pass matches std and stitched kernels" {
     if (comptime !compiled) return error.SkipZigTest;
     if (!available()) return error.SkipZigTest;
     const key = [key_length]u8{
@@ -503,6 +558,31 @@ test "ChaCha20-Poly1305 two-pass NEON matches std and stitched kernels" {
     var tampered_ad: [33]u8 = aad_bytes;
     tampered_ad[16] ^= 1;
     try expectFailedOpenZero(&opened, &ciphertext, tag, tampered_ad[0..17], nonce, key);
+}
+
+test "ChaCha20 SVE2 forced kernel matches NEON at vector and remainder lengths" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (!available() or !cpu.aarch64HasSve2()) return error.SkipZigTest;
+    const lengths = [_]usize{
+        0,   1,    63,   64,   65,   255,  256,       257,   511,   512,
+        513, 1024, 4096, 8192, 8193, 8255, 8704 + 17, 16383, 16384,
+    };
+    const key: [key_length]u8 = @splat(0x42);
+    const nonce: [nonce_length]u8 = @splat(0x24);
+    var source: [16384]u8 = undefined;
+    for (&source, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
+
+    for (lengths) |len| {
+        var expected: [16384]u8 = undefined;
+        var actual: [16384]u8 = undefined;
+        chacha20Kernel(expected[0..len], source[0..len], nonce, key, 1, false);
+        chacha20Kernel(actual[0..len], source[0..len], nonce, key, 1, true);
+        try testing.expectEqualSlices(u8, expected[0..len], actual[0..len]);
+
+        var in_place: [16384]u8 = source;
+        chacha20Kernel(in_place[0..len], in_place[0..len], nonce, key, 1, true);
+        try testing.expectEqualSlices(u8, expected[0..len], in_place[0..len]);
+    }
 }
 
 test "ChaCha20-Poly1305 stitched kernels support in-place operation" {

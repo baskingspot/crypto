@@ -72,6 +72,18 @@ pub fn armHwcap() usize {
     return 0;
 }
 
+/// Linux `AT_HWCAP2` bitmask on aarch64. SVE2 is reported here rather than in
+/// `AT_HWCAP`; Darwin has no SVE2 userspace ABI and never queries this value.
+pub fn armHwcap2() usize {
+    if (builtin.link_libc) return std.c.getauxval(elf.AT.HWCAP2);
+    const auxv = linux.elf_aux_maybe orelse return 0;
+    var i: usize = 0;
+    while (auxv[i].a_type != elf.AT.NULL) : (i += 1) {
+        if (auxv[i].a_type == elf.AT.HWCAP2) return auxv[i].a_un.a_val;
+    }
+    return 0;
+}
+
 /// Query a boolean `hw.optional.*` sysctl on Darwin arm64.
 fn darwinSysctlBool(name: [*:0]const u8) bool {
     var value: c_int = 0;
@@ -96,6 +108,14 @@ pub fn aarch64HasAesPmull() bool {
 pub fn aarch64HasNeon() bool {
     if (comptime aarch64_macos) return true;
     if (comptime aarch64_linux) return armHwcap() & linux.HWCAP.ASIMD != 0;
+    return false;
+}
+
+/// True when Linux advertises SVE2 and its OS-managed vector state.
+pub fn aarch64HasSve2() bool {
+    if (comptime aarch64_linux) {
+        return armHwcap2() & linux.HWCAP.@"2".SVE2 != 0;
+    }
     return false;
 }
 
