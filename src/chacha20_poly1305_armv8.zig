@@ -86,7 +86,13 @@ extern fn baskingspot_poly1305_emit_neon(
 ) callconv(.c) void;
 
 // The separate passes pull ahead of stitching once their extra traversal and
-// Poly1305 setup are amortized. The benchmark gate covers both sides.
+// Poly1305 setup are amortized. They are currently disabled for selection: on
+// Neoverse-N2 the two-pass path measured 17.1 us against the stitched kernel's
+// 14.2 us at 16 KiB, a regression, and on Neoverse-V3 the gain is ~2% because
+// OpenSSL's default path uses SVE2. The code and its differential tests remain
+// as the base for an SVE2 kernel; do not select this path until that work
+// replaces the NEON pair (#48).
+const two_pass_enabled = false;
 const two_pass_threshold = 8192;
 
 /// Linux `AT_HWCAP` and macOS arm64 report the NEON/ASIMD instructions used by
@@ -113,7 +119,7 @@ pub fn encrypt(
 ) void {
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
-    if (plaintext.len >= two_pass_threshold) {
+    if (two_pass_enabled and plaintext.len >= two_pass_threshold) {
         return encryptTwoPass(ciphertext, tag, plaintext, ad, npub, key);
     }
     encryptStitched(ciphertext, tag, plaintext, ad, npub, key);
@@ -156,7 +162,7 @@ pub fn decrypt(
 ) crypto.errors.AuthenticationError!void {
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
-    if (ciphertext.len >= two_pass_threshold) {
+    if (two_pass_enabled and ciphertext.len >= two_pass_threshold) {
         return decryptTwoPass(plaintext, ciphertext, tag, ad, npub, key);
     }
     return decryptStitched(plaintext, ciphertext, tag, ad, npub, key);
