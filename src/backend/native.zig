@@ -7,8 +7,10 @@
 const std = @import("std");
 const crypto = std.crypto;
 const assert = std.debug.assert;
+const print = std.debug.print;
 const mem = std.mem;
 const testing = std.testing;
+const builtin = @import("builtin");
 
 const stdx = @import("stdx");
 const ct = stdx.ct;
@@ -623,31 +625,48 @@ fn kemKeyFromSeedSet(
     }
 }
 
-pub fn kemKeygen(parameter_set: ParameterSet) KemError!KemKey {
+/// Generates an ML-KEM key directly in caller-owned storage.
+pub fn kemKeygenInto(parameter_set: ParameterSet, out: *KemKey) KemError!void {
     var seed: [64]u8 = undefined;
     defer crypto.secureZero(u8, &seed);
     entropy.fill(&seed);
+    switch (parameter_set) {
+        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, &seed, out),
+        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, &seed, out),
+    }
+}
+
+pub fn kemKeygen(parameter_set: ParameterSet) KemError!KemKey {
     var key: KemKey = undefined;
     defer crypto.secureZero(u8, mem.asBytes(&key));
-    switch (parameter_set) {
-        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, &seed, &key),
-        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, &seed, &key),
-    }
+    try kemKeygenInto(parameter_set, &key);
+    // The by-value public API leaves its compiler-generated return copy.
     return key;
 }
 
+/// Deterministically generates a FIPS 203 key from `d || z` in caller storage.
+pub fn kemKeyFromSeedInto(
+    parameter_set: ParameterSet,
+    seed: *const [MlKem768.seed_length]u8,
+    out: *KemKey,
+) KemError!void {
+    comptime assert(MlKem768.seed_length == MlKem1024.seed_length);
+    switch (parameter_set) {
+        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, seed, out),
+        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, seed, out),
+    }
+}
+
 /// Deterministic FIPS 203 key generation from a 64-byte `d || z` seed.
+/// Prefer `kemKeyFromSeedInto` when return-slot residue is a concern.
 pub fn kemKeyFromSeed(
     parameter_set: ParameterSet,
     seed: *const [MlKem768.seed_length]u8,
 ) KemError!KemKey {
-    comptime assert(MlKem768.seed_length == MlKem1024.seed_length);
     var key: KemKey = undefined;
     defer crypto.secureZero(u8, mem.asBytes(&key));
-    switch (parameter_set) {
-        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, seed, &key),
-        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, seed, &key),
-    }
+    try kemKeyFromSeedInto(parameter_set, seed, &key);
+    // The by-value public API leaves its compiler-generated return copy.
     return key;
 }
 
@@ -717,8 +736,8 @@ fn kemEncapsulateSet(
     } else {
         encapsulated = public_key.encapsDeterministic(&seed);
     }
-    ciphertext_out[0..Kem.ciphertext_length].* = encapsulated.ciphertext;
-    secret_out[0..Kem.shared_length].* = encapsulated.shared_secret;
+    @memcpy(ciphertext_out[0..Kem.ciphertext_length], &encapsulated.ciphertext);
+    @memcpy(secret_out[0..Kem.shared_length], &encapsulated.shared_secret);
     return .{
         .ciphertext = ciphertext_out[0..Kem.ciphertext_length],
         .secret = secret_out[0..Kem.shared_length],
@@ -761,7 +780,7 @@ fn kemDecapsulateSet(
         secret = pair.secret_key.decaps(ciphertext[0..Kem.ciphertext_length]) catch
             return error.LibcryptoFailed;
     }
-    secret_out[0..Kem.shared_length].* = secret;
+    @memcpy(secret_out[0..Kem.shared_length], &secret);
     return secret_out[0..Kem.shared_length];
 }
 
@@ -1133,4 +1152,127 @@ test "native AEAD deinit clears the key and suite" {
     var ctx = try aeadInit(.aes_256_gcm, &key);
     aeadDeinit(&ctx);
     for (mem.asBytes(&ctx)) |byte| try testing.expectEqual(@as(u8, 0), byte);
+}
+
+fn nativeResidueStackPointer() usize {
+    if (comptime builtin.target.cpu.arch == .x86_64) {
+        return asm volatile ("mov %%rsp, %[ret]"
+            : [ret] "=r" (-> usize),
+        );
+    }
+    if (comptime builtin.target.cpu.arch == .aarch64) {
+        return asm volatile ("mov %[ret], sp"
+            : [ret] "=r" (-> usize),
+        );
+    }
+    unreachable;
+}
+
+fn expectNativeStackAbsent(haystack: []const u8, label: []const u8, needle: []const u8) !void {
+    if (mem.find(u8, haystack, needle)) |offset| {
+        print("native facade stack residue: {s} at {d}\n", .{ label, offset });
+        return error.SecretResidue;
+    }
+}
+
+fn expectFacadeSecretAbsent(comptime set: ParameterSet, snapshot: []const u8, key: *const KemKey) !void {
+    switch (set) {
+        .mlkem768 => {
+            try expectNativeStackAbsent(snapshot, "facade z", &key.mlkem768.secret_key.z);
+            for (&key.mlkem768.secret_key.sk.sh.ps) |*poly| {
+                try expectNativeStackAbsent(snapshot, "facade NTT(s)", mem.asBytes(poly));
+            }
+        },
+        .mlkem1024 => {
+            try expectNativeStackAbsent(snapshot, "facade z", &key.mlkem1024.secret_key.z);
+            for (&key.mlkem1024.secret_key.sk.sh.ps) |*poly| {
+                try expectNativeStackAbsent(snapshot, "facade NTT(s)", mem.asBytes(poly));
+            }
+        },
+    }
+}
+
+noinline fn residueFacadeFromSeedInto(set: ParameterSet, seed: *const [64]u8, out: *KemKey) !void {
+    try kemKeyFromSeedInto(set, seed, out);
+}
+
+noinline fn residueFacadeFromSeedByValue(set: ParameterSet, seed: *const [64]u8, out: *KemKey) !void {
+    out.* = try kemKeyFromSeed(set, seed);
+}
+
+noinline fn residueFacadeDecapsulate(
+    set: ParameterSet,
+    key: *const KemKey,
+    ciphertext: []const u8,
+    out: []u8,
+) !void {
+    _ = try kemDecapsulate(set, key, ciphertext, out);
+}
+
+test "native ML-KEM facade caller storage leaves no secret stack residue" {
+    if (comptime builtin.target.cpu.arch != .x86_64 and
+        builtin.target.cpu.arch != .aarch64) return error.SkipZigTest;
+
+    const Operation = enum { from_seed_into, from_seed_by_value, decapsulate };
+    inline for (.{ ParameterSet.mlkem768, ParameterSet.mlkem1024 }) |set| {
+        const Kem = MlKem(set);
+        var seed: [64]u8 = undefined;
+        defer crypto.secureZero(u8, &seed);
+        for (&seed, 0..) |*byte, i| byte.* = @truncate(i *% 197 +% 31);
+        var expected: KemKey = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&expected));
+        try kemKeyFromSeedInto(set, &seed, &expected);
+        var key: KemKey = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&key));
+
+        var hash_input: [33]u8 = undefined;
+        @memcpy(hash_input[0..32], seed[0..32]);
+        hash_input[32] = switch (set) {
+            .mlkem768 => 3,
+            .mlkem1024 => 4,
+        };
+        var expanded_seed: [64]u8 = undefined;
+        defer crypto.secureZero(u8, &expanded_seed);
+        crypto.hash.sha3.Sha3_512.hash(&hash_input, &expanded_seed, .{});
+
+        var public_buf: [Kem.PublicKey.encoded_length]u8 = undefined;
+        const public = try kemPublic(&expected, &public_buf);
+        var peer: KemPeerKey = undefined;
+        try kemLoadPublic(set, public, &peer);
+        var ciphertext: [Kem.ciphertext_length]u8 = undefined;
+        var server_secret: [Kem.shared_length]u8 = undefined;
+        defer crypto.secureZero(u8, &server_secret);
+        _ = try kemEncapsulate(set, &peer, &ciphertext, &server_secret);
+        var opened: [Kem.shared_length]u8 = undefined;
+        defer crypto.secureZero(u8, &opened);
+
+        const region_len = 256 * 1024;
+        const snapshot = try testing.allocator.alloc(u8, region_len);
+        defer testing.allocator.free(snapshot);
+        const sp = nativeResidueStackPointer();
+        const region: [*]volatile u8 = @ptrFromInt(sp - 128 - region_len);
+        inline for (@typeInfo(Operation).@"enum".field_values) |value| {
+            const operation: Operation = @fromBackingInt(@intCast(value));
+            for (0..region_len) |i| region[i] = 0xa5;
+            switch (operation) {
+                .from_seed_into => try residueFacadeFromSeedInto(set, &seed, &key),
+                .from_seed_by_value => try residueFacadeFromSeedByValue(set, &seed, &key),
+                .decapsulate => try residueFacadeDecapsulate(set, &expected, &ciphertext, &opened),
+            }
+            for (snapshot, 0..) |*byte, i| byte.* = region[i];
+
+            try expectNativeStackAbsent(snapshot, "facade d", seed[0..32]);
+            try expectNativeStackAbsent(snapshot, "facade sigma", expanded_seed[32..]);
+            if (operation == .from_seed_into) {
+                try expectNativeStackAbsent(snapshot, "facade seed", &seed);
+                try expectFacadeSecretAbsent(set, snapshot, &expected);
+            }
+            // The by-value return owns one key copy. Debug's tagged-union
+            // decapsulation dispatch also copies the key to check its tag.
+            if (operation == .decapsulate) {
+                try testing.expectEqualSlices(u8, &server_secret, &opened);
+                try expectNativeStackAbsent(snapshot, "facade shared secret", &server_secret);
+            }
+        }
+    }
 }

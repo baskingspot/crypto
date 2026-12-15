@@ -3,7 +3,8 @@
 //
 // Generated from OpenSSL 3.5.9 crypto/sha/asm/keccak1600-armv8.pl.
 // Only the scalar and ARMv8.2 SHA3 permutation entry points are retained;
-// symbols are namespaced and dispatch/PAC wrappers are removed.
+// symbols are namespaced and dispatch/PAC wrappers are removed. Local
+// modification: the scalar core zeroes its 16-byte offload slot before return.
 
 #include "armv8_platform.h"
 
@@ -211,6 +212,7 @@ ASM_FUNC_TYPE(.Lbaskingspot_keccak1600_int_armv8)
 	bne	.Loop
 
 	ldr	x30,[sp,#24]
+	stp	xzr,xzr,[sp,#0]	// local modification: wipe the offload pair
 	
 	ret
 ASM_FUNC_SIZE(.Lbaskingspot_keccak1600_int_armv8)

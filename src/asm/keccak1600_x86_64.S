@@ -3,7 +3,8 @@
 //
 // Generated from OpenSSL 3.5.9 crypto/sha/asm/keccak1600-x86_64.pl.
 // Only the scalar permutation and its constants are retained; symbols are
-// namespaced and dispatch/CET wrappers are removed.
+// namespaced and dispatch/CET wrappers are removed. Local modification: the
+// wrapper zeroes its 200-byte state buffer before releasing its stack frame.
 
 .text	
 
@@ -315,6 +316,33 @@ baskingspot_keccak1600_permute_x86_64:
 	notq	60(%rdi)
 	leaq	-100(%rdi),%rdi
 
+	// Local modification: scrub the round state left in our stack buffer.
+	xorq	%rax,%rax
+	movq	%rax,0(%rsp)
+	movq	%rax,8(%rsp)
+	movq	%rax,16(%rsp)
+	movq	%rax,24(%rsp)
+	movq	%rax,32(%rsp)
+	movq	%rax,40(%rsp)
+	movq	%rax,48(%rsp)
+	movq	%rax,56(%rsp)
+	movq	%rax,64(%rsp)
+	movq	%rax,72(%rsp)
+	movq	%rax,80(%rsp)
+	movq	%rax,88(%rsp)
+	movq	%rax,96(%rsp)
+	movq	%rax,104(%rsp)
+	movq	%rax,112(%rsp)
+	movq	%rax,120(%rsp)
+	movq	%rax,128(%rsp)
+	movq	%rax,136(%rsp)
+	movq	%rax,144(%rsp)
+	movq	%rax,152(%rsp)
+	movq	%rax,160(%rsp)
+	movq	%rax,168(%rsp)
+	movq	%rax,176(%rsp)
+	movq	%rax,184(%rsp)
+	movq	%rax,192(%rsp)
 	addq	$200,%rsp
 .cfi_adjust_cfa_offset	-200
 
