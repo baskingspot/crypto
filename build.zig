@@ -54,6 +54,8 @@ fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget
         for (aarch64_asm) |path| mod.addAssemblyFile(b.path(path));
         if (std.Target.aarch64.featureSetHas(target.result.cpu.features, .neon)) {
             mod.addAssemblyFile(b.path("src/asm/chacha20_poly1305_armv8.S"));
+            mod.addAssemblyFile(b.path("src/asm/chacha20_armv8_openssl.S"));
+            mod.addAssemblyFile(b.path("src/asm/poly1305_armv8_openssl.S"));
         }
     }
     if (x86_64_linux) {
