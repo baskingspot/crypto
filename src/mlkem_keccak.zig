@@ -55,6 +55,7 @@ fn permuteAvx2(state: *Portable) void {
         11, 22, 8, 19, 21, 17, 13, 9, 6,  12, 18, 24,
     };
     var internal: [25]u64 = undefined;
+    defer std.crypto.secureZero(u8, mem.asBytes(&internal));
     inline for (layout, 0..) |source, i| internal[i] = state.st[source];
     baskingspot_keccak1600_permute_avx2(&internal);
     inline for (layout, 0..) |source, i| state.st[source] = internal[i];
@@ -136,6 +137,7 @@ fn Sponge(comptime rate: usize, comptime delim: u8) type {
                 permute(&self.st);
             } else if (self.offset > 0) {
                 var block: [rate]u8 = undefined;
+                defer std.crypto.secureZero(u8, &block);
                 self.st.extractBytes(&block);
                 const left = @min(rate - self.offset, out.len);
                 @memcpy(out[0..left], block[self.offset..][0..left]);
@@ -185,6 +187,7 @@ fn Hash(comptime digest_length: usize, comptime delim: u8) type {
 
         pub fn hash(bytes: []const u8, out: *[digest_length]u8, options: Options) void {
             var state = Self.init(options);
+            defer std.crypto.secureZero(u8, mem.asBytes(&state));
             state.update(bytes);
             state.final(out);
         }
@@ -218,6 +221,7 @@ fn Xof(comptime security_level: usize) type {
 
         pub fn hash(bytes: []const u8, out: []u8, options: Options) void {
             var state = Self.init(options);
+            defer std.crypto.secureZero(u8, mem.asBytes(&state));
             state.update(bytes);
             state.squeeze(out);
         }
