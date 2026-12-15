@@ -31,7 +31,9 @@ ASM_SYM(baskingspot_chacha20_sve):
 	cbz x2,ASM_LOCAL(baskingspot_chacha20_sve_abort)
 	.inst 0x04a0e3e5 // cntw x5,ALL,MUL #1
 	cmp x2,x5,lsl #6
-	b.lo ASM_SYM(baskingspot_chacha20_neon)
+	b.hs 1f
+	b ASM_SYM(baskingspot_chacha20_neon)
+1:
 
 	stp x29,x30,[sp,#-32]!
 .cfi_def_cfa_offset 32

@@ -132,7 +132,7 @@ derived from **OpenSSL 3.5.9**:
   padding are translated to Zig.
 
 The NEON ChaCha20 port retains the scalar tail, 4+1 NEON tail, and 6+2 NEON
-512-byte core. The SVE2 port retains the runtime-vector-length 4-block core and
+512-byte core. The SVE2 port retains the runtime-vector-length runtime-vector-length core and
 scalar mixin block, with a read-only-counter wrapper and NEON residual tail.
 The Poly1305 port retains scalar short-block support, the four-block radix-2^26
 NEON pass, and both emit paths. Symbols and local labels are namespaced,
