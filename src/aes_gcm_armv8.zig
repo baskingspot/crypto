@@ -260,22 +260,26 @@ comptime {
     assert(@offsetOf(State, "table") == 32);
 }
 
-fn init(ad: []const u8, npub: [12]u8, cached: *const CachedKey, use_unroll8: bool) State {
+fn init(
+    state: *State,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+    use_unroll8: bool,
+) void {
     assert(!use_unroll8 or cached.has_unroll8);
-    var result: State = undefined;
-    result.key = &cached.key;
-    result.table_4x = &cached.table;
-    result.xi = @splat(0);
-    result.counter[0..12].* = npub;
-    mem.writeInt(u32, result.counter[12..16], 1, .big);
-    result.tag_mask = encryptBlock(result.key, &result.counter);
-    mem.writeInt(u32, result.counter[12..16], 2, .big);
+    state.key = &cached.key;
+    state.table_4x = &cached.table;
+    state.xi = @splat(0);
+    state.counter[0..12].* = npub;
+    mem.writeInt(u32, state.counter[12..16], 1, .big);
+    state.tag_mask = encryptBlock(state.key, &state.counter);
+    mem.writeInt(u32, state.counter[12..16], 2, .big);
     if (use_unroll8) {
-        result.h = cached.h;
-        result.table = cached.unroll8_table;
+        state.h = cached.h;
+        state.table = cached.unroll8_table;
     }
-    absorb(&result.xi, if (use_unroll8) &result.table else result.table_4x, ad, use_unroll8);
-    return result;
+    absorb(&state.xi, if (use_unroll8) &state.table else state.table_4x, ad, use_unroll8);
 }
 
 fn finalTag(state: *State, ad_len: usize, message_len: usize, use_unroll8: bool) [block_length]u8 {
@@ -358,7 +362,8 @@ fn crypt(
 ) [block_length]u8 {
     assert(output.len == input.len);
     assert(input.len <= block_length * ((1 << 32) - 2));
-    var state = init(ad, npub, cached, use_unroll8);
+    var state: State = undefined;
+    init(&state, ad, npub, cached, use_unroll8);
     defer crypto.secureZero(u8, mem.asBytes(&state));
 
     const full_len = input.len & ~@as(usize, block_length - 1);

@@ -395,13 +395,15 @@ pub const sign = struct {
         } else {
             encrypted_key.checkPem(pem) catch |err| switch (err) {
                 error.InvalidDer => return error.InvalidDer,
+                // An encrypted key too large to preflight cannot be bounded:
+                // fail closed rather than hand an unchecked work factor to the
+                // provider.
+                error.PrivateKeyTooLarge => return error.InvalidDer,
                 // Preserve libcrypto's existing armor and unsupported-algorithm
-                // errors. Only malformed PBES2 and the work-factor bound gain a
-                // provider-independent error at this seam.
+                // errors.
                 error.EncryptedPrivateKeyUnsupported,
                 error.InvalidPemEncoding,
                 error.PemLabelMismatch,
-                error.PrivateKeyTooLarge,
                 => {},
             };
         }

@@ -402,3 +402,27 @@ test "native private-key loading rejects invalid scalars by name" {
     @memcpy(order_p384[8..56], &p384_order);
     try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromDer(&order_p384));
 }
+
+test "DER INTEGER parser accepts DER sign padding and rejects negatives" {
+    const cases = [_]struct { bytes: []const u8, value: ?u32 }{
+        .{ .bytes = "\x02\x01\x00", .value = 0 },
+        .{ .bytes = "\x02\x01\x7f", .value = 127 },
+        .{ .bytes = "\x02\x02\x00\xc8", .value = 200 },
+        .{ .bytes = "\x02\x03\x00\xc3\x50", .value = 50000 },
+        .{ .bytes = "\x02\x05\x00\xff\xff\xff\xff", .value = 0xffffffff },
+        // Negative and non-minimal encodings.
+        .{ .bytes = "\x02\x01\x80", .value = null },
+        .{ .bytes = "\x02\x02\x00\x01", .value = null },
+        .{ .bytes = "\x02\x02\x00\xc8", .value = 200 },
+    };
+    for (cases) |case| {
+        var reader = try der_codec.Reader.init(case.bytes);
+        const element = try reader.read(.integer);
+        const result = reader.parseU32(element);
+        if (case.value) |value| {
+            try testing.expectEqual(value, try result);
+        } else {
+            try testing.expectError(error.InvalidDer, result);
+        }
+    }
+}

@@ -76,6 +76,9 @@ pub const PublicKey = struct {
             return error.InvalidPublicKey;
         if (n.bits() < min_modulus_bits or n.bits() > max_modulus_bits)
             return error.InvalidPublicKey;
+        // The modulus must use its full modulus_len bytes; a zero-padded
+        // modulus would break the em_len invariant asserted in PSS.
+        if (modulus[0] == 0) return error.InvalidPublicKey;
 
         var exponent_offset: usize = 0;
         while (exponent_offset < exponent.len and exponent[exponent_offset] == 0)
@@ -382,7 +385,8 @@ fn isSha384(comptime Hash: type) bool {
 }
 
 fn isSha512(comptime Hash: type) bool {
-    return Hash == crypto.hash.sha2.Sha512 or Hash == sha2_native.Sha512;
+    if (Hash == crypto.hash.sha2.Sha512 or Hash == sha2_native.Sha512) return true;
+    return !native_selected and Hash == libcrypto_sha2.Sha512;
 }
 
 fn digestInfoPrefix(comptime Hash: type) []const u8 {
@@ -539,6 +543,21 @@ test "RSA public key DER requires positive minimal integers and exact length" {
     try testing.expectError(error.InvalidEncoding, PublicKey.fromDer(
         "\x30\x07\x02\x02\x00\x01\x02\x01\x03",
     ));
+}
+
+test "RSA rejects non-minimal zero-padded moduli" {
+    var modulus: [256]u8 = @splat(0);
+    modulus[0] = 0x80;
+    modulus[modulus.len - 1] = 1;
+    // A minimal 2048-bit modulus is accepted.
+    _ = try PublicKey.fromBytes(&modulus, "\x01\x00\x01");
+    // The same values zero-padded to 384 bytes must be rejected.
+    var padded: [384]u8 = @splat(0);
+    @memcpy(padded[padded.len - modulus.len ..], &modulus);
+    try testing.expectError(
+        error.InvalidPublicKey,
+        PublicKey.fromBytes(&padded, "\x01\x00\x01"),
+    );
 }
 
 test "RSA rejects short and unsupported modulus lengths" {

@@ -201,7 +201,8 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
             while (true) {
                 var k = generator.next();
                 defer wipe(&k);
-                const k_bytes = k.toBytes(.big);
+                var k_bytes = k.toBytes(.big);
+                defer wipe(&k_bytes);
                 var xs = blk: {
                     if (comptime build_options.crypto == .native and
                         Curve == crypto.ecc.P256 and p256_nistz.compiled)
@@ -258,6 +259,27 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
 
         pub const VerifyError = error{ InvalidEncoding, SignatureVerificationFailed };
 
+        /// Strict RFC 3279 DER: SEQUENCE of two positive minimal INTEGERs.
+        /// std's `Signature.fromDer` accepts extra leading zeroes and missing
+        /// sign pads, which would let the same signature verify under several
+        /// byte strings and diverge from the libcrypto lanes.
+        fn isCanonicalDer(der: []const u8) bool {
+            if (der.len < 8 or der.len > 127) return false;
+            if (der[0] != 0x30 or der[1] != der.len - 2) return false;
+            var i: usize = 2;
+            for (0..2) |_| {
+                if (i + 2 > der.len or der[i] != 0x02) return false;
+                const len: usize = der[i + 1];
+                i += 2;
+                if (len == 0 or len > scalar_length + 1 or i + len > der.len) return false;
+                const body = der[i..][0..len];
+                if (body[0] & 0x80 != 0) return false;
+                if (len > 1 and body[0] == 0 and body[1] & 0x80 == 0) return false;
+                i += len;
+            }
+            return i == der.len;
+        }
+
         /// RFC 8446 §4.2.3 — verify DER ECDSA over a SEC1 key on the named
         /// curve. A malformed key and a bad signature stay distinguishable.
         pub fn verify(
@@ -268,6 +290,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
             const key = Scheme.PublicKey.fromSec1(public_key) catch
                 return error.InvalidEncoding;
             key.p.rejectIdentity() catch return error.InvalidEncoding;
+            if (!isCanonicalDer(encoded_signature)) return error.InvalidEncoding;
             const signature = Scheme.Signature.fromDer(encoded_signature) catch
                 return error.InvalidEncoding;
 

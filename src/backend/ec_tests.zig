@@ -328,6 +328,50 @@ test "backend.ecdsa: RFC 6979 A.2.5 P-256/SHA-256 deterministic signature" {
     try E.verify(&public_key, "sample", der);
 }
 
+test "backend.ecdsa: verify rejects non-canonical DER INTEGER encodings" {
+    const E = @import("../ecdsa.zig").Ecdsa(P256, std.crypto.hash.sha2.Sha256);
+    const secret: [32]u8 = hex(
+        "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721",
+    );
+    const public_key = (try P256.basePoint.mul(secret, .big)).toUncompressedSec1();
+    // Canonical r=1, s=1 is well formed; it fails verification, not encoding.
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        E.verify(&public_key, "sample", "\x30\x06\x02\x01\x01\x02\x01\x01"),
+    );
+    // Extra leading zero: non-minimal INTEGER.
+    try testing.expectError(
+        error.InvalidEncoding,
+        E.verify(&public_key, "sample", "\x30\x07\x02\x02\x00\x01\x02\x01\x01"),
+    );
+    // 0x80 without the DER sign pad: negative INTEGER.
+    try testing.expectError(
+        error.InvalidEncoding,
+        E.verify(&public_key, "sample", "\x30\x06\x02\x01\x80\x02\x01\x01"),
+    );
+}
+
+test "backend.sign: oversized encrypted PEM fails closed before provider dispatch" {
+    var raw: [9000]u8 = @splat(0);
+    var encoded: [std.base64.standard.Encoder.calcSize(raw.len)]u8 = undefined;
+    const body = std.base64.standard.Encoder.encode(&encoded, &raw);
+    var pem_buf: [13000]u8 = undefined;
+    const pem = try std.mem.print(
+        &pem_buf,
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----\n{s}\n-----END ENCRYPTED PRIVATE KEY-----\n",
+        .{body},
+    );
+    if (backend.sign.privateKeyFromPemWithPassword(pem, "x")) |_| {
+        return error.AcceptedOversizedKey;
+    } else |err| {
+        const expected = if (comptime backend.native_selected)
+            "PrivateKeyTooLarge"
+        else
+            "InvalidDer";
+        if (!std.mem.eql(u8, @errorName(err), expected)) return err;
+    }
+}
+
 test "backend.ecdsa: P-256 verify rejects malformed DER and out-of-range scalars" {
     const E = @import("../ecdsa.zig").Ecdsa(P256, std.crypto.hash.sha2.Sha256);
     const Scheme = std.crypto.sign.ecdsa.Ecdsa(P256, std.crypto.hash.sha2.Sha256);

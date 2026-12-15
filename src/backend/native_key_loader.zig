@@ -308,7 +308,8 @@ pub fn decryptCbc(
     var key_array: [key_len]u8 = undefined;
     @memcpy(&key_array, key);
     defer crypto.secureZero(u8, &key_array);
-    var ctx = AesDecryptCtx.init(key_array);
+    var ctx: AesDecryptCtx = undefined;
+    AesDecryptCtx.initInto(&ctx, key_array);
     defer crypto.secureZero(u8, mem.asBytes(&ctx));
 
     var previous = iv;

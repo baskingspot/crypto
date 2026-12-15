@@ -188,8 +188,8 @@ test "backend.mldsa: supportsSign folds at comptime" {
 
 // The seed fixtures are FIPS 204 private seeds from OpenSSL seed-only keys:
 // signing with one must produce a signature that verifies against the
-// independently generated public key on every lane that can sign. Native
-// output is deterministic; the libcrypto lanes hedge, so only the verify
+// independently generated public key on every lane that can sign. Both the
+// native and libcrypto lanes hedge their signatures, so only the verify
 // result is compared. The committed OpenSSL signature is checked too, which
 // pins the seed/public-key pairing.
 test "backend.mldsa: sign with fixture seeds verifies against fixture public keys" {

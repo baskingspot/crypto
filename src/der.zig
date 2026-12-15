@@ -115,9 +115,15 @@ pub const Reader = struct {
     }
 
     pub fn parseU32(self: *const Reader, element: Element) Error!u32 {
-        const bytes = self.content(element);
-        if (bytes.len == 0 or bytes.len > 4) return error.InvalidDer;
-        if (bytes[0] == 0 and bytes.len > 1) return error.InvalidDer;
+        const raw = self.content(element);
+        if (raw.len == 0 or raw[0] & 0x80 != 0) return error.InvalidDer;
+        const bytes = if (raw.len > 1 and raw[0] == 0) blk: {
+            // A leading 0x00 is the DER sign pad and must be followed by a
+            // value whose top bit is set; otherwise the encoding is not minimal.
+            if (raw[1] & 0x80 == 0) return error.InvalidDer;
+            break :blk raw[1..];
+        } else raw;
+        if (bytes.len > 4) return error.InvalidDer;
         var value: u32 = 0;
         for (bytes) |byte| value = (value << 8) | byte;
         return value;

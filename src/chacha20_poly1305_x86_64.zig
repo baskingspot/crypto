@@ -122,7 +122,7 @@ fn chacha20Avx512(
     out: []u8,
     in: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
     initial_counter: u32,
 ) void {
     assert(out.len == in.len);
@@ -131,7 +131,7 @@ fn chacha20Avx512(
     if (in.len == 0) return;
     var counter = nonceCounter(npub, initial_counter);
     defer crypto.secureZero(u8, mem.asBytes(&counter));
-    baskingspot_chacha20_avx512(out.ptr, in.ptr, in.len, &key, &counter);
+    baskingspot_chacha20_avx512(out.ptr, in.ptr, in.len, key, &counter);
 }
 
 fn Poly1305Avx512(comptime ifma: bool) type {
@@ -142,7 +142,7 @@ fn Poly1305Avx512(comptime ifma: bool) type {
 
         const Self = @This();
 
-        fn init(npub: [nonce_length]u8, key: [key_length]u8) Self {
+        fn init(npub: [nonce_length]u8, key: *const [key_length]u8) Self {
             const zero_block: [64]u8 = @splat(0);
             var first_block: [64]u8 = undefined;
             defer crypto.secureZero(u8, &first_block);
@@ -296,10 +296,10 @@ pub fn encryptKernel(
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
     if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
-        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, key);
+        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, &key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
-        chacha20Avx512(ciphertext, plaintext, npub, key, 1);
+        chacha20Avx512(ciphertext, plaintext, npub, &key, 1);
         poly.update(ciphertext);
         tag.* = poly.final(ad.len, ciphertext.len);
         return;
@@ -366,7 +366,7 @@ pub fn decryptKernel(
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
     if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
-        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, key);
+        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, &key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         // Authenticate before decrypting so exact in-place operation cannot
@@ -379,7 +379,7 @@ pub fn decryptKernel(
             crypto.secureZero(u8, plaintext);
             return error.AuthenticationFailed;
         }
-        chacha20Avx512(plaintext, ciphertext, npub, key, 1);
+        chacha20Avx512(plaintext, ciphertext, npub, &key, 1);
         return;
     }
     var data: OpenData = .{ .in = .{

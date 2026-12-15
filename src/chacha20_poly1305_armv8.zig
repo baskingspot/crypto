@@ -130,7 +130,7 @@ pub fn encrypt(
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
     if (plaintext.len >= two_pass_threshold and sve2Available()) {
-        return encryptTwoPass(ciphertext, tag, plaintext, ad, npub, key);
+        return encryptTwoPass(ciphertext, tag, plaintext, ad, npub, &key);
     }
     encryptStitched(ciphertext, tag, plaintext, ad, npub, key);
 }
@@ -173,7 +173,7 @@ pub fn decrypt(
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
     if (ciphertext.len >= two_pass_threshold and sve2Available()) {
-        return decryptTwoPass(plaintext, ciphertext, tag, ad, npub, key);
+        return decryptTwoPass(plaintext, ciphertext, tag, ad, npub, &key);
     }
     return decryptStitched(plaintext, ciphertext, tag, ad, npub, key);
 }
@@ -212,7 +212,7 @@ fn chacha20(
     out: []u8,
     in: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
     counter: u32,
 ) void {
     chacha20Kernel(out, in, npub, key, counter, sve2Available());
@@ -222,7 +222,7 @@ fn chacha20Kernel(
     out: []u8,
     in: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
     counter: u32,
     use_sve2: bool,
 ) void {
@@ -233,13 +233,13 @@ fn chacha20Kernel(
     @memcpy(counter_nonce[4..], &npub);
     defer crypto.secureZero(u8, &counter_nonce);
     if (use_sve2) {
-        baskingspot_chacha20_sve(out.ptr, in.ptr, in.len, &key, &counter_nonce);
+        baskingspot_chacha20_sve(out.ptr, in.ptr, in.len, key, &counter_nonce);
     } else {
-        baskingspot_chacha20_neon(out.ptr, in.ptr, in.len, &key, &counter_nonce);
+        baskingspot_chacha20_neon(out.ptr, in.ptr, in.len, key, &counter_nonce);
     }
 }
 
-fn derivePolyKey(npub: [nonce_length]u8, key: [key_length]u8) [32]u8 {
+fn derivePolyKey(npub: [nonce_length]u8, key: *const [key_length]u8) [32]u8 {
     var zeros: [64]u8 = @splat(0);
     var block: [64]u8 = undefined;
     chacha20(&block, &zeros, npub, key, 0);
@@ -304,7 +304,7 @@ fn encryptTwoPass(
     plaintext: []const u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) void {
     var poly_key = derivePolyKey(npub, key);
     defer crypto.secureZero(u8, &poly_key);
@@ -325,7 +325,7 @@ fn decryptTwoPass(
     tag: [tag_length]u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) crypto.errors.AuthenticationError!void {
     var poly_key = derivePolyKey(npub, key);
     defer crypto.secureZero(u8, &poly_key);
@@ -467,13 +467,13 @@ fn expectTwoPassMatches(
 
     var ciphertext: [16384]u8 = undefined;
     var tag: [tag_length]u8 = undefined;
-    encryptTwoPass(ciphertext[0..len], &tag, source[0..len], ad, nonce, key);
+    encryptTwoPass(ciphertext[0..len], &tag, source[0..len], ad, nonce, &key);
     try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
     try testing.expectEqualSlices(u8, &expected_tag, &tag);
     try testing.expectEqualSlices(u8, &stitched_tag, &tag);
 
     var opened: [16384]u8 = undefined;
-    try decryptTwoPass(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
+    try decryptTwoPass(opened[0..len], ciphertext[0..len], tag, ad, nonce, &key);
     try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
     try decryptStitched(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
     try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
@@ -484,9 +484,9 @@ fn expectTwoPassMatches(
     };
     if (exercise_alias_and_tamper) {
         var message: [16384]u8 = source.*;
-        encryptTwoPass(message[0..len], &tag, message[0..len], ad, nonce, key);
+        encryptTwoPass(message[0..len], &tag, message[0..len], ad, nonce, &key);
         try testing.expectEqualSlices(u8, expected_ciphertext[0..len], message[0..len]);
-        try decryptTwoPass(message[0..len], message[0..len], tag, ad, nonce, key);
+        try decryptTwoPass(message[0..len], message[0..len], tag, ad, nonce, &key);
         try testing.expectEqualSlices(u8, source[0..len], message[0..len]);
 
         var bad_tag = tag;
@@ -593,12 +593,12 @@ test "ChaCha20 SVE2 forced kernel matches NEON at vector and remainder lengths" 
     for (lengths) |len| {
         var expected: [16384]u8 = undefined;
         var actual: [16384]u8 = undefined;
-        chacha20Kernel(expected[0..len], source[0..len], nonce, key, 1, false);
-        chacha20Kernel(actual[0..len], source[0..len], nonce, key, 1, true);
+        chacha20Kernel(expected[0..len], source[0..len], nonce, &key, 1, false);
+        chacha20Kernel(actual[0..len], source[0..len], nonce, &key, 1, true);
         try testing.expectEqualSlices(u8, expected[0..len], actual[0..len]);
 
         var in_place: [16384]u8 = source;
-        chacha20Kernel(in_place[0..len], in_place[0..len], nonce, key, 1, true);
+        chacha20Kernel(in_place[0..len], in_place[0..len], nonce, &key, 1, true);
         try testing.expectEqualSlices(u8, expected[0..len], in_place[0..len]);
     }
 }

@@ -86,6 +86,18 @@ fn fuzzParsers(ctx: FuzzCtx, smith: *testing.Smith) anyerror!void {
         native.freeEcKey(&copy);
     } else |_| {}
 
+    // Public-key SPKI/PEM loaders and the PBES2 preflight share the parser
+    // surface with the private loaders.
+    if (native.publicKeyFromSpkiDer(input)) |key| {
+        var copy = key;
+        native.freeEcKey(&copy);
+    } else |_| {}
+    if (native.publicKeyFromPem(input)) |key| {
+        var copy = key;
+        native.freeEcKey(&copy);
+    } else |_| {}
+    if (encrypted_key.checkPem(input)) {} else |_| {}
+
     // Valid fixture keys isolate the hostile input to the certificate and its
     // nested SPKI walk, including the nested RSA public-key loader.
     if (native.privateKeyPairsWithCertificate(ctx.ec, input)) |_| {} else |_| {}

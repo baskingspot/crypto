@@ -382,7 +382,7 @@ have a non-executable-stack note. OpenSSL capability-vector dispatch is
 replaced by Zig CPUID/XCR0 detection. The stitched arithmetic and hardware key
 expansion are unchanged. The encrypt/decrypt epilogue H-power scrub is local:
 the upstream gate on the consumed length register is removed so the twelve zero
-stores always run, and the vector registers are cleared before return.
+stores always run before return.
 
 ### AWS-LC NOTICE
 

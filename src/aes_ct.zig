@@ -192,6 +192,12 @@ fn AesDecryptCtx(comptime key_bits: comptime_int) type {
         round_keys: [nr + 1]Planes,
 
         pub fn init(key: [key_len]u8) Self {
+            var self: Self = undefined;
+            initInto(&self, key);
+            return self;
+        }
+
+        pub fn initInto(ctx: *Self, key: [key_len]u8) void {
             var words: [4 * (nr + 1)][4]u8 = undefined;
             defer crypto.secureZero(u8, mem.asBytes(&words));
             for (0..nk) |i| words[i] = key[i * 4 ..][0..4].*;
@@ -206,16 +212,14 @@ fn AesDecryptCtx(comptime key_bits: comptime_int) type {
                 words[i] = xorWord(words[i - nk], temp);
             }
 
-            var rks: [nr + 1]Planes = undefined;
             for (0..nr + 1) |round| {
                 var block: [16]u8 = undefined;
                 defer crypto.secureZero(u8, &block);
                 for (0..4) |col| {
                     block[col * 4 ..][0..4].* = words[round * 4 + col];
                 }
-                rks[round] = loadBlock(block);
+                ctx.round_keys[round] = loadBlock(block);
             }
-            return .{ .round_keys = rks };
         }
 
         pub fn decrypt(self: *const Self, out: *[16]u8, input: *const [16]u8) void {

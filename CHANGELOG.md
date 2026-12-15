@@ -100,7 +100,7 @@ All notable changes to crypto are recorded here. The format follows
   per-call state and uses batched GHASH plus a four-block AES-CTR tail, removing
   fixed per-call copies and separate tail-block multiplies (#21).
 - Native aarch64 ChaCha20-Poly1305 selects OpenSSL 3.5.9's SVE2 ChaCha core
-  with the NEON Poly1305 pass for messages of at least 8 KiB when Linux
+  with the NEON Poly1305 pass for messages of at least 4 KiB when Linux
   advertises SVE2. Other hosts retain the stitched NEON kernel. On Neoverse-V3,
   16 KiB seal/open reads 8894/8897 ns against default OpenSSL's 8835/8839 ns;
   Neoverse-N2 remains unmeasured with this dispatch (#48).
@@ -111,6 +111,13 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- ECDSA verification rejects non-canonical DER INTEGER encodings (extra leading zeroes, missing sign padding) on every lane, matching RFC 3279 canonical DER.
+- The DER reader's `parseU32` accepts valid positive INTEGERs that require a sign pad (for example PBKDF2 iteration counts 128-255 and 32768-65535) and rejects negative encodings.
+- RSA `PublicKey.fromBytes` rejects zero-padded moduli instead of failing later in a PSS assertion.
+- The PBES2 work-factor preflight fails closed on an encrypted key too large to parse; libcrypto lanes no longer hand an unchecked iteration count to the provider.
+- Libcrypto key loading applies the native key policy: RSA 2048-4096 bits, P-256 or P-384, or Ed25519, and rejects trailing DER bytes. ECDSA verification requires the key's curve to match the scheme, and RSA-PSS SHA-384/512 verify through `sign.verify`.
+- Public-key Ed25519 signing and ECDSA signing wipe their secret intermediates; AES-CBC decrypt context round keys are built in place; the software AES-GCM fallback wipes its key schedule and GHASH state.
+- The aarch64 AES-GCM `State` and the two-pass ChaCha key path no longer copy key material through stack temporaries.
 - Native aarch64 AES-GCM carries the kernel bit length in 64 bits, preventing overflow for messages of 512 MiB or more on ILP32 targets (#45).
 - Native RSA-PSS signing performs at most two blinding-inverse exponentiations instead of 128, and the blinding candidate is masked to the modulus bit length, so a malformed key cannot spend a full signing budget on failed retries. Private-key loading still rejects equal factors and a factor product that does not match the modulus (#46).
 - Native ML-KEM caller-storage key generation, encapsulation, and decapsulation wipe secret seeds, sponge states, raw and NTT polynomial temporaries, re-encrypted ciphertexts, and scalar Keccak kernel stack state. `kemKeygenInto` and `kemKeyFromSeedInto` build native facade keys in caller-owned storage. By-value APIs retain their ABI argument/return copies (including key material and returned encapsulation/decapsulation outputs), and Debug facade decapsulation copies the key while checking its tagged-union tag (#42).

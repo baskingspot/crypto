@@ -37,6 +37,7 @@ const ScalarAndPrefix = struct {
 
 fn scalarAndPrefix(seed: [32]u8) ScalarAndPrefix {
     var digest: [Sha512.digest_length]u8 = undefined;
+    defer crypto.secureZero(u8, &digest);
     Sha512.hash(&seed, &digest, .{});
     var scalar = digest[0..32].*;
     Scalar.clamp(&scalar);
@@ -214,12 +215,14 @@ pub fn sign(
 ) error{KeyMismatch}!void {
     const public_bytes = key.public_key.toBytes();
     if (!mem.eql(u8, &key.secret_key.publicKeyBytes(), &public_bytes)) return error.KeyMismatch;
-    const secret = scalarAndPrefix(key.secret_key.seed());
+    var secret = scalarAndPrefix(key.secret_key.seed());
+    defer crypto.secureZero(u8, mem.asBytes(&secret));
 
     var nonce_hash = Sha512.init(.{});
     nonce_hash.update(&secret.prefix);
     nonce_hash.update(msg);
     var nonce_wide: [Sha512.digest_length]u8 = undefined;
+    defer crypto.secureZero(u8, &nonce_wide);
     nonce_hash.final(&nonce_wide);
     const nonce = Scalar.reduce64(nonce_wide);
 
@@ -231,6 +234,7 @@ pub fn sign(
     challenge_hash.update(&public_bytes);
     challenge_hash.update(msg);
     var challenge_wide: [Sha512.digest_length]u8 = undefined;
+    defer crypto.secureZero(u8, &challenge_wide);
     challenge_hash.final(&challenge_wide);
     const challenge = Scalar.reduce64(challenge_wide);
     out[32..64].* = Scalar.mulAdd(challenge, secret.scalar, nonce);

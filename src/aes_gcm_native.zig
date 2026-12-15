@@ -205,12 +205,16 @@ fn AesGcm(comptime Aes: anytype) type {
             assert(ciphertext.len == plaintext.len);
             assert(plaintext.len <= 16 * ((1 << 32) - 2));
 
-            const aes = Aes.initEnc(key);
+            var aes = Aes.initEnc(key);
+            defer crypto.secureZero(u8, mem.asBytes(&aes));
             var h: [16]u8 = undefined;
+            defer crypto.secureZero(u8, &h);
             aes.encrypt(&h, &@splat(0));
 
             var t: [16]u8 = undefined;
+            defer crypto.secureZero(u8, &t);
             var j: [16]u8 = undefined;
+            defer crypto.secureZero(u8, &j);
             j[0..nonce_length].* = npub;
             mem.writeInt(u32, j[nonce_length..][0..4], 1, .big);
             aes.encrypt(&t, &j);
@@ -218,6 +222,7 @@ fn AesGcm(comptime Aes: anytype) type {
             const block_count = @divCeil(ad.len, Ghash.block_length) +
                 @divCeil(ciphertext.len, Ghash.block_length) + 1;
             var mac = Ghash.initForBlockCount(&h, block_count);
+            defer crypto.secureZero(u8, mem.asBytes(&mac));
             mac.update(ad);
             mac.pad();
 
@@ -227,6 +232,7 @@ fn AesGcm(comptime Aes: anytype) type {
             mac.pad();
 
             var final_block = h;
+            defer crypto.secureZero(u8, &final_block);
             mem.writeInt(u64, final_block[0..8], @as(u64, ad.len) * 8, .big);
             mem.writeInt(u64, final_block[8..16], @as(u64, plaintext.len) * 8, .big);
             mac.update(&final_block);
@@ -243,13 +249,18 @@ fn AesGcm(comptime Aes: anytype) type {
             key: [key_length]u8,
         ) AuthenticationError!void {
             assert(plaintext.len == ciphertext.len);
+            assert(ciphertext.len <= 16 * ((1 << 32) - 2));
 
-            const aes = Aes.initEnc(key);
+            var aes = Aes.initEnc(key);
+            defer crypto.secureZero(u8, mem.asBytes(&aes));
             var h: [16]u8 = undefined;
+            defer crypto.secureZero(u8, &h);
             aes.encrypt(&h, &@splat(0));
 
             var t: [16]u8 = undefined;
+            defer crypto.secureZero(u8, &t);
             var j: [16]u8 = undefined;
+            defer crypto.secureZero(u8, &j);
             j[0..nonce_length].* = npub;
             mem.writeInt(u32, j[nonce_length..][0..4], 1, .big);
             aes.encrypt(&t, &j);
@@ -257,23 +268,25 @@ fn AesGcm(comptime Aes: anytype) type {
             const block_count = @divCeil(ad.len, Ghash.block_length) +
                 @divCeil(ciphertext.len, Ghash.block_length) + 1;
             var mac = Ghash.initForBlockCount(&h, block_count);
+            defer crypto.secureZero(u8, mem.asBytes(&mac));
             mac.update(ad);
             mac.pad();
             mac.update(ciphertext);
             mac.pad();
 
             var final_block = h;
+            defer crypto.secureZero(u8, &final_block);
             mem.writeInt(u64, final_block[0..8], @as(u64, ad.len) * 8, .big);
             mem.writeInt(u64, final_block[8..16], @as(u64, ciphertext.len) * 8, .big);
             mac.update(&final_block);
             var computed_tag: [Ghash.mac_length]u8 = undefined;
+            defer crypto.secureZero(u8, &computed_tag);
             mac.final(&computed_tag);
             for (t, 0..) |x, i| computed_tag[i] ^= x;
 
             var valid = ct.eq(&computed_tag, &tag);
             ct.declassify(&valid);
             if (valid == 0) {
-                crypto.secureZero(u8, &computed_tag);
                 crypto.secureZero(u8, plaintext);
                 return error.AuthenticationFailed;
             }

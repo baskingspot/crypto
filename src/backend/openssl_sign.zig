@@ -67,7 +67,13 @@ pub fn privateKeyFromDer(der: []const u8) SignatureError!*pkey {
     const der_len: c_long = std.math.cast(c_long, der.len) orelse
         return error.LibcryptoFailed;
     var ptr: ?[*]const u8 = der.ptr;
-    return c.d2i_AutoPrivateKey(null, &ptr, der_len) orelse error.LibcryptoFailed;
+    const key = c.d2i_AutoPrivateKey(null, &ptr, der_len) orelse
+        return error.LibcryptoFailed;
+    if (ptr.? != der.ptr + der.len) {
+        c.EVP_PKEY_free(key);
+        return error.InvalidEncoding;
+    }
+    return validateLoadedKey(key);
 }
 
 /// Declining `pem_password_cb` for every unencrypted PEM private-key load. A
@@ -102,8 +108,9 @@ pub fn privateKeyFromPem(pem: []const u8) SignatureError!*pkey {
     const bio = c.BIO_new_mem_buf(pem.ptr, pem_len) orelse
         return error.LibcryptoFailed;
     defer _ = c.BIO_free(bio);
-    return c.PEM_read_bio_PrivateKey(bio, null, declinePemPassword, null) orelse
-        error.LibcryptoFailed;
+    const key = c.PEM_read_bio_PrivateKey(bio, null, declinePemPassword, null) orelse
+        return error.LibcryptoFailed;
+    return validateLoadedKey(key);
 }
 
 const PasswordState = struct {
@@ -138,14 +145,32 @@ pub fn privateKeyFromPemWithPassword(
         return error.LibcryptoFailed;
     defer _ = c.BIO_free(bio);
     var state: PasswordState = .{ .password = password };
-    return c.PEM_read_bio_PrivateKey(bio, null, pemPasswordCallback, &state) orelse
-        error.LibcryptoFailed;
+    const key = c.PEM_read_bio_PrivateKey(bio, null, pemPasswordCallback, &state) orelse
+        return error.LibcryptoFailed;
+    return validateLoadedKey(key);
 }
 
+fn keyBits(key: *const pkey) c_int {
+    if (@hasDecl(c, "EVP_PKEY_get_bits")) return c.EVP_PKEY_get_bits(key);
+    return c.EVP_PKEY_bits(key);
+}
+
+/// Same key policy as the native loader: RSA 2048-4096 bits, P-256 or P-384,
+/// or Ed25519. Keeps a peer from getting a weaker answer on one lane.
 fn validateLoadedPublicKey(key: *pkey) SignatureError!*pkey {
     errdefer c.EVP_PKEY_free(key);
+    return validateLoadedKey(key);
+}
+
+fn validateLoadedKey(key: *pkey) SignatureError!*pkey {
+    errdefer c.EVP_PKEY_free(key);
     switch (c.EVP_PKEY_id(key)) {
-        c.EVP_PKEY_RSA, c.EVP_PKEY_ED25519 => return key,
+        c.EVP_PKEY_RSA => {
+            const bits = keyBits(key);
+            if (bits < 2048 or bits > 4096) return error.InvalidEncoding;
+            return key;
+        },
+        c.EVP_PKEY_ED25519 => return key,
         c.EVP_PKEY_EC => switch (ecCurveNid(key) orelse return error.InvalidEncoding) {
             c.NID_X9_62_prime256v1, c.NID_secp384r1 => return key,
             else => return error.InvalidEncoding,
@@ -400,6 +425,9 @@ pub fn signatureVerify(
             return;
         },
         .ecdsa_p256_sha256 => {
+            if (c.EVP_PKEY_id(key) != c.EVP_PKEY_EC or
+                (ecCurveNid(key) orelse return error.LibcryptoFailed) != c.NID_X9_62_prime256v1)
+                return error.LibcryptoFailed;
             const Scheme = std.crypto.sign.ecdsa.Ecdsa(
                 std.crypto.ecc.P256,
                 std.crypto.hash.sha2.Sha256,
@@ -407,13 +435,17 @@ pub fn signatureVerify(
             _ = Scheme.Signature.fromDer(signature) catch return error.InvalidEncoding;
         },
         .ecdsa_p384_sha384 => {
+            if (c.EVP_PKEY_id(key) != c.EVP_PKEY_EC or
+                (ecCurveNid(key) orelse return error.LibcryptoFailed) != c.NID_secp384r1)
+                return error.LibcryptoFailed;
             const Scheme = std.crypto.sign.ecdsa.Ecdsa(
                 std.crypto.ecc.P384,
                 std.crypto.hash.sha2.Sha384,
             );
             _ = Scheme.Signature.fromDer(signature) catch return error.InvalidEncoding;
         },
-        .rsa_pss_sha256 => {
+        .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => {
+            if (c.EVP_PKEY_id(key) != c.EVP_PKEY_RSA) return error.LibcryptoFailed;
             const key_size = if (@hasDecl(c, "EVP_PKEY_get_size"))
                 c.EVP_PKEY_get_size(key)
             else
