@@ -279,10 +279,11 @@ test "ct memcheck: P-256 nistz ECDH shared secret" {
     const peer_secret: [32]u8 = @splat(0x37);
     const point = try P256.basePoint.mul(peer_secret, .big);
     const expected = try point.mul(scalar, .big);
+    const affine_point = try P256.fromAffineCoordinates(point.affineCoordinates());
 
     classify(&scalar);
     var actual: [32]u8 = undefined;
-    try p256_nistz.sharedSecret(point, &scalar, &actual);
+    try p256_nistz.sharedSecret(affine_point, &scalar, &actual);
     declassify(&actual);
     try testing.expectEqualSlices(
         u8,

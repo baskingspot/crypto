@@ -64,19 +64,26 @@ dead stack memory.
   internal paths pass the key by pointer.
 - Fuzzing covers `publicKeyFromSpkiDer`, `publicKeyFromPem` and `checkPem`.
 
-## Tracked residuals
+## Residual disposition
 
-- #53: ML-DSA signing leaves the expanded signing key on the dead stack
-  (by-value `expandSeed` and `Poly`/`PolyVec` helpers).
-- #54: AEAD context setup copies key schedules and H tables through stack
-  temporaries.
-- #55: ML-KEM `SecretKey.fromBytes` lacks the FIPS 203 §7.3 decapsulation-key
-  checks.
-- #56: x86_64 stitched ChaCha kernels leave the key copy in their stack
-  frame.
-- #57: P-256 ECDH variable-point multiplication has an exceptional-case
-  branch on secret intermediates; reviewers disagreed on severity and a
-  memcheck case is missing.
+- #53 fixed in `a8df0e9` (merged in `2a87ba4`): ML-DSA expands the signing
+  key into caller storage and uses in-place polynomial arithmetic, wiping
+  secret temporaries; a painted-stack regression covers all three sets. The
+  retry-limit `unreachable` is a returned error.
+- #54 fixed in `891000a`: AEAD key schedules and H tables are written into
+  caller-provided `*CachedKey` / `*AesKey` / context storage; `h` and
+  `h_swapped` are wiped; `crypto.aead.initInto` initialises caller storage.
+- #55 fixed in `891000a`: ML-KEM `SecretKey.fromBytes` verifies the canonical
+  `dk_PKE` encoding and that the stored `H(ek)` hashes the stored
+  encapsulation key.
+- #56 fixed in `fe7c638` (merged in `fdbaf04`): the x86_64 stitched ChaCha
+  epilogues zero the full 320-byte stack frame; the scrub probe and
+  differential tests cover the SSE and AVX2 kernels.
+- #57 fixed in `891000a`: a classified P-256 ECDH memcheck test covers the
+  variable-point path. The decision is to accept the exceptional-case
+  equality/infinity branch inherited from AWS-LC's `point_add`; the
+  suppression in `src/valgrind.supp` names only that function and any new
+  secret branch still fails the run.
 
 ## Validation run by reviewers
 
