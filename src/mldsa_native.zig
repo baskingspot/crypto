@@ -22,8 +22,10 @@ const ContextTooLongError = errors.ContextTooLongError;
 const EncodingError = errors.EncodingError;
 const SignatureVerificationError = errors.SignatureVerificationError;
 const assert = std.debug.assert;
+const print = std.debug.print;
 const mem = std.mem;
 const testing = std.testing;
+const builtin = @import("builtin");
 
 const stdx = @import("stdx");
 const ct = stdx.ct;
@@ -234,46 +236,30 @@ const Poly = struct {
 
     const zero: Poly = .{ .cs = @splat(0) };
 
-    fn add(a: Poly, b: Poly) Poly {
-        var ret: Poly = undefined;
-        for (0..N) |i| ret.cs[i] = a.cs[i] + b.cs[i];
-        return ret;
+    fn add(a: *Poly, b: *const Poly) void {
+        for (0..N) |i| a.cs[i] += b.cs[i];
     }
 
-    fn sub(a: Poly, b: Poly) Poly {
-        var ret: Poly = undefined;
-        for (0..N) |i| ret.cs[i] = a.cs[i] +% (@as(u32, 2 * Q) -% b.cs[i]);
-        return ret;
+    fn sub(a: *Poly, b: *const Poly) void {
+        for (0..N) |i| a.cs[i] +%= @as(u32, 2 * Q) -% b.cs[i];
     }
 
-    fn reduceLe2Q(p: Poly) Poly {
-        var ret = p;
-        for (0..N) |i| ret.cs[i] = le2Q(ret.cs[i]);
-        return ret;
+    fn reduceLe2Q(p: *Poly) void {
+        for (0..N) |i| p.cs[i] = le2Q(p.cs[i]);
     }
 
-    fn normalize(p: Poly) Poly {
-        var ret = p;
-        for (0..N) |i| ret.cs[i] = modQ(ret.cs[i]);
-        return ret;
+    fn normalize(p: *Poly) void {
+        for (0..N) |i| p.cs[i] = modQ(p.cs[i]);
     }
 
-    fn normalizeAssumingLe2Q(p: Poly) Poly {
-        var ret = p;
-        for (0..N) |i| ret.cs[i] = le2qModQ(ret.cs[i]);
-        return ret;
+    fn normalizeAssumingLe2Q(p: *Poly) void {
+        for (0..N) |i| p.cs[i] = le2qModQ(p.cs[i]);
     }
 
-    fn mulHat(a: Poly, b: Poly) Poly {
-        var ret: Poly = undefined;
-        for (0..N) |i| ret.cs[i] = montReduceLe2Q(@as(u64, a.cs[i]) * @as(u64, b.cs[i]));
-        return ret;
-    }
-
-    fn ntt(p: Poly) Poly {
-        var ret = p;
-        ret.nttInPlace();
-        return ret;
+    fn mulHatInto(a: *const Poly, b: *const Poly, out: *Poly) void {
+        for (0..N) |i| {
+            out.cs[i] = montReduceLe2Q(@as(u64, a.cs[i]) * @as(u64, b.cs[i]));
+        }
     }
 
     fn nttInPlace(p: *Poly) void {
@@ -291,13 +277,6 @@ const Poly = struct {
                 }
             }
         }
-    }
-
-    // ziglint-ignore: Z032 — retain the derived std implementation.
-    fn invNTT(p: Poly) Poly {
-        var ret = p;
-        ret.invNTTInPlace();
-        return ret;
     }
 
     // ziglint-ignore: Z032 — retain the derived std implementation.
@@ -321,19 +300,16 @@ const Poly = struct {
         }
     }
 
-    fn power2RoundPoly(p: Poly) struct { t0: Poly, t1: Poly } {
-        var t0 = Poly.zero;
-        var t1 = Poly.zero;
+    fn power2RoundPoly(p: *const Poly, t0: *Poly, t1: *Poly) void {
         for (0..N) |i| {
             const r = power2Round(p.cs[i]);
             t0.cs[i] = r.a0_plus_q;
             t1.cs[i] = r.a1;
         }
-        return .{ .t0 = t0, .t1 = t1 };
     }
 
     /// All-ones mask when any coefficient has centered infinity norm >= bound.
-    fn exceedsMask(p: Poly, bound: u32) u32 {
+    fn exceedsMask(p: *const Poly, bound: u32) u32 {
         var acc: u32 = 0;
         for (0..N) |i| {
             const half_q: i32 = @intCast((Q - 1) / 2);
@@ -353,64 +329,48 @@ fn PolyVec(comptime len: u8) type {
         const Self = @This();
         const zero: Self = .{ .ps = @splat(.zero) };
 
-        fn map(v: Self, comptime op: fn (Poly) Poly) Self {
-            var ret: Self = undefined;
-            inline for (0..len) |i| ret.ps[i] = op(v.ps[i]);
-            return ret;
+        fn add(a: *Self, b: *const Self) void {
+            inline for (0..len) |i| a.ps[i].add(&b.ps[i]);
         }
 
-        fn add(a: Self, b: Self) Self {
-            var ret: Self = undefined;
-            inline for (0..len) |i| ret.ps[i] = a.ps[i].add(b.ps[i]);
-            return ret;
+        fn sub(a: *Self, b: *const Self) void {
+            inline for (0..len) |i| a.ps[i].sub(&b.ps[i]);
         }
 
-        fn sub(a: Self, b: Self) Self {
-            var ret: Self = undefined;
-            inline for (0..len) |i| ret.ps[i] = a.ps[i].sub(b.ps[i]);
-            return ret;
+        fn ntt(v: *Self) void {
+            inline for (0..len) |i| v.ps[i].nttInPlace();
         }
 
-        fn ntt(v: Self) Self {
-            return map(v, Poly.ntt);
+        fn invNTT(v: *Self) void {
+            inline for (0..len) |i| v.ps[i].invNTTInPlace();
         }
 
-        fn invNTT(v: Self) Self {
-            return map(v, Poly.invNTT);
+        fn reduceLe2Q(v: *Self) void {
+            inline for (0..len) |i| v.ps[i].reduceLe2Q();
         }
 
-        fn reduceLe2Q(v: Self) Self {
-            return map(v, Poly.reduceLe2Q);
+        fn normalize(v: *Self) void {
+            inline for (0..len) |i| v.ps[i].normalize();
         }
 
-        fn normalize(v: Self) Self {
-            return map(v, Poly.normalize);
-        }
-
-        fn normalizeAssumingLe2Q(v: Self) Self {
-            return map(v, Poly.normalizeAssumingLe2Q);
+        fn normalizeAssumingLe2Q(v: *Self) void {
+            inline for (0..len) |i| v.ps[i].normalizeAssumingLe2Q();
         }
 
         /// Constant-time check across every polynomial in the vector.
-        fn exceedsMask(v: Self, bound: u32) u32 {
+        fn exceedsMask(v: *const Self, bound: u32) u32 {
             var acc: u32 = 0;
             for (0..len) |i| acc |= v.ps[i].exceedsMask(bound);
             return acc;
         }
 
-        fn power2RoundVec(v: Self, t0_out: *Self) Self {
-            var t1: Self = undefined;
-            for (0..len) |i| {
-                const r = v.ps[i].power2RoundPoly();
-                t0_out.ps[i] = r.t0;
-                t1.ps[i] = r.t1;
-            }
-            return t1;
+        fn power2RoundVec(v: *const Self, t0_out: *Self, t1_out: *Self) void {
+            for (0..len) |i| v.ps[i].power2RoundPoly(&t0_out.ps[i], &t1_out.ps[i]);
         }
 
-        fn packT1(v: Self, buf: []u8) void {
+        fn packT1(v: *const Self, buf: []u8) void {
             const poly_size = (N * (Q_BITS - D)) / 8;
-            inline for (0..len) |i| polyPackT1(v.ps[i], buf[i * poly_size ..][0..poly_size]);
+            inline for (0..len) |i| polyPackT1(&v.ps[i], buf[i * poly_size ..][0..poly_size]);
         }
 
         fn unpackT1(buf: []const u8) Self {
@@ -420,10 +380,10 @@ fn PolyVec(comptime len: u8) type {
             return res;
         }
 
-        fn packLeGamma1(v: Self, comptime gamma1_bits: u8, buf: []u8) void {
+        fn packLeGamma1(v: *const Self, comptime gamma1_bits: u8, buf: []u8) void {
             const poly_size = ((gamma1_bits + 1) * N) / 8;
             inline for (0..len) |i| {
-                polyPackLeGamma1(v.ps[i], gamma1_bits, buf[i * poly_size ..][0..poly_size]);
+                polyPackLeGamma1(&v.ps[i], gamma1_bits, buf[i * poly_size ..][0..poly_size]);
             }
         }
 
@@ -431,77 +391,76 @@ fn PolyVec(comptime len: u8) type {
             const poly_size = ((gamma1_bits + 1) * N) / 8;
             var res: Self = undefined;
             inline for (0..len) |i| {
-                res.ps[i] = polyUnpackLeGamma1(gamma1_bits, buf[i * poly_size ..][0..poly_size]);
+                polyUnpackLeGamma1Into(
+                    gamma1_bits,
+                    buf[i * poly_size ..][0..poly_size],
+                    &res.ps[i],
+                );
             }
             return res;
         }
 
-        fn packW1(v: Self, comptime gamma1_bits: u8, buf: []u8) void {
+        fn packW1(v: *const Self, comptime gamma1_bits: u8, buf: []u8) void {
             const poly_size = (N * (Q_BITS - gamma1_bits)) / 8;
             inline for (0..len) |i| {
-                polyPackW1(v.ps[i], gamma1_bits, buf[i * poly_size ..][0..poly_size]);
+                polyPackW1(&v.ps[i], gamma1_bits, buf[i * poly_size ..][0..poly_size]);
             }
         }
 
-        fn decomposeVec(v: Self, comptime gamma2: u32, w0_out: *Self) Self {
-            var w1: Self = undefined;
+        fn decomposeVec(v: *const Self, comptime gamma2: u32, w0_out: *Self, w1_out: *Self) void {
             for (0..len) |i| {
                 for (0..N) |j| {
                     const r = decompose(v.ps[i].cs[j], gamma2);
                     w0_out.ps[i].cs[j] = r.a0_plus_q;
-                    w1.ps[i].cs[j] = r.a1;
+                    w1_out.ps[i].cs[j] = r.a1;
                 }
             }
-            return w1;
         }
 
         fn makeHintVec(
-            w0mcs2pct0: Self,
-            w1: Self,
+            w0mcs2pct0: *const Self,
+            w1: *const Self,
             comptime gamma2: u32,
-        ) struct { hint: Self, pop: u32 } {
-            var hint: Self = undefined;
+            hint_out: *Self,
+        ) u32 {
             var pop: u32 = 0;
             for (0..len) |i| {
-                var h_poly = Poly.zero;
                 for (0..N) |j| {
                     const h = makeHint(w0mcs2pct0.ps[i].cs[j], w1.ps[i].cs[j], gamma2);
-                    h_poly.cs[j] = h;
+                    hint_out.ps[i].cs[j] = h;
                     pop += h;
                 }
-                hint.ps[i] = h_poly;
             }
-            return .{ .hint = hint, .pop = pop };
+            return pop;
         }
 
-        fn useHintVec(v: Self, hint: Self, comptime gamma2: u32) Self {
-            var res: Self = undefined;
+        fn useHintVec(v: *Self, hint: *const Self, comptime gamma2: u32) void {
             for (0..len) |i| {
                 for (0..N) |j| {
-                    res.ps[i].cs[j] = useHint(v.ps[i].cs[j], hint.ps[i].cs[j], gamma2);
+                    v.ps[i].cs[j] = useHint(v.ps[i].cs[j], hint.ps[i].cs[j], gamma2);
                 }
             }
-            return res;
         }
 
-        fn mulBy2toD(v: Self) Self {
-            var res: Self = undefined;
+        fn mulBy2toD(v: *Self) void {
             for (0..len) |i| {
-                for (0..N) |j| res.ps[i].cs[j] = v.ps[i].cs[j] << D;
+                for (0..N) |j| v.ps[i].cs[j] <<= D;
             }
-            return res;
         }
 
-        fn deriveUniformLeGamma1(comptime gamma1_bits: u8, seed: *const [64]u8, nonce: u16) Self {
-            var res: Self = undefined;
+        fn deriveUniformLeGamma1Into(
+            comptime gamma1_bits: u8,
+            seed: *const [64]u8,
+            nonce: u16,
+            out: *Self,
+        ) void {
             for (0..len) |i| {
-                res.ps[i] = expandMask(gamma1_bits, seed, nonce + @as(u16, @intCast(i)));
+                expandMaskInto(gamma1_bits, seed, nonce + @as(u16, @intCast(i)), &out.ps[i]);
             }
-            return res;
         }
 
         /// Pack accepted (public) hints into the FIPS 204 sparse encoding.
-        fn packHint(v: Self, comptime omega: u16, buf: []u8) void {
+        fn packHint(v: *const Self, comptime omega: u16, buf: []u8) void {
             var idx: usize = 0;
             for (0..len) |i| {
                 for (0..N) |j| {
@@ -546,30 +505,32 @@ fn Mat(comptime k: u8, comptime l: u8) type {
         const VecK = PolyVec(k);
 
         /// Expand public matrix A from public seed `rho` via SHAKE-128.
-        fn derive(rho: *const [32]u8) Self {
-            var m: Self = undefined;
+        fn deriveInto(rho: *const [32]u8, out: *Self) void {
             for (0..k) |i| {
                 for (0..l) |j| {
                     const nonce: u16 = (@as(u16, @intCast(i)) << 8) | @as(u16, @intCast(j));
-                    m.rows[i].ps[j] = polyDeriveUniform(rho, nonce);
+                    out.rows[i].ps[j] = polyDeriveUniform(rho, nonce);
                 }
             }
-            return m;
         }
 
-        fn mulVec(self: *const Self, v_hat: VecL) VecK {
-            var result = VecK.zero;
+        fn mulVecInto(self: *const Self, v_hat: *const VecL, out: *VecK) void {
+            var product: Poly = undefined;
+            defer crypto.secureZero(u8, mem.asBytes(&product));
             for (0..k) |i| {
-                var acc = Poly.zero;
-                for (0..l) |j| acc = acc.add(self.rows[i].ps[j].mulHat(v_hat.ps[j]));
-                result.ps[i] = acc.reduceLe2Q().invNTT();
+                out.ps[i] = Poly.zero;
+                for (0..l) |j| {
+                    self.rows[i].ps[j].mulHatInto(&v_hat.ps[j], &product);
+                    out.ps[i].add(&product);
+                }
+                out.ps[i].reduceLe2Q();
+                out.ps[i].invNTTInPlace();
             }
-            return result;
         }
     };
 }
 
-fn polyPackT1(p: Poly, buf: []u8) void {
+fn polyPackT1(p: *const Poly, buf: []u8) void {
     var j: usize = 0;
     var i: usize = 0;
     while (i < buf.len) : (i += 5) {
@@ -596,7 +557,7 @@ fn polyUnpackT1(buf: []const u8) Poly {
     return p;
 }
 
-fn polyPackLeGamma1(p: Poly, comptime gamma1_bits: u8, buf: []u8) void {
+fn polyPackLeGamma1(p: *const Poly, comptime gamma1_bits: u8, buf: []u8) void {
     const gamma1: u32 = @as(u32, 1) << gamma1_bits;
     if (gamma1_bits == 17) {
         var j: usize = 0;
@@ -635,9 +596,8 @@ fn polyPackLeGamma1(p: Poly, comptime gamma1_bits: u8, buf: []u8) void {
     }
 }
 
-fn polyUnpackLeGamma1(comptime gamma1_bits: u8, buf: []const u8) Poly {
+fn polyUnpackLeGamma1Into(comptime gamma1_bits: u8, buf: []const u8, p: *Poly) void {
     const gamma1: u32 = @as(u32, 1) << gamma1_bits;
-    var p = Poly.zero;
     if (gamma1_bits == 17) {
         var j: usize = 0;
         var i: usize = 0;
@@ -677,10 +637,9 @@ fn polyUnpackLeGamma1(comptime gamma1_bits: u8, buf: []const u8) Poly {
     } else {
         @compileError("gamma1_bits must be 17 or 19");
     }
-    return p;
 }
 
-fn polyPackW1(p: Poly, comptime gamma1_bits: u8, buf: []u8) void {
+fn polyPackW1(p: *const Poly, comptime gamma1_bits: u8, buf: []u8) void {
     if (gamma1_bits == 17) {
         var j: usize = 0;
         var i: usize = 0;
@@ -732,7 +691,7 @@ fn polyDeriveUniform(rho: *const [32]u8, nonce: u16) Poly {
 /// `M = 680` for eta=4; probability of < 256 valid nibbles is < 10^-20) and
 /// packs the accepted coefficients to the front with an oblivious butterfly
 /// compaction network: no secret branches and no secret-indexed loads/stores.
-fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
+fn expandSInto(comptime eta: u8, seed: *const [64]u8, nonce: u16, p: *Poly) void {
     comptime assert(eta == 2 or eta == 4);
     const batch_bytes: usize = if (eta == 2) 192 else 340;
     const batch_nibbles = batch_bytes * 2;
@@ -813,7 +772,7 @@ fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
         }
     }
 
-    var p = Poly.zero;
+    p.* = Poly.zero;
     for (0..N) |i| p.cs[i] = Q + eta - @as(u32, entries[i] & 0xf);
 
     const total_valid: u32 = @intCast(batch_nibbles - invalid_count);
@@ -840,7 +799,6 @@ fn expandS(comptime eta: u8, seed: *const [64]u8, nonce: u16) Poly {
             }
         }
     }
-    return p;
 }
 
 /// Fast FIPS 204 `SampleInBall` for public `c_tilde` during verification.
@@ -877,7 +835,7 @@ fn sampleInBallPublic(comptime tau: u16, seed: []const u8) Poly {
 /// Keeps `c_tilde` classified across rejected Fiat-Shamir iterations by
 /// scanning a fixed SHAKE-256 block (128 candidate bytes, failure prob < 10^-30)
 /// and applying every Fisher-Yates swap obliviously with SIMD vector masks.
-fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
+fn sampleInBallSecretInto(comptime tau: u16, seed: []const u8, p: *Poly) void {
     const V8 = @Vector(8, u32);
     const iota8: V8 = .{ 0, 1, 2, 3, 4, 5, 6, 7 };
     const chosen_len = ((tau + 7) / 8) * 8;
@@ -937,7 +895,7 @@ fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
         }
     }
 
-    var p = Poly.zero;
+    p.* = Poly.zero;
     const all_ones: V8 = @splat(0xffffffff);
     const zero_v: V8 = @splat(0);
     for (0..tau) |k| {
@@ -961,10 +919,9 @@ fn sampleInBallSecret(comptime tau: u16, seed: []const u8) Poly {
         const eq_i = ct.valueBarrier(ct.eq(b, @as(u32, @intCast(i))));
         p.cs[i] = ct.select(eq_i, new_val, val_b);
     }
-    return p;
 }
 
-fn expandMask(comptime gamma1_bits: u8, seed: *const [64]u8, nonce: u16) Poly {
+fn expandMaskInto(comptime gamma1_bits: u8, seed: *const [64]u8, nonce: u16, out: *Poly) void {
     const packed_size = ((gamma1_bits + 1) * N) / 8;
     var buf: [packed_size]u8 = undefined;
     defer crypto.secureZero(u8, &buf);
@@ -980,16 +937,14 @@ fn expandMask(comptime gamma1_bits: u8, seed: *const [64]u8, nonce: u16) Poly {
     h.update(&iv);
     h.squeeze(&buf);
 
-    return polyUnpackLeGamma1(gamma1_bits, &buf);
+    polyUnpackLeGamma1Into(gamma1_bits, &buf, out);
 }
 
-fn crh(comptime outsize: usize, inputs: anytype) [outsize]u8 {
+fn crhInto(comptime outsize: usize, inputs: anytype, out: *[outsize]u8) void {
     var h = keccak.Shake256.init(.{});
     defer crypto.secureZero(u8, mem.asBytes(&h));
     inline for (inputs) |input| h.update(input);
-    var out: [outsize]u8 = undefined;
-    h.squeeze(&out);
-    return out;
+    h.squeeze(out);
 }
 
 fn MldsaImpl(comptime p: Params) type {
@@ -1030,53 +985,64 @@ fn MldsaImpl(comptime p: Params) type {
             t0_hat: PolyVecK,
         };
 
-        /// Expand a 32-byte seed into the signing material and public key bytes.
+        /// Expand a 32-byte seed into caller-owned signing material and public key bytes.
         /// Declassifies only `rho` and `t1` (the public key components).
-        fn expandSeed(seed: *const [seed_length]u8, pk_out: ?*[public_key_length]u8) SigningKey {
-            var e_seed = crh(128, .{ seed, &[_]u8{ p.k, p.l } });
+        fn expandSeed(
+            seed: *const [seed_length]u8,
+            pk_out: ?*[public_key_length]u8,
+            sk: *SigningKey,
+        ) void {
+            var e_seed: [128]u8 = undefined;
             defer crypto.secureZero(u8, &e_seed);
+            crhInto(128, .{ seed, &[_]u8{ p.k, p.l } }, &e_seed);
 
-            var sk: SigningKey = undefined;
             @memcpy(&sk.rho, e_seed[0..32]);
             // `rho` is the first 32 bytes of the public key.
             ct.declassify(&sk.rho);
             @memcpy(&sk.key, e_seed[96..128]);
-            sk.A = MatKxL.derive(&sk.rho);
+            MatKxL.deriveInto(&sk.rho, &sk.A);
 
             const s_seed: *const [64]u8 = e_seed[32..96];
-            var s1: PolyVecL = undefined;
-            defer crypto.secureZero(u8, mem.asBytes(&s1));
-            for (0..p.l) |i| s1.ps[i] = expandS(p.eta, s_seed, @intCast(i));
+            for (0..p.l) |i| expandSInto(p.eta, s_seed, @intCast(i), &sk.s1_hat.ps[i]);
+            sk.s1_hat.ntt();
 
             var s2: PolyVecK = undefined;
             defer crypto.secureZero(u8, mem.asBytes(&s2));
-            for (0..p.k) |i| s2.ps[i] = expandS(p.eta, s_seed, @intCast(p.l + i));
+            for (0..p.k) |i| expandSInto(p.eta, s_seed, @intCast(p.l + i), &s2.ps[i]);
+            sk.s2_hat = s2;
+            sk.s2_hat.ntt();
 
-            sk.s1_hat = s1.ntt();
-            sk.s2_hat = s2.ntt();
-
-            var t = sk.A.mulVec(sk.s1_hat).add(s2).normalize();
+            var t: PolyVecK = undefined;
             defer crypto.secureZero(u8, mem.asBytes(&t));
+            sk.A.mulVecInto(&sk.s1_hat, &t);
+            t.add(&s2);
+            t.normalize();
 
-            var t0: PolyVecK = undefined;
-            defer crypto.secureZero(u8, mem.asBytes(&t0));
-            var t1 = t.power2RoundVec(&t0);
-            sk.t0_hat = t0.ntt();
+            var t1: PolyVecK = undefined;
+            t.power2RoundVec(&sk.t0_hat, &t1);
+            sk.t0_hat.ntt();
 
             // `t1` is the remainder of the public key.
             ct.declassify(&t1);
             var pk_bytes: [public_key_length]u8 = undefined;
             @memcpy(pk_bytes[0..32], &sk.rho);
             t1.packT1(pk_bytes[32..]);
-            if (pk_out) |dst| dst.* = pk_bytes;
-            sk.tr = crh(p.tr_size, .{&pk_bytes});
-            return sk;
+            if (pk_out) |dst| @memcpy(dst, &pk_bytes);
+            crhInto(p.tr_size, .{&pk_bytes}, &sk.tr);
+        }
+
+        pub fn publicKeyFromSeedInto(
+            seed: *const [seed_length]u8,
+            out: *[public_key_length]u8,
+        ) void {
+            var sk: SigningKey = undefined;
+            defer crypto.secureZero(u8, mem.asBytes(&sk));
+            expandSeed(seed, out, &sk);
         }
 
         pub fn publicKeyFromSeed(seed: *const [seed_length]u8) [public_key_length]u8 {
             var pk_bytes: [public_key_length]u8 = undefined;
-            var sk = expandSeed(seed, &pk_bytes);
-            defer crypto.secureZero(u8, mem.asBytes(&sk));
+            publicKeyFromSeedInto(seed, &pk_bytes);
             return pk_bytes;
         }
 
@@ -1087,11 +1053,12 @@ fn MldsaImpl(comptime p: Params) type {
             context: []const u8,
             noise: ?[noise_length]u8,
             out: *[signature_length]u8,
-        ) ContextTooLongError!void {
+        ) (ContextTooLongError || error{SigningFailed})!void {
             if (context.len > 255) return error.ContextTooLong;
 
-            var sk = expandSeed(seed, null);
+            var sk: SigningKey = undefined;
             defer crypto.secureZero(u8, mem.asBytes(&sk));
+            expandSeed(seed, null, &sk);
 
             var h = keccak.Shake256.init(.{});
             defer crypto.secureZero(u8, mem.asBytes(&h));
@@ -1101,12 +1068,14 @@ fn MldsaImpl(comptime p: Params) type {
             h.update(message);
 
             var mu: [64]u8 = undefined;
+            defer crypto.secureZero(u8, &mu);
             h.squeeze(&mu);
 
             var rnd: [noise_length]u8 = noise orelse @splat(0);
             defer crypto.secureZero(u8, &rnd);
-            var rho_prime = crh(64, .{ &sk.key, &rnd, &mu });
+            var rho_prime: [64]u8 = undefined;
             defer crypto.secureZero(u8, &rho_prime);
+            crhInto(64, .{ &sk.key, &rnd, &mu }, &rho_prime);
 
             var y_nonce: u16 = 0;
             var attempt: u32 = 0;
@@ -1114,69 +1083,90 @@ fn MldsaImpl(comptime p: Params) type {
                 attempt += 1;
                 if (attempt >= 576) {
                     @branchHint(.unlikely);
-                    unreachable;
+                    return error.SigningFailed;
                 }
 
-                var y = PolyVecL.deriveUniformLeGamma1(p.gamma1_bits, &rho_prime, y_nonce);
+                var y: PolyVecL = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&y));
+                PolyVecL.deriveUniformLeGamma1Into(p.gamma1_bits, &rho_prime, y_nonce, &y);
                 y_nonce += @intCast(p.l);
 
-                var y_hat = y.ntt();
+                var y_hat = y;
                 defer crypto.secureZero(u8, mem.asBytes(&y_hat));
-                var w = sk.A.mulVec(y_hat).normalize();
+                y_hat.ntt();
+                var w: PolyVecK = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&w));
+                sk.A.mulVecInto(&y_hat, &w);
+                w.normalize();
 
                 var w0: PolyVecK = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&w0));
-                var w1 = w.decomposeVec(p.gamma2, &w0);
+                var w1: PolyVecK = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&w1));
+                w.decomposeVec(p.gamma2, &w0, &w1);
 
                 var w1_packed: [polyW1PackedSize() * p.k]u8 = undefined;
                 defer crypto.secureZero(u8, &w1_packed);
                 w1.packW1(p.gamma1_bits, &w1_packed);
 
-                var c_tilde = crh(p.ctilde_size, .{ &mu, &w1_packed });
+                var c_tilde: [p.ctilde_size]u8 = undefined;
                 defer crypto.secureZero(u8, &c_tilde);
+                crhInto(p.ctilde_size, .{ &mu, &w1_packed }, &c_tilde);
 
-                var c_poly = sampleInBallSecret(p.tau, &c_tilde);
-                defer crypto.secureZero(u8, mem.asBytes(&c_poly));
-                var c_hat = c_poly.ntt();
+                var c_hat: Poly = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&c_hat));
+                sampleInBallSecretInto(p.tau, &c_tilde, &c_hat);
+                c_hat.nttInPlace();
 
-                var w0mcs2: PolyVecK = undefined;
-                defer crypto.secureZero(u8, mem.asBytes(&w0mcs2));
-                for (0..p.k) |i| w0mcs2.ps[i] = c_hat.mulHat(sk.s2_hat.ps[i]).invNTT();
-                w0mcs2 = w0.sub(w0mcs2).normalize();
+                // Reuse w for c*s2, then turn w0 into w0-c*s2.
+                for (0..p.k) |i| {
+                    c_hat.mulHatInto(&sk.s2_hat.ps[i], &w.ps[i]);
+                    w.ps[i].invNTTInPlace();
+                }
+                w0.sub(&w);
+                w0.normalize();
 
                 var z: PolyVecL = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&z));
-                for (0..p.l) |i| z.ps[i] = c_hat.mulHat(sk.s1_hat.ps[i]).invNTT();
-                z = z.add(y).normalize();
+                for (0..p.l) |i| {
+                    c_hat.mulHatInto(&sk.s1_hat.ps[i], &z.ps[i]);
+                    z.ps[i].invNTTInPlace();
+                }
+                z.add(&y);
+                z.normalize();
 
                 var ct0: PolyVecK = undefined;
                 defer crypto.secureZero(u8, mem.asBytes(&ct0));
-                for (0..p.k) |i| ct0.ps[i] = c_hat.mulHat(sk.t0_hat.ps[i]).invNTT();
-                ct0 = ct0.reduceLe2Q().normalize();
+                for (0..p.k) |i| {
+                    c_hat.mulHatInto(&sk.t0_hat.ps[i], &ct0.ps[i]);
+                    ct0.ps[i].invNTTInPlace();
+                }
+                ct0.reduceLe2Q();
+                ct0.normalize();
 
-                var w0mcs2pct0 = w0mcs2.add(ct0).reduceLe2Q().normalizeAssumingLe2Q();
-                defer crypto.secureZero(u8, mem.asBytes(&w0mcs2pct0));
-                var hint_res = PolyVecK.makeHintVec(w0mcs2pct0, w1, p.gamma2);
-                defer crypto.secureZero(u8, mem.asBytes(&hint_res));
+                const norm_reject_mask: u32 =
+                    w0.exceedsMask(p.gamma2 - beta) |
+                    z.exceedsMask(gamma1 - beta) |
+                    ct0.exceedsMask(p.gamma2);
+
+                // Reuse w0 for w0-c*s2+c*t0 now that its norm check is done.
+                w0.add(&ct0);
+                w0.reduceLe2Q();
+                w0.normalizeAssumingLe2Q();
+                var hint: PolyVecK = undefined;
+                defer crypto.secureZero(u8, mem.asBytes(&hint));
+                const hint_pop = PolyVecK.makeHintVec(&w0, &w1, p.gamma2, &hint);
 
                 // Combine all four Fiat-Shamir rejection checks without
                 // short-circuiting so rejected attempts leak neither which
                 // check failed nor which polynomial index failed.
-                const reject_mask: u32 =
-                    w0mcs2.exceedsMask(p.gamma2 - beta) |
-                    z.exceedsMask(gamma1 - beta) |
-                    ct0.exceedsMask(p.gamma2) |
-                    ct.gt(hint_res.pop, @as(u32, p.omega));
+                const reject_mask = norm_reject_mask | ct.gt(hint_pop, @as(u32, p.omega));
                 if (ct.declassifyValue(ct.valueBarrier(reject_mask) != 0)) continue;
 
                 // Accepted signature components are public output.
                 ct.declassify(&c_tilde);
                 ct.declassify(&z);
-                ct.declassify(&hint_res.hint);
+                ct.declassify(&hint);
 
                 var offset: usize = 0;
                 @memcpy(out[offset .. offset + p.ctilde_size], &c_tilde);
@@ -1184,7 +1174,7 @@ fn MldsaImpl(comptime p: Params) type {
                 const z_len = polyLeGamma1PackedSize() * p.l;
                 z.packLeGamma1(p.gamma1_bits, out[offset .. offset + z_len]);
                 offset += z_len;
-                hint_res.hint.packHint(p.omega, out[offset..]);
+                hint.packHint(p.omega, out[offset..]);
                 return;
             }
         }
@@ -1207,7 +1197,8 @@ fn MldsaImpl(comptime p: Params) type {
 
             const rho: *const [32]u8 = public_key[0..32];
             const t1 = PolyVecK.unpackT1(public_key[32..]);
-            const tr = crh(p.tr_size, .{public_key});
+            var tr: [p.tr_size]u8 = undefined;
+            crhInto(p.tr_size, .{public_key}, &tr);
 
             var h = keccak.Shake256.init(.{});
             h.update(&tr);
@@ -1217,9 +1208,13 @@ fn MldsaImpl(comptime p: Params) type {
             var mu: [64]u8 = undefined;
             h.squeeze(&mu);
 
-            const z_hat = z.ntt();
-            const c_hat = sampleInBallPublic(p.tau, c_tilde).ntt();
-            const t1_2d_hat = t1.mulBy2toD().ntt();
+            var z_hat = z;
+            z_hat.ntt();
+            var c_hat = sampleInBallPublic(p.tau, c_tilde);
+            c_hat.nttInPlace();
+            var t1_2d_hat = t1;
+            t1_2d_hat.mulBy2toD();
+            t1_2d_hat.ntt();
 
             // Stream rows of A so verification never materializes the full k*l matrix.
             var az2dct1: PolyVecK = undefined;
@@ -1227,16 +1222,25 @@ fn MldsaImpl(comptime p: Params) type {
                 var row_dot = Poly.zero;
                 for (0..p.l) |j| {
                     const nonce: u16 = (@as(u16, @intCast(i)) << 8) | @as(u16, @intCast(j));
-                    row_dot = row_dot.add(polyDeriveUniform(rho, nonce).mulHat(z_hat.ps[j]));
+                    const a_poly = polyDeriveUniform(rho, nonce);
+                    var product: Poly = undefined;
+                    a_poly.mulHatInto(&z_hat.ps[j], &product);
+                    row_dot.add(&product);
                 }
-                const ct1 = t1_2d_hat.ps[i].mulHat(c_hat);
-                az2dct1.ps[i] = row_dot.sub(ct1).reduceLe2Q().invNTT().normalizeAssumingLe2Q();
+                var ct1: Poly = undefined;
+                t1_2d_hat.ps[i].mulHatInto(&c_hat, &ct1);
+                row_dot.sub(&ct1);
+                row_dot.reduceLe2Q();
+                row_dot.invNTTInPlace();
+                row_dot.normalizeAssumingLe2Q();
+                az2dct1.ps[i] = row_dot;
             }
 
-            const w1_prime = az2dct1.useHintVec(hint, p.gamma2);
+            az2dct1.useHintVec(&hint, p.gamma2);
             var w1_packed: [polyW1PackedSize() * p.k]u8 = undefined;
-            w1_prime.packW1(p.gamma1_bits, &w1_packed);
-            const c_prime = crh(p.ctilde_size, .{ &mu, &w1_packed });
+            az2dct1.packW1(p.gamma1_bits, &w1_packed);
+            var c_prime: [p.ctilde_size]u8 = undefined;
+            crhInto(p.ctilde_size, .{ &mu, &w1_packed }, &c_prime);
             if (ct.eq(&c_prime, c_tilde) == 0) return error.SignatureVerificationFailed;
         }
     };
@@ -1252,8 +1256,111 @@ test "mldsa_native sampleInBallSecret matches sampleInBallPublic across all tau"
             var seed: [seed_len]u8 = undefined;
             rand.bytes(&seed);
             const pub_poly = sampleInBallPublic(tau, &seed);
-            const sec_poly = sampleInBallSecret(tau, &seed);
+            var sec_poly: Poly = undefined;
+            sampleInBallSecretInto(tau, &seed, &sec_poly);
             try testing.expectEqualSlices(u32, &pub_poly.cs, &sec_poly.cs);
+        }
+    }
+}
+
+fn residueStackPointer() usize {
+    if (comptime builtin.target.cpu.arch == .x86_64) {
+        return asm volatile ("mov %%rsp, %[ret]"
+            : [ret] "=r" (-> usize),
+        );
+    }
+    if (comptime builtin.target.cpu.arch == .aarch64) {
+        return asm volatile ("mov %[ret], sp"
+            : [ret] "=r" (-> usize),
+        );
+    }
+    unreachable;
+}
+
+noinline fn residuePublicKeyFromSeed(
+    comptime M: type,
+    seed: *const [M.seed_length]u8,
+    out: *[M.public_key_length]u8,
+) void {
+    out.* = M.publicKeyFromSeed(seed);
+}
+
+noinline fn residueSignWithContext(
+    comptime M: type,
+    seed: *const [M.seed_length]u8,
+    noise: [M.noise_length]u8,
+    out: *[M.signature_length]u8,
+) !void {
+    try M.signWithContext(seed, "ML-DSA residue probe", "residue-test", noise, out);
+}
+
+fn expectStackAbsent(haystack: []const u8, label: []const u8, needle: []const u8) !void {
+    // Polynomial copies can be partial, so search every aligned 64-byte
+    // window rather than requiring an entire 1024-byte polynomial to survive.
+    const window_len = @min(needle.len, 64);
+    var offset: usize = 0;
+    while (offset + window_len <= needle.len) : (offset += window_len) {
+        if (mem.find(u8, haystack, needle[offset..][0..window_len])) |found| {
+            print("ML-DSA stack residue: {s} at {d}\n", .{ label, found });
+            return error.SecretResidue;
+        }
+    }
+}
+
+fn expectPolysAbsent(haystack: []const u8, label: []const u8, polys: anytype) !void {
+    for (polys) |*poly| try expectStackAbsent(haystack, label, mem.asBytes(poly));
+}
+
+test "ML-DSA keygen and signing leave no expanded-key stack residue (#53)" {
+    if (comptime builtin.target.cpu.arch != .x86_64 and
+        builtin.target.cpu.arch != .aarch64) return error.SkipZigTest;
+
+    const Operation = enum { public_key, sign };
+    inline for (.{ MLDSA44, MLDSA65, MLDSA87 }) |M| {
+        var seed: [M.seed_length]u8 = undefined;
+        defer crypto.secureZero(u8, &seed);
+        for (&seed, 0..) |*byte, i| byte.* = @truncate(i *% 197 +% 31);
+        var noise: [M.noise_length]u8 = undefined;
+        defer crypto.secureZero(u8, &noise);
+        for (&noise, 0..) |*byte, i| byte.* = @truncate(i *% 109 +% 17);
+
+        var expected: M.SigningKey = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&expected));
+        M.expandSeed(&seed, null, &expected);
+        var e_seed: [128]u8 = undefined;
+        defer crypto.secureZero(u8, &e_seed);
+        crhInto(128, .{ &seed, &[_]u8{ M.params.k, M.params.l } }, &e_seed);
+        const s_seed: *const [64]u8 = e_seed[32..96];
+        var raw_s1: M.PolyVecL = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&raw_s1));
+        for (0..M.params.l) |i| expandSInto(M.params.eta, s_seed, @intCast(i), &raw_s1.ps[i]);
+
+        var public_key: [M.public_key_length]u8 = undefined;
+        var signature: [M.signature_length]u8 = undefined;
+
+        // Allocate before painting. Each noinline operation gets a fresh
+        // 512 KiB painted frame and an immediate snapshot before any checks.
+        const region_len = 512 * 1024;
+        const snapshot = try testing.allocator.alloc(u8, region_len);
+        defer testing.allocator.free(snapshot);
+        const preserved = 128;
+        const sp = residueStackPointer();
+        const region: [*]volatile u8 = @ptrFromInt(sp - preserved - region_len);
+        inline for (@typeInfo(Operation).@"enum".field_values) |value| {
+            const operation: Operation = @fromBackingInt(@intCast(value));
+            for (0..region_len) |i| region[i] = 0xa5;
+            switch (operation) {
+                .public_key => residuePublicKeyFromSeed(M, &seed, &public_key),
+                .sign => try residueSignWithContext(M, &seed, noise, &signature),
+            }
+            for (snapshot, 0..) |*byte, i| byte.* = region[i];
+
+            try expectStackAbsent(snapshot, "seed", &seed);
+            try expectStackAbsent(snapshot, "K", &expected.key);
+            try expectPolysAbsent(snapshot, "NTT(s1)", &expected.s1_hat.ps);
+            try expectPolysAbsent(snapshot, "NTT(s2)", &expected.s2_hat.ps);
+            try expectPolysAbsent(snapshot, "NTT(t0)", &expected.t0_hat.ps);
+            try expectPolysAbsent(snapshot, "raw s1", &raw_s1.ps);
         }
     }
 }

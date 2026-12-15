@@ -111,6 +111,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- Native ML-DSA key expansion and signing build the expanded key in caller-owned storage, use in-place polynomial arithmetic, and wipe secret temporaries so `K`, raw `s1`, and NTT key vectors do not remain on the dead stack (#53).
 - ECDSA verification rejects non-canonical DER INTEGER encodings (extra leading zeroes, missing sign padding) on every lane, matching RFC 3279 canonical DER.
 - The DER reader's `parseU32` accepts valid positive INTEGERs that require a sign pad (for example PBKDF2 iteration counts 128-255 and 32768-65535) and rejects negative encodings.
 - RSA `PublicKey.fromBytes` rejects zero-padded moduli instead of failing later in a PSS assertion.
