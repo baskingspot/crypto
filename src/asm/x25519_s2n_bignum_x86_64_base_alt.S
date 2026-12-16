@@ -1,5 +1,8 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+// Upstream: AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988)
+// and s2n-bignum 4d1356a7470663c752660a59375dc3a9ef548428.
+// Changed for Zig: symbols are namespaced and hidden; platform dispatch is in Zig.
 
 // ----------------------------------------------------------------------------
 // The x25519 function for curve25519 on base element 9

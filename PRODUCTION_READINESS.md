@@ -293,9 +293,9 @@ is 0.3-8.4% behind. ML-DSA-44 and ML-DSA-87 are not in the benchmark suite.
 ## Running the evidence
 
 `just check` runs the native suite in default, baseline CPU, and safe modes,
-the entropy compile-error check, the macOS assembly check, OpenSSL 3.5 and
-4.1, AWS-LC, BoringSSL, approved-only OpenSSL and AWS-LC, `check-scute`, and
-all linters. `just ci` adds CPU diagnostics, `just package`, the benchmark
+the entropy compile-error check, the macOS assembly check, the vendored
+assembly audit (`just check-asm`), OpenSSL 3.5 and 4.1, AWS-LC, BoringSSL,
+approved-only OpenSSL and AWS-LC, `check-scute`, and all linters. `just ci` adds CPU diagnostics, `just package`, the benchmark
 comparison, and `just fuzz 100k` on both Linux CI lanes. `just memcheck` runs
 the Valgrind constant-time suite on Linux. `just test-fast`, `just bench`,
 `just bench-smoke`, `just fuzz LIMIT`, `just scute`, and `just package` are

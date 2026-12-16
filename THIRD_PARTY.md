@@ -1,5 +1,10 @@
 # Third-Party Notices
 
+`tools/asm_sources.toml` is the file-by-file pins for everything under
+`src/asm/`; `just check-asm` verifies it. The two scrub probes
+(`aes_gcm_scrub_probe_x86_64.S`, `chacha20_poly1305_scrub_probe_x86_64.S`) and
+`armv8_platform.h` are local files, not upstream.
+
 ## AWS-LC s2n-bignum X25519 kernels and shim
 
 `src/asm/x25519_s2n_bignum_armv8*.S`, `src/asm/x25519_s2n_bignum_x86_64*.S`,

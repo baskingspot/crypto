@@ -93,8 +93,11 @@ lint:
     ziglint
     baskingspot-lint src build.zig
     ziglint fmt --check src docs/examples build.zig build.zig.zon
+    ruff check tools/check_asm.py
+    ruff format --check tools/check_asm.py
+    ty check tools/check_asm.py
     nix fmt -- --ci
-    oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml .github .oxfmtrc.jsonc
+    oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml tools/asm_sources.toml .github .oxfmtrc.jsonc
     actionlint
     zizmor .
     just --fmt --check
@@ -103,8 +106,9 @@ lint:
 [group("lint")]
 fmt:
     ziglint fmt src docs/examples build.zig build.zig.zon
+    ruff format tools/check_asm.py
     nix fmt
-    oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml .github .oxfmtrc.jsonc
+    oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml tools/asm_sources.toml .github .oxfmtrc.jsonc
     just --fmt
 
 [doc("Run constant-time checks under Valgrind memcheck (Linux only): a branch or table index on classified secret bytes fails the run")]
@@ -127,6 +131,11 @@ check-macos-asm:
     for f in src/asm/*armv8*.S; do
         zig cc -target aarch64-macos -c "$f" -o "$tmpdir/$(basename "$f").o"
     done
+
+[doc("Audit vendored assembly: inventory coverage, provenance headers, hidden symbols, ELF sections, and forbidden instructions")]
+[group("test")]
+check-asm:
+    python3 tools/check_asm.py
 
 [doc("Build and install scute, then run its info command")]
 [group("test")]
@@ -153,7 +162,7 @@ zon2nix:
 
 [doc("Every backend's unit suite (including safe and approved-only), scute build, and lint, without benchmarks")]
 [group("ci")]
-check: test-native test-baseline test-safe test-entropy-unsupported check-macos-asm test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-scute lint
+check: test-native test-baseline test-safe test-entropy-unsupported check-macos-asm check-asm test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-scute lint
 
 [doc("Every backend's unit suite, lint, bounded parser fuzzing, and same-host benchmark comparison")]
 [group("ci")]

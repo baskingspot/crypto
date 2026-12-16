@@ -89,6 +89,10 @@
                 packages
                 ++ [
                   pkgs.pkg-config
+                  pkgs.python3
+                  pkgs.ruff
+                  pkgs.ty
+                  pkgs.llvmPackages.bintools-unwrapped
                   inputs.zon2nix.packages.${system}.zon2nix
                 ]
                 ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.valgrind ];
