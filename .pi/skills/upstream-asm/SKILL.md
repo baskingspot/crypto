@@ -14,9 +14,9 @@ forbidden instructions.
 
 ## Current pins
 
-- OpenSSL 3.5.9
-- AWS-LC v5.14.0, commit `7821a7544c6dce1bb5fc927aa273d4ee7a536988`
-- s2n-bignum commit `4d1356a7470663c752660a59375dc3a9ef548428`
+- OpenSSL 4.1.1
+- AWS-LC v5.18.0, commit `aab3ef02096e74352532e22ed1664588d65aad90`
+- s2n-bignum commit `3ab28d28cda13171b41b572cb97091d9737810b9`
 - Zig 0.17.1 for the non-assembly files derived from `std` (`src/mlkem_native.zig`, `src/ff.zig`)
 
 ## Upstream groups
@@ -35,6 +35,8 @@ forbidden instructions.
 | OpenSSL AES-GCM x86 | `crypto/modes/asm/ghash-x86_64.pl`, `aes-gcm-avx512.pl` (`elf`) | `aes_gcm_x86_64_sse_openssl.S`, `aes_gcm_x86_64_avx512_openssl.S` |
 | OpenSSL AES-GCM arm | `crypto/modes/asm/aes-gcm-armv8-unroll8_64.pl`, `ghashv8-armx.pl` (`linux64`) | `aes_gcm_armv8_unroll8_openssl.S` |
 | AWS-LC AES-GCM arm | `crypto/fipsmodule/modes/asm/aesv8-gcm-armv8.pl`, `ghashv8-armx.pl`, `aesv8-armx.pl` | `aes_gcm_armv8.S` |
+
+`src/asm/aes_gcm_armv8.S` remains on the AWS-LC v5.14.0 kernel: AWS-LC v5.16 moved AES-128/256 aarch64 GCM to new s2n-bignum kernels. Those kernels need a separate ABI port before this group moves forward.
 
 In-tree files are not upstream and must not be replaced during an update:
 `src/asm/armv8_platform.h`, `src/asm/aes_gcm_scrub_probe_x86_64.S`, and

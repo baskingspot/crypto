@@ -1,8 +1,8 @@
 // Copyright (c) 2008 The OpenSSL Project. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988)
-// and OpenSSL 3.5.9.
+// Changed for Zig from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90)
+// and OpenSSL 4.1.1.
 
 //! AES-GCM composition for the x86_64 stitched kernels.
 //!

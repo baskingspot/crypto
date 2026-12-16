@@ -1,7 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
-// Upstream: AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988)
-// and s2n-bignum 4d1356a7470663c752660a59375dc3a9ef548428.
+// Upstream: AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90)
+// and s2n-bignum 3ab28d28cda13171b41b572cb97091d9737810b9.
 // Changed for Zig: symbols are namespaced and hidden; platform dispatch is in Zig.
 
 // **********************************************************************

@@ -1,7 +1,7 @@
-// Copyright 2017-2023 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2017-2025 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Generated from OpenSSL 3.5.9 crypto/sha/asm/keccak1600-avx2.pl.
+// Generated from OpenSSL 4.1.1 crypto/sha/asm/keccak1600-avx2.pl.
 // Only the AVX2 permutation is retained. A load/store wrapper replaces the
 // absorb/squeeze entry points, and all symbols are namespaced.
 
@@ -229,6 +229,6 @@ baskingspot_keccak1600_permute_avx2:
 	.quad	0x0000000080000001, 0x0000000080000001, 0x0000000080000001, 0x0000000080000001
 	.quad	0x8000000080008008, 0x8000000080008008, 0x8000000080008008, 0x8000000080008008
 
-.asciz	"Keccak-1600 absorb and squeeze for AVX2, CRYPTOGAMS by <appro@openssl.org>"
+.asciz	"Keccak-1600 absorb and squeeze for AVX2, CRYPTOGAMS by <https://github.com/dot-asm>"
 
 .section .note.GNU-stack,"",%progbits

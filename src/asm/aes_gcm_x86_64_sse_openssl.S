@@ -1,7 +1,7 @@
 // Copyright 2010-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The GHASH loop is generated from OpenSSL 3.5.9's
+// The GHASH loop is generated from OpenSSL 4.1.1's
 // crypto/modes/asm/ghash-x86_64.pl. Changed for Zig: only gcm_ghash_avx is
 // retained, its symbol is namespaced, and the CET landing pad is removed.
 // The four-block CTR tail uses the same AES-NI counter convention and is

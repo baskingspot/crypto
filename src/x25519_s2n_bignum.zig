@@ -7,7 +7,7 @@
 //! Neoverse V1/V2/V3. Every other target retains std.crypto.dh.X25519 in the
 //! native backend.
 //!
-//! Derived from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988),
+//! Derived from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90),
 //! crypto/fipsmodule/curve25519/curve25519_s2n_bignum_asm.c and
 //! third_party/s2n-bignum/s2n-bignum_aws-lc.h.
 

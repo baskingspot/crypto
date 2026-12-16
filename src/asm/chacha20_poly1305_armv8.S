@@ -3,7 +3,7 @@
 //
 // Author: Vlad Krasnov
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
+// Changed for Zig from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90):
 // generated assembly is checked in, symbols are namespaced, and dispatch/PAC
 // wrappers are removed. The stitched seal/open arithmetic is otherwise unchanged.
 

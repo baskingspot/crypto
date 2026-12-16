@@ -1,7 +1,7 @@
-// Copyright 2017-2024 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2017-2025 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Generated from OpenSSL 3.5.9 crypto/sha/asm/keccak1600-x86_64.pl.
+// Generated from OpenSSL 4.1.1 crypto/sha/asm/keccak1600-x86_64.pl.
 // Only the scalar permutation and its constants are retained; symbols are
 // namespaced and dispatch/CET wrappers are removed. Local modification: the
 // wrapper zeroes its 200-byte state buffer before releasing its stack frame.

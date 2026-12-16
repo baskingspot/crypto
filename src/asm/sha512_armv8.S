@@ -1,7 +1,7 @@
 // Copyright 2014-2020 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
+// Changed for Zig from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90):
 // only sha512_block_data_order_hw and its round constants are retained, the
 // symbol and local labels are namespaced, and dispatch/PAC wrappers are removed.
 // The SHA-512 compression arithmetic is otherwise unchanged.

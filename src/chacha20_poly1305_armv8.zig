@@ -1,7 +1,7 @@
 // Copyright (c) 2014, Google Inc.
 // SPDX-License-Identifier: ISC
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988).
+// Changed for Zig from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90).
 
 //! ChaCha20-Poly1305 composition for the aarch64 kernels.
 //!

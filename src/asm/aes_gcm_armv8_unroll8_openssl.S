@@ -1,5 +1,5 @@
-// Copyright 2020-2023 The OpenSSL Project Authors. All Rights Reserved.
-// Copyright 2014-2025 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2020-2026 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2014-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
 // Written by Xiaokang Qian <xiaokang.qian@arm.com> for the OpenSSL project,
@@ -8,7 +8,7 @@
 // under OpenSSL and SPDX BSD-3-Clause licenses depending on where obtained.
 // The H-power schedule was written by Andy Polyakov <appro@openssl.org>.
 //
-// Generated from OpenSSL 3.5.9 with:
+// Generated from OpenSSL 4.1.1 with:
 //   perl crypto/modes/asm/aes-gcm-armv8-unroll8_64.pl linux64 out.S
 //   perl crypto/modes/asm/ghashv8-armx.pl linux64 ghash.S
 // Only the AES-128/256 encrypt/decrypt kernels and the matching GHASH

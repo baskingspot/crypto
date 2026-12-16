@@ -3,7 +3,7 @@
 //
 // Written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
+// Changed for Zig from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90):
 // generated linux-aarch64/crypto/fipsmodule/p256-armv8-asm.S is checked in,
 // symbols are namespaced, PAC/BTI wrappers are removed, and CFI and a
 // non-executable-stack note are added. The arithmetic is otherwise unchanged.

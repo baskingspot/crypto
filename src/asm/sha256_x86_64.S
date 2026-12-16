@@ -1,9 +1,9 @@
 // Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
+// Written by Andy Polyakov, @dot-asm, initially for use in the OpenSSL project.
 //
-// Changed for Zig from OpenSSL 3.5.9:
+// Changed for Zig from OpenSSL 4.1.1:
 // sha256_block_data_order_shaext was generated from
 // crypto/sha/asm/sha512-x86_64.pl for GNU as. Only that kernel and the round
 // constants and byte-shuffle mask it uses are retained. Symbols and local

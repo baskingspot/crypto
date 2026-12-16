@@ -5,7 +5,7 @@
 // Original author: Tomasz Kantecki <tomasz.kantecki@intel.com>.
 // Based on Intel(R) Multi-Buffer Crypto for IPsec Library v1.1.
 //
-// Generated from OpenSSL 3.5.9 crypto/modes/asm/aes-gcm-avx512.pl with:
+// Generated from OpenSSL 4.1.1 crypto/modes/asm/aes-gcm-avx512.pl with:
 //   perl crypto/modes/asm/aes-gcm-avx512.pl elf aes-gcm-avx512.s
 // Entry points are namespaced and hidden, OpenSSL capability-vector dispatch is
 // removed (Zig performs CPUID/XCR0 dispatch), trailing whitespace is normalized,

@@ -1,10 +1,10 @@
-// Copyright 2016-2025 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2016-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
-// Distributed under OpenSSL Apache-2.0; upstream also offers CRYPTOGAMS.
+// Written by Andy Polyakov, @dot-asm, initially for use in the OpenSSL project.
+// Dual licensed under OpenSSL and CRYPTOGAMS; see https://github.com/dot-asm/cryptogams/.
 //
-// Generated from OpenSSL 3.5.9 crypto/poly1305/asm/poly1305-armv8.pl with:
+// Generated from OpenSSL 4.1.1 crypto/poly1305/asm/poly1305-armv8.pl with:
 //   perl crypto/poly1305/asm/poly1305-armv8.pl linux64 poly1305-armv8.s
 // Changed for Zig: retain scalar short-block support, the four-block radix-2^26
 // NEON pass, and both emit paths; namespace symbols/labels, remove capability
@@ -861,7 +861,7 @@ ASM_RODATA
 .align	5
 ASM_LOCAL(baskingspot_poly1305_Lzeros):
 .long	0,0,0,0,0,0,0,0
-.byte	80,111,108,121,49,51,48,53,32,102,111,114,32,65,82,77,118,56,44,32,67,82,89,80,84,79,71,65,77,83,32,98,121,32,60,97,112,112,114,111,64,111,112,101,110,115,115,108,46,111,114,103,62,0
+.byte	80,111,108,121,49,51,48,53,32,102,111,114,32,65,82,77,118,56,44,32,67,82,89,80,84,79,71,65,77,83,32,98,121,32,60,104,116,116,112,115,58,47,47,103,105,116,104,117,98,46,99,111,109,47,100,111,116,45,97,115,109,62,0
 .align	2
 .align	2
 

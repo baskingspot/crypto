@@ -1,10 +1,10 @@
-// Copyright 2016-2025 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2016-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
-// Distributed under OpenSSL Apache-2.0; upstream also offers CRYPTOGAMS.
+// Written by Andy Polyakov, @dot-asm, initially for use in the OpenSSL project.
+// Dual licensed under OpenSSL and CRYPTOGAMS; see https://github.com/dot-asm/cryptogams/.
 //
-// Generated from OpenSSL 3.5.9 crypto/chacha/asm/chacha-armv8.pl with:
+// Generated from OpenSSL 4.1.1 crypto/chacha/asm/chacha-armv8.pl with:
 //   perl crypto/chacha/asm/chacha-armv8.pl linux64 chacha-armv8.s
 // Changed for Zig: retain the scalar tail, 4+1 NEON tail, and 6+2 NEON
 // 512-byte core; namespace symbols/labels, remove dispatch and PAC/BTI, and

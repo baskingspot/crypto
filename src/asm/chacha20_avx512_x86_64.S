@@ -1,7 +1,7 @@
 // Copyright 2016-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Generated from OpenSSL 3.5.9 crypto/chacha/asm/chacha-x86_64.pl with:
+// Generated from OpenSSL 4.1.1 crypto/chacha/asm/chacha-x86_64.pl with:
 //   perl crypto/chacha/asm/chacha-x86_64.pl elf chacha-x86_64.s
 // Retain only baskingspot_chacha20_avx512 and baskingspot_chacha20_16x; namespace exported symbols.
 // Zig performs CPUID/XCR0 dispatch before entering this translation unit.

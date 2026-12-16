@@ -1,9 +1,9 @@
-// Copyright 2005-2016 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
+// Written by Andy Polyakov, @dot-asm, initially for use in the OpenSSL project.
 //
-// Changed for Zig from OpenSSL 3.5.9:
+// Changed for Zig from OpenSSL 4.1.1:
 // sha512_block_data_order_avx2 was generated from crypto/sha/asm/sha512-x86_64.pl
 // with $avx=2 for GNU as. Only that kernel and its round constants are retained.
 // Symbols and local labels are namespaced and dispatch/CET wrappers are removed.

@@ -6,7 +6,7 @@
 //! assembly is used on aarch64 (Linux and macOS) and x86_64 Linux; every other
 //! target keeps std's point multiplication.
 //!
-//! Derived from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988),
+//! Derived from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90),
 //! crypto/fipsmodule/ec/p256-nistz.c. The variable-point driver uses a signed
 //! five-bit window and a sixteen-entry table of Jacobian points. Its affine
 //! conversion uses the same P-256 inversion addition chain as the reference.

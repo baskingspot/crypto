@@ -1,7 +1,7 @@
-// Copyright 2022-2025 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2022-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Generated from OpenSSL 3.5.9 crypto/chacha/asm/chacha-armv8-sve.pl with:
+// Generated from OpenSSL 4.1.1 crypto/chacha/asm/chacha-armv8-sve.pl with:
 //   perl crypto/chacha/asm/chacha-armv8-sve.pl linux64 chacha-armv8-sve.s
 // Changed for Zig: retain only the SVE2 core, namespace symbols/labels, remove
 // capability dispatch and PAC/BTI, and add platform macros and CFI. The entry

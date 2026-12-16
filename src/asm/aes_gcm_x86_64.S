@@ -5,7 +5,7 @@
 //
 // Written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
 //
-// Changed for Zig from AWS-LC v5.14.0 (7821a7544c6dce1bb5fc927aa273d4ee7a536988):
+// Changed for Zig from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90):
 // generated assembly is checked in, symbols are namespaced, dispatch/CET
 // wrappers are removed, AES-192 and the SSSE3 key-schedule alternatives are
 // omitted. The AES-NI encrypt/decrypt kernels, hardware key expansion, and

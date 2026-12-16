@@ -1,7 +1,7 @@
 // Copyright 2016-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Generated from OpenSSL 3.5.9 crypto/poly1305/asm/poly1305-x86_64.pl with:
+// Generated from OpenSSL 4.1.1 crypto/poly1305/asm/poly1305-x86_64.pl with:
 //   perl crypto/poly1305/asm/poly1305-x86_64.pl elf poly1305-x86_64.s
 // Retain the base-2^64 init, AVX2 setup/tail, AVX512F blocks, and emit paths.
 // Remove OpenSSL capability-vector dispatch: Zig checks AVX2+AVX512F and XCR0 first.

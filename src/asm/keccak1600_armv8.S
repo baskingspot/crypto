@@ -1,7 +1,7 @@
-// Copyright 2017-2025 The OpenSSL Project Authors. All Rights Reserved.
+// Copyright 2017-2026 The OpenSSL Project Authors. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Generated from OpenSSL 3.5.9 crypto/sha/asm/keccak1600-armv8.pl.
+// Generated from OpenSSL 4.1.1 crypto/sha/asm/keccak1600-armv8.pl.
 // Only the scalar and ARMv8.2 SHA3 permutation entry points are retained;
 // symbols are namespaced and dispatch/PAC wrappers are removed. Local
 // modification: the scalar core zeroes its 16-byte offload slot before return.
