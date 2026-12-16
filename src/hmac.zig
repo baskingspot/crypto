@@ -85,30 +85,39 @@ pub fn Hmac(comptime Hash: type) type {
         outer: Pad.Value,
 
         pub fn init(key: []const u8) Self {
+            comptime assert(mac_length <= block_length);
+            comptime assert(block_length % 32 == 0);
+
             // RFC 2104 §2: a key longer than the block is hashed first.
-            var digest: [mac_length]u8 = undefined;
-            defer wipe(&digest);
-            const k = if (key.len > block_length) blk: {
-                Hash.hash(key, &digest, .{});
-                break :blk &digest;
-            } else key;
-
-            var pad: [block_length]u8 = @splat(0x36);
+            var pad: [block_length]u8 = @splat(0);
             defer wipe(&pad);
-            for (pad[0..k.len], k) |*p, b| p.* ^= b;
+            if (key.len > block_length) {
+                Hash.hash(key, pad[0..mac_length], .{});
+            } else {
+                @memcpy(pad[0..key.len], key);
+            }
 
-            var inner_h: Hash = .init(.{});
-            defer wipe(mem.asBytes(&inner_h));
-            inner_h.update(&pad);
-            const inner = Pad.capture(&inner_h);
+            xorPad(&pad, 0x36);
+            var h: Hash = .init(.{});
+            defer wipe(mem.asBytes(&h));
+            h.update(&pad);
+            const inner = Pad.capture(&h);
 
-            for (&pad) |*p| p.* ^= 0x36 ^ 0x5c;
-            var outer_h: Hash = .init(.{});
-            defer wipe(mem.asBytes(&outer_h));
-            outer_h.update(&pad);
-            const outer = Pad.capture(&outer_h);
+            xorPad(&pad, 0x36 ^ 0x5c);
+            h = .init(.{});
+            h.update(&pad);
+            const outer = Pad.capture(&h);
 
             return .{ .inner = inner, .outer = outer };
+        }
+
+        inline fn xorPad(pad: *[block_length]u8, mask: u8) void {
+            const Vec = @Vector(32, u8);
+            const vmask: Vec = @splat(mask);
+            inline for (0..block_length / 32) |i| {
+                const chunk = pad[i * 32 ..][0..32];
+                chunk.* = @as(Vec, chunk.*) ^ vmask;
+            }
         }
 
         /// Reconstruct the inner `Hash` streaming state positioned after the
