@@ -352,6 +352,7 @@ pub fn build(b: *Build) void {
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
+            .strip = optimize != .debug,
             .link_libc = false,
             .imports = &.{
                 .{ .name = "crypto", .module = scute_crypto_mod },
