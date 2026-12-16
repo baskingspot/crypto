@@ -102,6 +102,25 @@ pub const AeadContext = struct {
             );
     }
 };
+
+/// Directional wrappers over the one-shot `EVP_AEAD_CTX` handle. The handle
+/// already carries one key and supports both seal and open, so the wrapper
+/// adds no storage and only makes mixing the two directions a compile error.
+pub const AeadEncryptContext = struct {
+    inner: AeadContext,
+};
+
+pub const AeadDecryptContext = struct {
+    inner: AeadContext,
+};
+
+comptime {
+    if (@sizeOf(AeadEncryptContext) != @sizeOf(AeadContext))
+        @compileError("AeadEncryptContext must not add storage over AeadContext");
+    if (@sizeOf(AeadDecryptContext) != @sizeOf(AeadContext))
+        @compileError("AeadDecryptContext must not add storage over AeadContext");
+}
+
 pub const aead_tag_len = compat.aead_tag_len;
 pub const aead_nonce_len = compat.aead_nonce_len;
 
@@ -196,4 +215,70 @@ pub fn aeadDecrypt(
         ad.ptr,
         ad.len,
     ) != 1) return error.AuthenticationFailed;
+}
+
+// The directional wrappers delegate to the bidirectional entry points, which
+// own the single `errqEnter`/`errqExit` pair; no guard is added here.
+pub fn aeadEncryptInitInto(
+    ctx: *AeadEncryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    return aeadInitInto(&ctx.inner, suite, key_bytes);
+}
+
+pub fn aeadEncryptInit(
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!AeadEncryptContext {
+    var ctx: AeadEncryptContext = undefined;
+    try aeadEncryptInitInto(&ctx, suite, key_bytes);
+    return ctx;
+}
+
+pub fn aeadEncryptDeinit(ctx: *AeadEncryptContext) void {
+    aeadDeinit(&ctx.inner);
+}
+
+pub fn aeadEncryptOnly(
+    ctx: *AeadEncryptContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    return aeadEncrypt(&ctx.inner, ciphertext, tag, plaintext, ad, npub);
+}
+
+pub fn aeadDecryptInitInto(
+    ctx: *AeadDecryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    return aeadInitInto(&ctx.inner, suite, key_bytes);
+}
+
+pub fn aeadDecryptInit(
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!AeadDecryptContext {
+    var ctx: AeadDecryptContext = undefined;
+    try aeadDecryptInitInto(&ctx, suite, key_bytes);
+    return ctx;
+}
+
+pub fn aeadDecryptDeinit(ctx: *AeadDecryptContext) void {
+    aeadDeinit(&ctx.inner);
+}
+
+pub fn aeadDecryptOnly(
+    ctx: *AeadDecryptContext,
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: *const [aead_tag_len]u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    return aeadDecrypt(&ctx.inner, plaintext, ciphertext, tag, ad, npub);
 }

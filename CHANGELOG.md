@@ -7,6 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `crypto.aead.EncryptContext` and `crypto.aead.DecryptContext` provide unidirectional AEAD handles (`init`, `initInto`, `deinit`, and `encrypt` or `decrypt`), so OpenSSL allocates one `EVP_CIPHER_CTX` per handle instead of two (#60).
 - `crypto.hmac` provides prekeyed `Hmac(Hash)` plus `HmacSha256` and `HmacSha384` over `crypto.sha2`, with multi-part `mac`, one-shot `create`, `mac2`/`macSlices`/`createSlices`, and `secureZero`/`clear` (#58).
 - `scute` is installed as a native command-line binary from `src/main.zig`; `zig build` installs it to `zig-out/bin/scute`, and the Nix package is `nix run .#scute`. It always links the native backend, ignores `-Dcrypto`, and is static and libc-free on Linux; `scute-openssl` is removed.
 - `scute` adds `key-encode`, public-key/DER/`--raw` inspection in `key-inspect`, file-based key and input options, deterministic `--seed` key generation, RSA PKCS#1 v1.5 verification, HKDF-SHA512, `dgst --hmac-file`, and `scute speed --json`.

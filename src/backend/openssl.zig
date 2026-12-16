@@ -807,9 +807,24 @@ pub const AeadError = error{
     AeadEncryptFailed,
 };
 
+/// One unidirectional encrypt handle: a single `EVP_CIPHER_CTX` configured
+/// with the cipher, key, and AEAD IV length. Unidirectional traffic keys
+/// (TLS 1.3, QUIC) never need the decrypt half.
+pub const AeadEncryptContext = struct {
+    ctx: *c.EVP_CIPHER_CTX,
+};
+
+/// One unidirectional decrypt handle: a single `EVP_CIPHER_CTX` configured
+/// with the cipher, key, and AEAD IV length.
+pub const AeadDecryptContext = struct {
+    ctx: *c.EVP_CIPHER_CTX,
+};
+
+/// Bidirectional handle composed from the two directional halves. Both
+/// directions share every OpenSSL call path with the directional contexts.
 pub const AeadContext = struct {
-    enc: *c.EVP_CIPHER_CTX,
-    dec: *c.EVP_CIPHER_CTX,
+    enc: AeadEncryptContext,
+    dec: AeadDecryptContext,
 };
 
 pub const aead_tag_len = 16;
@@ -823,33 +838,163 @@ fn aeadCipher(suite: AeadAlgorithm) *const c.EVP_CIPHER {
     } orelse unreachable;
 }
 
-pub fn aeadInitInto(ctx: *AeadContext, suite: AeadAlgorithm, key_bytes: []const u8) AeadError!void {
-    errqEnter();
-    defer errqExit();
+fn aeadCipherForKey(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!*const c.EVP_CIPHER {
     const cipher = aeadCipher(suite);
     const key_len: usize = @intCast(c.EVP_CIPHER_key_length(cipher));
     if (key_bytes.len != key_len) return error.AeadSetupFailed;
+    return cipher;
+}
 
+// The init and operation helpers below are unguarded: each public wrapper is
+// an outermost entry point and owns the `errqEnter`/`errqExit` pair, so a
+// nested mark/pop must not appear here (see the hygiene notes above).
+fn aeadEncryptInitImpl(
+    ctx: *AeadEncryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    const cipher = try aeadCipherForKey(suite, key_bytes);
     const enc = c.EVP_CIPHER_CTX_new() orelse return error.AeadSetupFailed;
     errdefer c.EVP_CIPHER_CTX_free(enc);
-    const dec = c.EVP_CIPHER_CTX_new() orelse return error.AeadSetupFailed;
-    errdefer c.EVP_CIPHER_CTX_free(dec);
-
     if (c.EVP_EncryptInit_ex(enc, cipher, null, null, null) != 1)
         return error.AeadSetupFailed;
     if (c.EVP_CIPHER_CTX_ctrl(enc, c.EVP_CTRL_AEAD_SET_IVLEN, aead_nonce_len, null) != 1)
         return error.AeadSetupFailed;
     if (c.EVP_EncryptInit_ex(enc, null, null, key_bytes.ptr, null) != 1)
         return error.AeadSetupFailed;
+    ctx.* = .{ .ctx = enc };
+}
 
+fn aeadDecryptInitImpl(
+    ctx: *AeadDecryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    const cipher = try aeadCipherForKey(suite, key_bytes);
+    const dec = c.EVP_CIPHER_CTX_new() orelse return error.AeadSetupFailed;
+    errdefer c.EVP_CIPHER_CTX_free(dec);
     if (c.EVP_DecryptInit_ex(dec, cipher, null, null, null) != 1)
         return error.AeadSetupFailed;
     if (c.EVP_CIPHER_CTX_ctrl(dec, c.EVP_CTRL_AEAD_SET_IVLEN, aead_nonce_len, null) != 1)
         return error.AeadSetupFailed;
     if (c.EVP_DecryptInit_ex(dec, null, null, key_bytes.ptr, null) != 1)
         return error.AeadSetupFailed;
+    ctx.* = .{ .ctx = dec };
+}
 
-    ctx.* = .{ .enc = enc, .dec = dec };
+fn aeadEncryptImpl(
+    ctx: *AeadEncryptContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    var len: c_int = 0;
+    var out_len: c_int = 0;
+    if (c.EVP_EncryptInit_ex(ctx.ctx, null, null, null, npub) != 1)
+        return error.AeadEncryptFailed;
+    if (c.EVP_EncryptUpdate(ctx.ctx, null, &len, ad.ptr, @intCast(ad.len)) != 1)
+        return error.AeadEncryptFailed;
+    if (c.EVP_EncryptUpdate(
+        ctx.ctx,
+        ciphertext.ptr,
+        &len,
+        plaintext.ptr,
+        @intCast(plaintext.len),
+    ) != 1) return error.AeadEncryptFailed;
+    out_len += len;
+    if (c.EVP_EncryptFinal_ex(
+        ctx.ctx,
+        ciphertext.ptr + @as(usize, @intCast(out_len)),
+        &len,
+    ) != 1) return error.AeadEncryptFailed;
+    if (c.EVP_CIPHER_CTX_ctrl(ctx.ctx, c.EVP_CTRL_AEAD_GET_TAG, aead_tag_len, tag) != 1)
+        return error.AeadEncryptFailed;
+}
+
+fn aeadDecryptImpl(
+    ctx: *AeadDecryptContext,
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: *const [aead_tag_len]u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    // EVP_DecryptUpdate writes unauthenticated plaintext before the tag check.
+    errdefer std.crypto.secureZero(u8, plaintext);
+    var len: c_int = 0;
+    var out_len: c_int = 0;
+    if (c.EVP_DecryptInit_ex(ctx.ctx, null, null, null, npub) != 1)
+        return error.AuthenticationFailed;
+    if (c.EVP_DecryptUpdate(ctx.ctx, null, &len, ad.ptr, @intCast(ad.len)) != 1)
+        return error.AuthenticationFailed;
+    if (c.EVP_DecryptUpdate(
+        ctx.ctx,
+        plaintext.ptr,
+        &len,
+        ciphertext.ptr,
+        @intCast(ciphertext.len),
+    ) != 1) return error.AuthenticationFailed;
+    out_len += len;
+    if (c.EVP_CIPHER_CTX_ctrl(
+        ctx.ctx,
+        c.EVP_CTRL_AEAD_SET_TAG,
+        aead_tag_len,
+        // OpenSSL's control API takes a mutable pointer, but SET_TAG reads it.
+        @constCast(tag),
+    ) != 1) return error.AuthenticationFailed;
+    if (c.EVP_DecryptFinal_ex(
+        ctx.ctx,
+        plaintext.ptr + @as(usize, @intCast(out_len)),
+        &len,
+    ) != 1) return error.AuthenticationFailed;
+}
+
+pub fn aeadEncryptInitInto(
+    ctx: *AeadEncryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    errqEnter();
+    defer errqExit();
+    return aeadEncryptInitImpl(ctx, suite, key_bytes);
+}
+
+pub fn aeadEncryptInit(
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!AeadEncryptContext {
+    var ctx: AeadEncryptContext = undefined;
+    try aeadEncryptInitInto(&ctx, suite, key_bytes);
+    return ctx;
+}
+
+pub fn aeadDecryptInitInto(
+    ctx: *AeadDecryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    errqEnter();
+    defer errqExit();
+    return aeadDecryptInitImpl(ctx, suite, key_bytes);
+}
+
+pub fn aeadDecryptInit(
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!AeadDecryptContext {
+    var ctx: AeadDecryptContext = undefined;
+    try aeadDecryptInitInto(&ctx, suite, key_bytes);
+    return ctx;
+}
+
+pub fn aeadInitInto(ctx: *AeadContext, suite: AeadAlgorithm, key_bytes: []const u8) AeadError!void {
+    errqEnter();
+    defer errqExit();
+    try aeadEncryptInitImpl(&ctx.enc, suite, key_bytes);
+    errdefer aeadEncryptDeinit(&ctx.enc);
+    try aeadDecryptInitImpl(&ctx.dec, suite, key_bytes);
 }
 
 pub fn aeadInit(suite: AeadAlgorithm, key_bytes: []const u8) AeadError!AeadContext {
@@ -873,9 +1018,19 @@ test "OpenSSL AEAD initialization rejects wrong key length" {
     } else return error.SkipZigTest;
 }
 
+pub fn aeadEncryptDeinit(ctx: *AeadEncryptContext) void {
+    c.EVP_CIPHER_CTX_free(ctx.ctx);
+    ctx.* = undefined;
+}
+
+pub fn aeadDecryptDeinit(ctx: *AeadDecryptContext) void {
+    c.EVP_CIPHER_CTX_free(ctx.ctx);
+    ctx.* = undefined;
+}
+
 pub fn aeadDeinit(ctx: *AeadContext) void {
-    c.EVP_CIPHER_CTX_free(ctx.enc);
-    c.EVP_CIPHER_CTX_free(ctx.dec);
+    aeadEncryptDeinit(&ctx.enc);
+    aeadDecryptDeinit(&ctx.dec);
     ctx.* = undefined;
 }
 
@@ -889,24 +1044,20 @@ pub fn aeadEncrypt(
 ) AeadError!void {
     errqEnter();
     defer errqExit();
-    var len: c_int = 0;
-    var out_len: c_int = 0;
-    if (c.EVP_EncryptInit_ex(ctx.enc, null, null, null, npub) != 1)
-        return error.AeadEncryptFailed;
-    if (c.EVP_EncryptUpdate(ctx.enc, null, &len, ad.ptr, @intCast(ad.len)) != 1)
-        return error.AeadEncryptFailed;
-    if (c.EVP_EncryptUpdate(
-        ctx.enc,
-        ciphertext.ptr,
-        &len,
-        plaintext.ptr,
-        @intCast(plaintext.len),
-    ) != 1) return error.AeadEncryptFailed;
-    out_len += len;
-    if (c.EVP_EncryptFinal_ex(ctx.enc, ciphertext.ptr + @as(usize, @intCast(out_len)), &len) != 1)
-        return error.AeadEncryptFailed;
-    if (c.EVP_CIPHER_CTX_ctrl(ctx.enc, c.EVP_CTRL_AEAD_GET_TAG, aead_tag_len, tag) != 1)
-        return error.AeadEncryptFailed;
+    return aeadEncryptImpl(&ctx.enc, ciphertext, tag, plaintext, ad, npub);
+}
+
+pub fn aeadEncryptOnly(
+    ctx: *AeadEncryptContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    errqEnter();
+    defer errqExit();
+    return aeadEncryptImpl(ctx, ciphertext, tag, plaintext, ad, npub);
 }
 
 pub fn aeadDecrypt(
@@ -919,31 +1070,20 @@ pub fn aeadDecrypt(
 ) AeadError!void {
     errqEnter();
     defer errqExit();
-    // EVP_DecryptUpdate writes unauthenticated plaintext before the tag check.
-    errdefer std.crypto.secureZero(u8, plaintext);
-    var len: c_int = 0;
-    var out_len: c_int = 0;
-    if (c.EVP_DecryptInit_ex(ctx.dec, null, null, null, npub) != 1)
-        return error.AuthenticationFailed;
-    if (c.EVP_DecryptUpdate(ctx.dec, null, &len, ad.ptr, @intCast(ad.len)) != 1)
-        return error.AuthenticationFailed;
-    if (c.EVP_DecryptUpdate(
-        ctx.dec,
-        plaintext.ptr,
-        &len,
-        ciphertext.ptr,
-        @intCast(ciphertext.len),
-    ) != 1) return error.AuthenticationFailed;
-    out_len += len;
-    if (c.EVP_CIPHER_CTX_ctrl(
-        ctx.dec,
-        c.EVP_CTRL_AEAD_SET_TAG,
-        aead_tag_len,
-        // OpenSSL's control API takes a mutable pointer, but SET_TAG reads it.
-        @constCast(tag),
-    ) != 1) return error.AuthenticationFailed;
-    if (c.EVP_DecryptFinal_ex(ctx.dec, plaintext.ptr + @as(usize, @intCast(out_len)), &len) != 1)
-        return error.AuthenticationFailed;
+    return aeadDecryptImpl(&ctx.dec, plaintext, ciphertext, tag, ad, npub);
+}
+
+pub fn aeadDecryptOnly(
+    ctx: *AeadDecryptContext,
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: *const [aead_tag_len]u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    errqEnter();
+    defer errqExit();
+    return aeadDecryptImpl(ctx, plaintext, ciphertext, tag, ad, npub);
 }
 
 pub const SignatureError = sign_impl.SignatureError;

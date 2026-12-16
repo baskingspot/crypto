@@ -284,6 +284,18 @@ pub const aead = struct {
     pub const Tag = [tag_len]u8;
     pub const Nonce = [nonce_len]u8;
 
+    /// Shared facade validation for one AEAD call: equal output and input
+    /// lengths, the 32-bit counter bound, the libcrypto `c_int` AAD bound,
+    /// and partial overlap. Exact in-place aliasing is allowed.
+    fn checkSlices(output: []const u8, input: []const u8, ad: []const u8) Error!void {
+        if (output.len != input.len) return error.InputOutputLengthMismatch;
+        if (output.len > max_message_len) return error.MessageTooLong;
+        // libcrypto lanes narrow the AAD length to c_int as well.
+        if (ad.len > max_message_len) return error.MessageTooLong;
+        if (input.ptr != output.ptr and slicesOverlap(input, output))
+            return error.InputAliasesOutput;
+    }
+
     pub inline fn init(suite: AeadAlgorithm, key_bytes: []const u8) Error!Context {
         return Impl.aeadInit(suite, key_bytes);
     }
@@ -307,12 +319,7 @@ pub const aead = struct {
         ad: []const u8,
         npub: *const Nonce,
     ) Error!void {
-        if (ciphertext.len != plaintext.len) return error.InputOutputLengthMismatch;
-        if (ciphertext.len > max_message_len) return error.MessageTooLong;
-        // libcrypto lanes narrow the AAD length to c_int as well.
-        if (ad.len > max_message_len) return error.MessageTooLong;
-        if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
-            return error.InputAliasesOutput;
+        try checkSlices(ciphertext, plaintext, ad);
         return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
     }
 
@@ -324,13 +331,85 @@ pub const aead = struct {
         ad: []const u8,
         npub: *const Nonce,
     ) Error!void {
-        if (plaintext.len != ciphertext.len) return error.InputOutputLengthMismatch;
-        if (plaintext.len > max_message_len) return error.MessageTooLong;
-        if (ad.len > max_message_len) return error.MessageTooLong;
-        if (plaintext.ptr != ciphertext.ptr and slicesOverlap(plaintext, ciphertext))
-            return error.InputAliasesOutput;
+        try checkSlices(plaintext, ciphertext, ad);
         return Impl.aeadDecrypt(ctx, plaintext, ciphertext, tag, ad, npub);
     }
+
+    /// A unidirectional encrypt context. OpenSSL allocates a single
+    /// `EVP_CIPHER_CTX`; AWS-LC, BoringSSL, and native wrap the same context
+    /// storage as `Context`.
+    pub const EncryptContext = struct {
+        inner: Impl.AeadEncryptContext,
+
+        pub inline fn init(suite: AeadAlgorithm, key_bytes: []const u8) Error!EncryptContext {
+            return .{ .inner = try Impl.aeadEncryptInit(suite, key_bytes) };
+        }
+
+        /// Initialise caller-owned encrypt context storage in place, avoiding
+        /// a by-value copy of the expanded key schedule and tables.
+        pub inline fn initInto(
+            self: *EncryptContext,
+            suite: AeadAlgorithm,
+            key_bytes: []const u8,
+        ) Error!void {
+            return Impl.aeadEncryptInitInto(&self.inner, suite, key_bytes);
+        }
+
+        pub inline fn deinit(self: *EncryptContext) void {
+            Impl.aeadEncryptDeinit(&self.inner);
+            self.* = undefined;
+        }
+
+        pub inline fn encrypt(
+            self: *EncryptContext,
+            ciphertext: []u8,
+            tag: *Tag,
+            plaintext: []const u8,
+            ad: []const u8,
+            npub: *const Nonce,
+        ) Error!void {
+            try checkSlices(ciphertext, plaintext, ad);
+            return Impl.aeadEncryptOnly(&self.inner, ciphertext, tag, plaintext, ad, npub);
+        }
+    };
+
+    /// A unidirectional decrypt context. OpenSSL allocates a single
+    /// `EVP_CIPHER_CTX`; AWS-LC, BoringSSL, and native wrap the same context
+    /// storage as `Context`. Authentication failure zeroes the output.
+    pub const DecryptContext = struct {
+        inner: Impl.AeadDecryptContext,
+
+        pub inline fn init(suite: AeadAlgorithm, key_bytes: []const u8) Error!DecryptContext {
+            return .{ .inner = try Impl.aeadDecryptInit(suite, key_bytes) };
+        }
+
+        /// Initialise caller-owned decrypt context storage in place, avoiding
+        /// a by-value copy of the expanded key schedule and tables.
+        pub inline fn initInto(
+            self: *DecryptContext,
+            suite: AeadAlgorithm,
+            key_bytes: []const u8,
+        ) Error!void {
+            return Impl.aeadDecryptInitInto(&self.inner, suite, key_bytes);
+        }
+
+        pub inline fn deinit(self: *DecryptContext) void {
+            Impl.aeadDecryptDeinit(&self.inner);
+            self.* = undefined;
+        }
+
+        pub inline fn decrypt(
+            self: *DecryptContext,
+            plaintext: []u8,
+            ciphertext: []const u8,
+            tag: *const Tag,
+            ad: []const u8,
+            npub: *const Nonce,
+        ) Error!void {
+            try checkSlices(plaintext, ciphertext, ad);
+            return Impl.aeadDecryptOnly(&self.inner, plaintext, ciphertext, tag, ad, npub);
+        }
+    };
 };
 
 pub const sign = struct {
@@ -694,6 +773,14 @@ test "aws-lc aead deinit clears inline context" {
     backend_aws_lc.aeadDeinit(&ctx);
 
     for (mem.asBytes(&ctx)) |byte| try testing.expectEqual(@as(u8, 0), byte);
+
+    var enc = try backend_aws_lc.aeadEncryptInit(.aes_128_gcm, &key);
+    backend_aws_lc.aeadEncryptDeinit(&enc);
+    for (mem.asBytes(&enc)) |byte| try testing.expectEqual(@as(u8, 0), byte);
+
+    var dec = try backend_aws_lc.aeadDecryptInit(.aes_128_gcm, &key);
+    backend_aws_lc.aeadDecryptDeinit(&dec);
+    for (mem.asBytes(&dec)) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }
 
 test "primitive availability follows the active provider" {

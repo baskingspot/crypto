@@ -418,3 +418,212 @@ test "backend.aead: partial overlap on encrypt is rejected" {
         backend.aead.encrypt(&ctx, buffer[1..17], &tag, buffer[0..16], "", &nonce),
     );
 }
+
+// ---------------------------------------------------------------------------
+// AEAD — directional EncryptContext / DecryptContext (#60)
+// ---------------------------------------------------------------------------
+
+// RFC 8446 §5.2 — a unidirectional handle carries one key and one direction.
+test "backend.aead: directional contexts round-trip every advertised suite" {
+    inline for (types.aead_algorithms) |suite| {
+        if (comptime !backend.supportsAlg(suite)) continue;
+        const key_bytes: [suite.keyLen()]u8 = @splat(0xab);
+        const nonce: [backend.aead.nonce_len]u8 = @splat(0xcd);
+        const ad = "tls-record-header";
+        const plaintext = "backend-aead-directional-contract";
+
+        var enc = try backend.aead.EncryptContext.init(suite, &key_bytes);
+        defer enc.deinit();
+        var dec = try backend.aead.DecryptContext.init(suite, &key_bytes);
+        defer dec.deinit();
+
+        var ciphertext: [plaintext.len]u8 = undefined;
+        var tag: [backend.aead.tag_len]u8 = undefined;
+        try enc.encrypt(&ciphertext, &tag, plaintext, ad, &nonce);
+
+        var decrypted: [plaintext.len]u8 = undefined;
+        try dec.decrypt(&decrypted, &ciphertext, &tag, ad, &nonce);
+        try testing.expectEqualSlices(u8, plaintext, &decrypted);
+    }
+}
+
+// Caller-owned directional storage takes the same in-place init path.
+test "backend.aead: directional initInto round-trips every advertised suite" {
+    inline for (types.aead_algorithms) |suite| {
+        if (comptime !backend.supportsAlg(suite)) continue;
+        const key_bytes: [suite.keyLen()]u8 = @splat(0xab);
+        const nonce: [backend.aead.nonce_len]u8 = @splat(0xcd);
+        const ad = "tls-record-header";
+        const plaintext = "backend-aead-directional-init-into";
+
+        var enc: backend.aead.EncryptContext = undefined;
+        try enc.initInto(suite, &key_bytes);
+        defer enc.deinit();
+        var dec: backend.aead.DecryptContext = undefined;
+        try dec.initInto(suite, &key_bytes);
+        defer dec.deinit();
+
+        var ciphertext: [plaintext.len]u8 = undefined;
+        var tag: [backend.aead.tag_len]u8 = undefined;
+        try enc.encrypt(&ciphertext, &tag, plaintext, ad, &nonce);
+
+        var decrypted: [plaintext.len]u8 = undefined;
+        try dec.decrypt(&decrypted, &ciphertext, &tag, ad, &nonce);
+        try testing.expectEqualSlices(u8, plaintext, &decrypted);
+    }
+}
+
+// RFC 8446 §5.2 — tampered ciphertext or tag fails and clears the whole output.
+test "backend.aead: directional decrypt rejects tampering and zeros output" {
+    inline for (types.aead_algorithms) |suite| {
+        if (comptime !backend.supportsAlg(suite)) continue;
+        const key_bytes: [suite.keyLen()]u8 = @splat(0xab);
+        const nonce: [backend.aead.nonce_len]u8 = @splat(0xcd);
+        const ad = "tls-record-header";
+        const plaintext = "backend-aead-directional-tamper";
+
+        var enc = try backend.aead.EncryptContext.init(suite, &key_bytes);
+        defer enc.deinit();
+        var dec = try backend.aead.DecryptContext.init(suite, &key_bytes);
+        defer dec.deinit();
+
+        var ciphertext: [plaintext.len]u8 = undefined;
+        var tag: [backend.aead.tag_len]u8 = undefined;
+        try enc.encrypt(&ciphertext, &tag, plaintext, ad, &nonce);
+
+        var broken_ciphertext = ciphertext;
+        broken_ciphertext[0] ^= 0xff;
+        var decrypted: [plaintext.len]u8 = @splat(0xa5);
+        try testing.expectError(
+            error.AuthenticationFailed,
+            dec.decrypt(&decrypted, &broken_ciphertext, &tag, ad, &nonce),
+        );
+        try expectZeroBytes(&decrypted);
+
+        tag[0] ^= 0xff;
+        decrypted = @splat(0xa5);
+        try testing.expectError(
+            error.AuthenticationFailed,
+            dec.decrypt(&decrypted, &ciphertext, &tag, ad, &nonce),
+        );
+        try expectZeroBytes(&decrypted);
+    }
+}
+
+// RFC 8446 §5.2 — exact in-place operation is a supported record-buffer shape.
+test "backend.aead: directional contexts support in-place encrypt and decrypt" {
+    inline for (types.aead_algorithms) |suite| {
+        if (comptime !backend.supportsAlg(suite)) continue;
+        const key_bytes: [suite.keyLen()]u8 = @splat(0xab);
+        const nonce: [backend.aead.nonce_len]u8 = @splat(0xcd);
+        const ad = "tls-record-header";
+        const source = "backend-aead-directional-in-place";
+
+        var enc = try backend.aead.EncryptContext.init(suite, &key_bytes);
+        defer enc.deinit();
+        var dec = try backend.aead.DecryptContext.init(suite, &key_bytes);
+        defer dec.deinit();
+
+        var buf: [source.len]u8 = undefined;
+        @memcpy(buf[0..], source);
+        var tag: [backend.aead.tag_len]u8 = undefined;
+        try enc.encrypt(&buf, &tag, &buf, ad, &nonce);
+        try dec.decrypt(&buf, &buf, &tag, ad, &nonce);
+        try testing.expectEqualSlices(u8, source, &buf);
+    }
+}
+
+// Directional contexts share the bidirectional facade validation: length
+// equality, the 32-bit and c_int bounds, partial overlap, and key length.
+test "backend.aead: directional contexts validate lengths, bounds, and aliasing" {
+    const key: [16]u8 = @splat(0x42);
+    const nonce: [12]u8 = @splat(0x24);
+    const plaintext: [16]u8 = @splat(0x11);
+
+    const wrong_key: [1]u8 = @splat(0);
+    try testing.expectError(
+        error.AeadSetupFailed,
+        backend.aead.EncryptContext.init(.aes_256_gcm, &wrong_key),
+    );
+    try testing.expectError(
+        error.AeadSetupFailed,
+        backend.aead.DecryptContext.init(.aes_256_gcm, &wrong_key),
+    );
+
+    var enc = try backend.aead.EncryptContext.init(.aes_128_gcm, &key);
+    defer enc.deinit();
+    var dec = try backend.aead.DecryptContext.init(.aes_128_gcm, &key);
+    defer dec.deinit();
+
+    var short: [15]u8 = undefined;
+    var tag: [16]u8 = undefined;
+    try testing.expectError(
+        error.InputOutputLengthMismatch,
+        enc.encrypt(&short, &tag, &plaintext, "", &nonce),
+    );
+    try testing.expectError(
+        error.InputOutputLengthMismatch,
+        dec.decrypt(&short, &plaintext, &tag, "", &nonce),
+    );
+
+    var buffer: [32]u8 = @splat(0x11);
+    try testing.expectError(
+        error.InputAliasesOutput,
+        enc.encrypt(buffer[1..17], &tag, buffer[0..16], "", &nonce),
+    );
+
+    var ciphertext: [16]u8 = undefined;
+    try enc.encrypt(&ciphertext, &tag, &plaintext, "", &nonce);
+    var storage: [17]u8 = undefined;
+    @memcpy(storage[0..16], &ciphertext);
+    try testing.expectError(
+        error.InputAliasesOutput,
+        dec.decrypt(storage[1..17], storage[0..16], &tag, "", &nonce),
+    );
+
+    const huge = std.math.maxInt(c_int) + 1;
+    const huge_ad = @as([*]const u8, @ptrFromInt(@alignOf(u8)))[0..huge];
+    try testing.expectError(
+        error.MessageTooLong,
+        enc.encrypt(&ciphertext, &tag, &plaintext, huge_ad, &nonce),
+    );
+    try testing.expectError(
+        error.MessageTooLong,
+        dec.decrypt(&ciphertext, &plaintext, &tag, huge_ad, &nonce),
+    );
+
+    const huge_out: []u8 = @as([*]u8, @ptrFromInt(@alignOf(u8)))[0..huge];
+    const huge_in: []const u8 = @as([*]const u8, @ptrFromInt(@alignOf(u8)))[0..huge];
+    try testing.expectError(
+        error.MessageTooLong,
+        enc.encrypt(huge_out, &tag, huge_in, "", &nonce),
+    );
+    try testing.expectError(
+        error.MessageTooLong,
+        dec.decrypt(huge_out, huge_in, &tag, "", &nonce),
+    );
+}
+
+// #60 — OpenSSL directional handles hold one `EVP_CIPHER_CTX` pointer (8 B)
+// instead of the bidirectional pair (16 B). AWS-LC/BoringSSL (`EVP_AEAD_CTX`)
+// and native share one handle across directions, so the distinct wrapper types
+// add no storage over `Context`.
+test "backend.aead: directional context size matches active backend" {
+    const pointer_size = @sizeOf(*anyopaque);
+    switch (backend.active) {
+        .openssl, .@"openssl-approved" => {
+            try testing.expectEqual(pointer_size, @sizeOf(backend.aead.EncryptContext));
+            try testing.expectEqual(pointer_size, @sizeOf(backend.aead.DecryptContext));
+        },
+        .native, .@"aws-lc", .@"aws-lc-approved", .boringssl => {
+            try testing.expectEqual(
+                @sizeOf(backend.aead.Context),
+                @sizeOf(backend.aead.EncryptContext),
+            );
+            try testing.expectEqual(
+                @sizeOf(backend.aead.Context),
+                @sizeOf(backend.aead.DecryptContext),
+            );
+        },
+    }
+}

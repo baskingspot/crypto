@@ -291,6 +291,8 @@ pub const p384SharedSecretDerive = compat.p384SharedSecretDerive;
 
 pub const AeadError = common.AeadError;
 pub const AeadContext = common.AeadContext;
+pub const AeadEncryptContext = common.AeadEncryptContext;
+pub const AeadDecryptContext = common.AeadDecryptContext;
 pub const aead_tag_len = common.aead_tag_len;
 pub const aead_nonce_len = common.aead_nonce_len;
 pub const aeadInit = common.aeadInit;
@@ -298,6 +300,14 @@ pub const aeadInitInto = common.aeadInitInto;
 pub const aeadDeinit = common.aeadDeinit;
 pub const aeadEncrypt = common.aeadEncrypt;
 pub const aeadDecrypt = common.aeadDecrypt;
+pub const aeadEncryptInit = common.aeadEncryptInit;
+pub const aeadEncryptInitInto = common.aeadEncryptInitInto;
+pub const aeadEncryptDeinit = common.aeadEncryptDeinit;
+pub const aeadEncryptOnly = common.aeadEncryptOnly;
+pub const aeadDecryptInit = common.aeadDecryptInit;
+pub const aeadDecryptInitInto = common.aeadDecryptInitInto;
+pub const aeadDecryptDeinit = common.aeadDecryptDeinit;
+pub const aeadDecryptOnly = common.aeadDecryptOnly;
 
 pub const SignatureError = compat.SignatureError;
 pub const SignError = compat.SignError;

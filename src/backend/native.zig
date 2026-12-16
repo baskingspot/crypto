@@ -160,6 +160,25 @@ pub const AeadContext = struct {
     x86_key: if (aes_gcm_x86_64.compiled) ?aes_gcm_x86_64.CachedKey else void,
 };
 
+/// Directional wrappers over the shared native context. One key and one
+/// cached AES schedule serve both directions, so each wrapper is
+/// layout-identical to `AeadContext`; the distinct types keep an encrypt
+/// handle from being passed where a decrypt handle is required.
+pub const AeadEncryptContext = struct {
+    inner: AeadContext,
+};
+
+pub const AeadDecryptContext = struct {
+    inner: AeadContext,
+};
+
+comptime {
+    if (@sizeOf(AeadEncryptContext) != @sizeOf(AeadContext))
+        @compileError("AeadEncryptContext must not add storage over AeadContext");
+    if (@sizeOf(AeadDecryptContext) != @sizeOf(AeadContext))
+        @compileError("AeadDecryptContext must not add storage over AeadContext");
+}
+
 pub const aead_tag_len = 16;
 pub const aead_nonce_len = 12;
 
@@ -365,6 +384,70 @@ pub fn aeadDecrypt(
     } catch |err| switch (err) {
         error.AuthenticationFailed => return error.AuthenticationFailed,
     };
+}
+
+pub fn aeadEncryptInitInto(
+    ctx: *AeadEncryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    return aeadInitInto(&ctx.inner, suite, key_bytes);
+}
+
+pub fn aeadEncryptInit(
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!AeadEncryptContext {
+    var ctx: AeadEncryptContext = undefined;
+    try aeadEncryptInitInto(&ctx, suite, key_bytes);
+    return ctx;
+}
+
+pub fn aeadEncryptDeinit(ctx: *AeadEncryptContext) void {
+    aeadDeinit(&ctx.inner);
+}
+
+pub fn aeadEncryptOnly(
+    ctx: *AeadEncryptContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    return aeadEncrypt(&ctx.inner, ciphertext, tag, plaintext, ad, npub);
+}
+
+pub fn aeadDecryptInitInto(
+    ctx: *AeadDecryptContext,
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!void {
+    return aeadInitInto(&ctx.inner, suite, key_bytes);
+}
+
+pub fn aeadDecryptInit(
+    suite: AeadAlgorithm,
+    key_bytes: []const u8,
+) AeadError!AeadDecryptContext {
+    var ctx: AeadDecryptContext = undefined;
+    try aeadDecryptInitInto(&ctx, suite, key_bytes);
+    return ctx;
+}
+
+pub fn aeadDecryptDeinit(ctx: *AeadDecryptContext) void {
+    aeadDeinit(&ctx.inner);
+}
+
+pub fn aeadDecryptOnly(
+    ctx: *AeadDecryptContext,
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: *const [aead_tag_len]u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    return aeadDecrypt(&ctx.inner, plaintext, ciphertext, tag, ad, npub);
 }
 
 /// Raw-seed Ed25519 operations. The PKCS#8 loader uses the same constructor.
@@ -1232,6 +1315,14 @@ test "native AEAD deinit clears the key and suite" {
     var ctx = try aeadInit(.aes_256_gcm, &key);
     aeadDeinit(&ctx);
     for (mem.asBytes(&ctx)) |byte| try testing.expectEqual(@as(u8, 0), byte);
+
+    var enc = try aeadEncryptInit(.aes_256_gcm, &key);
+    aeadEncryptDeinit(&enc);
+    for (mem.asBytes(&enc)) |byte| try testing.expectEqual(@as(u8, 0), byte);
+
+    var dec = try aeadDecryptInit(.aes_256_gcm, &key);
+    aeadDecryptDeinit(&dec);
+    for (mem.asBytes(&dec)) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }
 
 fn nativeResidueStackPointer() usize {

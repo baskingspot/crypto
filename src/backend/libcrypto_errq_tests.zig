@@ -208,6 +208,66 @@ test "backend error-queue hygiene: failed decrypt preserves caller entries exact
     try expectQueueMatchesCallerResidue();
 }
 
+// #88 finding 2 / #60 — directional handles are outermost guarded wrappers
+// too: a failed directional decrypt leaves nothing behind. On lanes whose EVP
+// pushes on a bad tag (BoringSSL-family) this is red without the guard.
+test "backend error-queue hygiene: failed directional decrypt leaves no residue (#60)" {
+    inline for (types.aead_algorithms) |suite| {
+        if (comptime !backend.supportsAlg(suite)) continue;
+        c.ERR_clear_error();
+        const key_bytes: [suite.keyLen()]u8 = @splat(0xab);
+        const nonce: [backend.aead.nonce_len]u8 = @splat(0xcd);
+        const ad = "tls-record-header";
+        const plaintext = "backend-aead-directional-contract";
+
+        var enc = try backend.aead.EncryptContext.init(suite, &key_bytes);
+        defer enc.deinit();
+        var dec = try backend.aead.DecryptContext.init(suite, &key_bytes);
+        defer dec.deinit();
+
+        var ciphertext: [plaintext.len]u8 = undefined;
+        var tag: [backend.aead.tag_len]u8 = undefined;
+        try enc.encrypt(&ciphertext, &tag, plaintext, ad, &nonce);
+
+        tag[0] ^= 0xff;
+        var decrypted: [plaintext.len]u8 = undefined;
+        try testing.expectError(
+            error.AuthenticationFailed,
+            dec.decrypt(&decrypted, &ciphertext, &tag, ad, &nonce),
+        );
+        try testing.expect(c.ERR_get_error() == 0);
+    }
+}
+
+// #88 finding 2 / #60 — the exact preservation contract on the directional
+// path: after init, encrypt, and a failed decrypt the queue holds exactly the
+// caller's entries and nothing above them.
+test "backend error-queue hygiene: directional decrypt preserves caller entries (#60)" {
+    c.ERR_clear_error();
+    pushCallerQueueEntries();
+
+    const key_bytes: [types.AeadAlgorithm.aes_128_gcm.keyLen()]u8 = @splat(0xab);
+    const nonce: [backend.aead.nonce_len]u8 = @splat(0xcd);
+    const plaintext = "backend-aead-directional-contract";
+    var enc = try backend.aead.EncryptContext.init(.aes_128_gcm, &key_bytes);
+    defer enc.deinit();
+    var dec = try backend.aead.DecryptContext.init(.aes_128_gcm, &key_bytes);
+    defer dec.deinit();
+
+    var ciphertext: [plaintext.len]u8 = undefined;
+    var tag: [backend.aead.tag_len]u8 = undefined;
+    try enc.encrypt(&ciphertext, &tag, plaintext, "", &nonce);
+
+    tag[0] ^= 0xff;
+    var decrypted: [plaintext.len]u8 = undefined;
+    try testing.expectError(
+        error.AuthenticationFailed,
+        dec.decrypt(&decrypted, &ciphertext, &tag, "", &nonce),
+    );
+
+    try expectQueueMatchesCallerResidue();
+}
+
 // #88 finding 2 — pins the actual lane behavior for DER key loads. The
 // BoringSSL-family d2i key parsers call ERR_clear_error between parse
 // fallbacks (aws-lc 5.5.0 evp_asn1.c, boringssl evp_asn1.cc), destroying
