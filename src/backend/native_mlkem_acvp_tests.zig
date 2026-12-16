@@ -197,6 +197,21 @@ test "native ML-KEM facade round-trips both parameter sets" {
     try runFacadeRoundTrip(ml_kem.MLKem1024, .mlkem1024);
 }
 
+test "native ML-KEM facade rejects a mismatched key parameter set" {
+    const seed: [64]u8 = @splat(0x31);
+    inline for (.{ ParameterSet.mlkem768, ParameterSet.mlkem1024 }) |set| {
+        const other: ParameterSet = if (set == .mlkem768) .mlkem1024 else .mlkem768;
+        var key = try backend_native.kemKeyFromSeed(set, &seed);
+        defer backend_native.freeKey(&key);
+        var ciphertext: [ParameterSet.max_ciphertext_len]u8 = @splat(0);
+        var secret: [ParameterSet.shared_secret_len]u8 = undefined;
+        try testing.expectError(
+            error.UnsupportedPrimitive,
+            backend_native.kemDecapsulate(other, &key, &ciphertext, &secret),
+        );
+    }
+}
+
 test "native ML-KEM matches ACVP FIPS 203 vectors" {
     const archive = fixtures.mlkem_acvp;
     try testing.expectEqual(

@@ -10,6 +10,16 @@ const testing = std.testing;
 const backend = @import("../backend.zig");
 const backend_native = @import("native.zig");
 
+test "backend.kem: native handle stores the 64-byte FIPS 203 seed plus parameter set" {
+    try testing.expectEqual(@as(usize, 65), @sizeOf(backend_native.KemKey));
+    try testing.expect(@FieldType(backend_native.KemKey, "parameter_set") == backend.ParameterSet);
+    try testing.expectEqual(@as(usize, 64), @sizeOf(@FieldType(backend_native.KemKey, "seed")));
+    if (comptime backend.native_selected) {
+        try testing.expect(@sizeOf(backend.kem.KemKey) <= 66);
+        try testing.expectEqual(@as(usize, 65), @sizeOf(backend.kem.KemKey));
+    }
+}
+
 test "backend.kem: oversized output buffers are sliced" {
     const set = backend.ParameterSet.mlkem768;
     var key = try backend.kem.kemKeygen(set);

@@ -613,15 +613,15 @@ pub const pkey = union(enum) {
 };
 pub const EcKey = pkey;
 
-// The native KEM handle keeps the expanded key pair, not the seed. Expanding
-// it costs an NTT per call; the handle lives for one handshake, so trading
-// a few kilobytes of caller-owned state for the per-operation expansion is
-// the faster and simpler contract. std.crypto.kem.hybrid implements C2PRI,
-// not RFC 10024 concatenation, so hybrid_kex.zig remains the owner of the
-// TLS construction.
-pub const KemKey = union(enum) {
-    mlkem768: MlKem768.KeyPair,
-    mlkem1024: MlKem1024.KeyPair,
+// The native KEM handle keeps the 64-byte FIPS 203 seed (`d || z`) and the
+// parameter set, not the expanded key pair: 65 bytes of caller-owned state.
+// Public-key derivation and decapsulation expand the seed on demand, keeping
+// the expanded key pair temporary and zeroed on return. std.crypto.kem.hybrid
+// implements C2PRI, not RFC 10024 concatenation, so hybrid_kex.zig remains the
+// owner of the TLS construction.
+pub const KemKey = struct {
+    parameter_set: ParameterSet,
+    seed: [ParameterSet.seed_len]u8,
 };
 pub const KemPeerKey = union(enum) {
     mlkem768: MlKem768.PublicKey,
@@ -758,45 +758,27 @@ fn MlKem(comptime parameter_set: ParameterSet) type {
     };
 }
 
-fn kemKeyFromSeedSet(
+fn kemDeriveKeyPair(
     comptime set: ParameterSet,
-    seed: *const [64]u8,
-    out: *KemKey,
+    seed: *const [ParameterSet.seed_len]u8,
+    out: *MlKem(set).KeyPair,
 ) KemError!void {
-    comptime assert(MlKem(set).seed_length == 64);
-    switch (set) {
-        .mlkem768 => {
-            out.* = .{ .mlkem768 = undefined };
-            if (comptime mlkem_keccak.compiled) {
-                MlKem(set).KeyPair.generateDeterministicInto(seed, &out.mlkem768) catch
-                    return error.LibcryptoFailed;
-            } else {
-                out.mlkem768 = MlKem(set).KeyPair.generateDeterministic(seed.*) catch
-                    return error.LibcryptoFailed;
-            }
-        },
-        .mlkem1024 => {
-            out.* = .{ .mlkem1024 = undefined };
-            if (comptime mlkem_keccak.compiled) {
-                MlKem(set).KeyPair.generateDeterministicInto(seed, &out.mlkem1024) catch
-                    return error.LibcryptoFailed;
-            } else {
-                out.mlkem1024 = MlKem(set).KeyPair.generateDeterministic(seed.*) catch
-                    return error.LibcryptoFailed;
-            }
-        },
+    comptime assert(MlKem(set).seed_length == ParameterSet.seed_len);
+    const Kem = MlKem(set);
+    if (comptime mlkem_keccak.compiled) {
+        Kem.KeyPair.generateDeterministicInto(seed, out) catch
+            return error.LibcryptoFailed;
+    } else {
+        out.* = Kem.KeyPair.generateDeterministic(seed.*) catch
+            return error.LibcryptoFailed;
     }
 }
 
-/// Generates an ML-KEM key directly in caller-owned storage.
+/// Generates an ML-KEM key directly in caller-owned storage. Only the 64-byte
+/// seed is drawn here; `kemPublic` and `kemDecapsulate` expand it on demand.
 pub fn kemKeygenInto(parameter_set: ParameterSet, out: *KemKey) KemError!void {
-    var seed: [64]u8 = undefined;
-    defer crypto.secureZero(u8, &seed);
-    entropy.fill(&seed);
-    switch (parameter_set) {
-        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, &seed, out),
-        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, &seed, out),
-    }
+    out.parameter_set = parameter_set;
+    entropy.fill(&out.seed);
 }
 
 pub fn kemKeygen(parameter_set: ParameterSet) KemError!KemKey {
@@ -814,10 +796,9 @@ pub fn kemKeyFromSeedInto(
     out: *KemKey,
 ) KemError!void {
     comptime assert(MlKem768.seed_length == MlKem1024.seed_length);
-    switch (parameter_set) {
-        .mlkem768 => try kemKeyFromSeedSet(.mlkem768, seed, out),
-        .mlkem1024 => try kemKeyFromSeedSet(.mlkem1024, seed, out),
-    }
+    comptime assert(MlKem768.seed_length == ParameterSet.seed_len);
+    out.parameter_set = parameter_set;
+    out.seed = seed.*;
 }
 
 /// Deterministic FIPS 203 key generation from a 64-byte `d || z` seed.
@@ -837,19 +818,22 @@ pub const kemKeygenFromSeed = kemKeyFromSeed;
 
 fn kemPublicSet(
     comptime set: ParameterSet,
-    pair: *const MlKem(set).KeyPair,
+    seed: *const [ParameterSet.seed_len]u8,
     out: []u8,
 ) KemError![]u8 {
     const Kem = MlKem(set);
     if (out.len < Kem.PublicKey.encoded_length) return error.LibcryptoFailed;
+    var pair: Kem.KeyPair = undefined;
+    defer crypto.secureZero(u8, mem.asBytes(&pair));
+    try kemDeriveKeyPair(set, seed, &pair);
     out[0..Kem.PublicKey.encoded_length].* = pair.public_key.toBytes();
     return out[0..Kem.PublicKey.encoded_length];
 }
 
 pub fn kemPublic(key: *const KemKey, out: []u8) KemError![]u8 {
-    return switch (std.meta.activeTag(key.*)) {
-        .mlkem768 => kemPublicSet(.mlkem768, &key.mlkem768, out),
-        .mlkem1024 => kemPublicSet(.mlkem1024, &key.mlkem1024, out),
+    return switch (key.parameter_set) {
+        .mlkem768 => kemPublicSet(.mlkem768, &key.seed, out),
+        .mlkem1024 => kemPublicSet(.mlkem1024, &key.seed, out),
     };
 }
 
@@ -927,13 +911,16 @@ pub fn kemEncapsulate(
 
 fn kemDecapsulateSet(
     comptime set: ParameterSet,
-    pair: *const MlKem(set).KeyPair,
+    seed: *const [ParameterSet.seed_len]u8,
     ciphertext: []const u8,
     secret_out: []u8,
 ) KemError![]u8 {
     const Kem = MlKem(set);
     if (ciphertext.len != Kem.ciphertext_length or
         secret_out.len < Kem.shared_length) return error.LibcryptoFailed;
+    var pair: Kem.KeyPair = undefined;
+    defer crypto.secureZero(u8, mem.asBytes(&pair));
+    try kemDeriveKeyPair(set, seed, &pair);
     var secret: [Kem.shared_length]u8 = undefined;
     defer crypto.secureZero(u8, &secret);
     if (comptime mlkem_keccak.compiled) {
@@ -953,15 +940,10 @@ pub fn kemDecapsulate(
     ciphertext: []const u8,
     secret_out: []u8,
 ) KemError![]u8 {
+    if (our_key.parameter_set != parameter_set) return error.UnsupportedPrimitive;
     return switch (parameter_set) {
-        .mlkem768 => {
-            if (std.meta.activeTag(our_key.*) != .mlkem768) return error.UnsupportedPrimitive;
-            return kemDecapsulateSet(.mlkem768, &our_key.mlkem768, ciphertext, secret_out);
-        },
-        .mlkem1024 => {
-            if (std.meta.activeTag(our_key.*) != .mlkem1024) return error.UnsupportedPrimitive;
-            return kemDecapsulateSet(.mlkem1024, &our_key.mlkem1024, ciphertext, secret_out);
-        },
+        .mlkem768 => kemDecapsulateSet(.mlkem768, &our_key.seed, ciphertext, secret_out),
+        .mlkem1024 => kemDecapsulateSet(.mlkem1024, &our_key.seed, ciphertext, secret_out),
     };
 }
 
@@ -1349,21 +1331,11 @@ fn expectNativeStackAbsent(haystack: []const u8, label: []const u8, needle: []co
 fn expectFacadeSecretAbsent(
     comptime set: ParameterSet,
     snapshot: []const u8,
-    key: *const KemKey,
+    pair: *const MlKem(set).KeyPair,
 ) !void {
-    switch (set) {
-        .mlkem768 => {
-            try expectNativeStackAbsent(snapshot, "facade z", &key.mlkem768.secret_key.z);
-            for (&key.mlkem768.secret_key.sk.sh.ps) |*poly| {
-                try expectNativeStackAbsent(snapshot, "facade NTT(s)", mem.asBytes(poly));
-            }
-        },
-        .mlkem1024 => {
-            try expectNativeStackAbsent(snapshot, "facade z", &key.mlkem1024.secret_key.z);
-            for (&key.mlkem1024.secret_key.sk.sh.ps) |*poly| {
-                try expectNativeStackAbsent(snapshot, "facade NTT(s)", mem.asBytes(poly));
-            }
-        },
+    try expectNativeStackAbsent(snapshot, "facade z", &pair.secret_key.z);
+    for (&pair.secret_key.sk.sh.ps) |*poly| {
+        try expectNativeStackAbsent(snapshot, "facade NTT(s)", mem.asBytes(poly));
     }
 }
 
@@ -1379,6 +1351,13 @@ noinline fn residueFacadeFromSeedByValue(
     out.* = try kemKeyFromSeed(set, seed);
 }
 
+noinline fn residueFacadePublic(
+    key: *const KemKey,
+    out: []u8,
+) !void {
+    _ = try kemPublic(key, out);
+}
+
 noinline fn residueFacadeDecapsulate(
     set: ParameterSet,
     key: *const KemKey,
@@ -1392,7 +1371,7 @@ test "native ML-KEM facade caller storage leaves no secret stack residue" {
     if (comptime builtin.target.cpu.arch != .x86_64 and
         builtin.target.cpu.arch != .aarch64) return error.SkipZigTest;
 
-    const Operation = enum { from_seed_into, from_seed_by_value, decapsulate };
+    const Operation = enum { from_seed_into, from_seed_by_value, public_key, decapsulate };
     inline for (.{ ParameterSet.mlkem768, ParameterSet.mlkem1024 }) |set| {
         const Kem = MlKem(set);
         var seed: [64]u8 = undefined;
@@ -1401,6 +1380,8 @@ test "native ML-KEM facade caller storage leaves no secret stack residue" {
         var expected: KemKey = undefined;
         defer crypto.secureZero(u8, mem.asBytes(&expected));
         try kemKeyFromSeedInto(set, &seed, &expected);
+        var expected_pair = try Kem.KeyPair.generateDeterministic(seed);
+        defer crypto.secureZero(u8, mem.asBytes(&expected_pair));
         var key: KemKey = undefined;
         defer crypto.secureZero(u8, mem.asBytes(&key));
 
@@ -1436,18 +1417,21 @@ test "native ML-KEM facade caller storage leaves no secret stack residue" {
             switch (operation) {
                 .from_seed_into => try residueFacadeFromSeedInto(set, &seed, &key),
                 .from_seed_by_value => try residueFacadeFromSeedByValue(set, &seed, &key),
+                .public_key => try residueFacadePublic(&expected, &public_buf),
                 .decapsulate => try residueFacadeDecapsulate(set, &expected, &ciphertext, &opened),
             }
             for (snapshot, 0..) |*byte, i| byte.* = region[i];
 
-            try expectNativeStackAbsent(snapshot, "facade d", seed[0..32]);
             try expectNativeStackAbsent(snapshot, "facade sigma", expanded_seed[32..]);
             if (operation == .from_seed_into) {
                 try expectNativeStackAbsent(snapshot, "facade seed", &seed);
-                try expectFacadeSecretAbsent(set, snapshot, &expected);
             }
-            // The by-value return owns one key copy. Debug's tagged-union
-            // decapsulation dispatch also copies the key to check its tag.
+            // The by-value return owns one copy of the 65-byte seed handle, so
+            // its `d` and `z` bytes are the documented ABI copy.
+            if (operation != .from_seed_by_value) {
+                try expectNativeStackAbsent(snapshot, "facade d", seed[0..32]);
+                try expectFacadeSecretAbsent(set, snapshot, &expected_pair);
+            }
             if (operation == .decapsulate) {
                 try testing.expectEqualSlices(u8, &server_secret, &opened);
                 try expectNativeStackAbsent(snapshot, "facade shared secret", &server_secret);

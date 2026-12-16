@@ -148,18 +148,20 @@ native primitive. Eight random seeds per set match std for key generation,
 deterministic encapsulation, valid decapsulation, and implicit rejection. The
 facade has a native/OpenSSL differential and a cross-backend contract test.
 `SecretKey.fromBytes` enforces the FIPS 203 section 7.3 canonical `dk_PKE` and
-`H(ek)` checks.
+`H(ek)` checks. The native `KemKey` handle is a 65-byte struct holding the
+parameter set and the 64-byte `d || z` seed; `kemPublic` and `kemDecapsulate`
+expand the key pair on demand and zero it before returning.
 
 Painted-stack regressions allocate before painting and snapshot each operation
 before checking it. Caller-storage primitive cases reject residue from `d`,
 `z`, `sigma`, the full seed, `m`, both halves of `kr`, raw
 `s`/`e`/`r`/`e1`/`e2` polynomials, NTT(s)/NTT(r), Decompress(m), and
 decapsulation ciphertexts. By-value cases use the same needles except for
-documented ABI copies and returned shared secrets, plus Debug facade
-decapsulation's tagged-union key copy. The scalar x86_64 200-byte
-state buffer and scalar ARMv8 16-byte offload slot are wiped in assembly. The
-AVX2 and scalar x86_64 kernels and the scalar ARMv8 kernel match the portable
-permutation.
+documented ABI copies and returned shared secrets; facade public-key derivation
+and decapsulation derive and zero their temporary key pair. The scalar x86_64
+200-byte state buffer and scalar ARMv8 16-byte offload slot are wiped in
+assembly. The AVX2 and scalar x86_64 kernels and the scalar ARMv8 kernel match
+the portable permutation.
 
 ML-DSA-44, ML-DSA-65, and ML-DSA-87 run one valid and one invalid ACVP
 verification vector per set, with the vector's context, through
@@ -242,7 +244,8 @@ Neoverse-V3 column is three 250 ms runs on the development host. The
 Neoverse-N2 and EPYC 9V45 columns are single CI runs from `9f661b9`, with
 native and OpenSSL in the same job. ML-KEM rows are encapsulate/decapsulate,
 and ML-DSA rows are sign/verify, each with native first and OpenSSL second.
-Lower is better.
+Lower is better. The native ML-KEM rows predate #61; decapsulation now also
+derives the key pair from the 64-byte seed on each call.
 
 | Row                            |                        aarch64 V3 |                         aarch64 N2 |                  x86_64 EPYC 9V45 |
 | ------------------------------ | --------------------------------: | ---------------------------------: | --------------------------------: |
