@@ -25,7 +25,7 @@ The API is pre-1.0: pin a commit, and expect it to move.
 
 - [Backends](https://baskingspot.dev/crypto/#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
 - [AEAD](https://baskingspot.dev/crypto/#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
-- [Hashing](https://baskingspot.dev/crypto/#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, so `std.crypto.auth.hmac.Hmac` and `std.crypto.kdf.hkdf.Hkdf` instantiate over them.
+- [Hashing](https://baskingspot.dev/crypto/#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, `hmac` provides prekeyed `Hmac(Hash)` with `HmacSha256` and `HmacSha384`, and `std.crypto.kdf.hkdf.Hkdf` instantiates over the hash types.
 - [Key agreement](https://baskingspot.dev/crypto/#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; a low-order or off-curve peer is rejected with `IdentityElement`.
 - [Signatures](https://baskingspot.dev/crypto/#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly.
 - [Key formats](https://baskingspot.dev/crypto/#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.

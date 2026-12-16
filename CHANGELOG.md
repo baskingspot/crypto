@@ -7,6 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `crypto.hmac` provides prekeyed `Hmac(Hash)` plus `HmacSha256` and `HmacSha384` over `crypto.sha2`, with multi-part `mac`, one-shot `create`, `mac2`/`macSlices`/`createSlices`, and `secureZero`/`clear` (#58).
 - `scute` is installed as a native command-line binary from `src/main.zig`; `zig build` installs it to `zig-out/bin/scute`, and the Nix package is `nix run .#scute`. It always links the native backend, ignores `-Dcrypto`, and is static and libc-free on Linux; `scute-openssl` is removed.
 - `scute` adds `key-encode`, public-key/DER/`--raw` inspection in `key-inspect`, file-based key and input options, deterministic `--seed` key generation, RSA PKCS#1 v1.5 verification, HKDF-SHA512, `dgst --hmac-file`, and `scute speed --json`.
 - `crypto.key_encode` provides allocation-free PKCS#8 private-key and SPKI public-key DER and PEM encoders for P-256, P-384, and Ed25519 (`encodePem`, `{p256,p384,ed25519}{Pkcs8,Spki}{Der,Pem}`, and named buffer aliases) (#40).

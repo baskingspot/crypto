@@ -5,6 +5,7 @@ test {
     _ = @import("aes_ct.zig");
     _ = @import("ed25519.zig");
     _ = @import("entropy.zig");
+    _ = @import("hmac.zig");
     _ = @import("key_encode.zig");
     _ = @import("mldsa_native.zig");
     _ = @import("rsa.zig");

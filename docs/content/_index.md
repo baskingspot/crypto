@@ -16,7 +16,7 @@ The API is pre-1.0: pin a commit, and expect it to move.
 
 - [Backends](#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
 - [AEAD](#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
-- [Hashing](#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, so `std.crypto.auth.hmac.Hmac` and `std.crypto.kdf.hkdf.Hkdf` instantiate over them.
+- [Hashing](#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, `hmac` provides prekeyed `Hmac(Hash)` with `HmacSha256` and `HmacSha384`, and `std.crypto.kdf.hkdf.Hkdf` instantiates over the hash types.
 - [Key agreement](#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; a low-order or off-curve peer is rejected with `IdentityElement`.
 - [Signatures](#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly.
 - [Key formats](#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
@@ -157,8 +157,15 @@ copy is an independent snapshot of the running state.
 {{ load_data(path="examples/hash_hmac.zig", format="plain") | trim_end }}
 ```
 
-The same types instantiate `std.crypto.auth.hmac.Hmac` and
-`std.crypto.kdf.hkdf.Hkdf`:
+`crypto.hmac` provides `Hmac(Hash)` with precomputed inner and outer pad
+states, plus `HmacSha256` and `HmacSha384` bound to `crypto.sha2`. `init` absorbs
+the key pads once; each `mac(out, parts)` or `mac2`/`macSlices` copies those
+states for one message, so reuse costs two compressions instead of four.
+`create` is the one-shot form, `createSlices` takes a runtime slice list, and
+`secureZero` (or `clear`) wipes the keyed state.
+
+The same hash types instantiate `std.crypto.auth.hmac.Hmac` and
+`std.crypto.kdf.hkdf.Hkdf` when a streaming MAC or HKDF is needed:
 
 ```zig
 const Hmac = std.crypto.auth.hmac.Hmac(crypto.sha2.Sha256);
