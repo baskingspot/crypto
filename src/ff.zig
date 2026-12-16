@@ -8,7 +8,7 @@
 //!
 //! Original upstream attribution: parts of that code were ported from the
 //! BSD-licensed `crypto/internal/bigmod/nat.go` file in Go, itself inspired
-//! from BearSSL.
+//! from BearSSL. See `THIRD_PARTY.md` for the Go BSD license notice.
 
 const std = @import("std");
 const Endian = std.builtin.Endian;

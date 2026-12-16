@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: ISC
 //
 // Changed for Zig from AWS-LC v5.18.0 (aab3ef02096e74352532e22ed1664588d65aad90).
+// The large-message SVE2 composition derives from OpenSSL 4.1.1 (Apache-2.0); see THIRD_PARTY.md.
 
 //! ChaCha20-Poly1305 composition for the aarch64 kernels.
 //!

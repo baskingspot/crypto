@@ -1,3 +1,4 @@
+// The unroll8 composition is changed for Zig from OpenSSL 4.1.1; see THIRD_PARTY.md.
 //! AES-GCM composition for the aarch64 4x and unroll8 stitched kernels.
 //!
 //! AAD, partial blocks, the length block, and authentication stay here, outside

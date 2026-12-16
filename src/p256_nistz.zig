@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Changed for Zig from AWS-LC v5.18.0 and OpenSSL 4.1.1; see THIRD_PARTY.md.
 //! AWS-LC p256-nistz point multiplication for P-256 ECDH, keygen, and ECDSA.
 //!
 //! Coordinates are four little-endian 64-bit limbs in the Montgomery domain,

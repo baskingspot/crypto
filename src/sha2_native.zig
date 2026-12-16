@@ -1,3 +1,4 @@
+// Portions changed for Zig from OpenSSL 4.1.1 and AWS-LC v5.18.0; see THIRD_PARTY.md.
 //! Runtime-dispatched native SHA-256, SHA-384, and SHA-512.
 //!
 //! SHA-256 uses x86_64 SHA-NI on Linux when CPUID advertises it. SHA-384 and

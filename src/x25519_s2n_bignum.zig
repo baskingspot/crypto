@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR ISC
+// Changed for Zig from AWS-LC v5.18.0; see THIRD_PARTY.md.
 //! AWS-LC's s2n-bignum X25519 kernels for aarch64 (Linux, macOS) and x86_64 Linux.
 //!
 //! Scalars and coordinates are RFC 7748 little-endian byte strings. The shim
