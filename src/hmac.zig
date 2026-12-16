@@ -74,6 +74,10 @@ fn PadState(comptime Hash: type) type {
 }
 
 pub fn Hmac(comptime Hash: type) type {
+    comptime {
+        assert(Hash.digest_length <= Hash.block_length);
+        assert(Hash.block_length % 32 == 0);
+    }
     const Pad = PadState(Hash);
     return struct {
         const Self = @This();
@@ -85,9 +89,6 @@ pub fn Hmac(comptime Hash: type) type {
         outer: Pad.Value,
 
         pub fn init(key: []const u8) Self {
-            comptime assert(mac_length <= block_length);
-            comptime assert(block_length % 32 == 0);
-
             // RFC 2104 §2: a key longer than the block is hashed first.
             var pad: [block_length]u8 = @splat(0);
             defer wipe(&pad);
