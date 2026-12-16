@@ -76,7 +76,7 @@ that build and `just zon2nix` regenerates its dependency pins after a bump.
 
 ## Work on it
 
-`nix develop` provides the toolchain. `just check` runs every test lane
+Direnv loads the dev shell. `just check` runs every test lane
 (including baseline CPU, safe mode, and approved-only builds) and all linters;
 `just ci` adds CPU diagnostics and same-host benchmark comparison.
 `just test-aws-lc` and `just test-openssl` run the unit suite against one
