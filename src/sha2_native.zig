@@ -135,6 +135,8 @@ fn HardwareSha2(
         pub const digest_length = Reference.digest_length;
         pub const block_length = Reference.block_length;
         pub const Options = Reference.Options;
+        /// Chaining state after absorbing one full block (`[8]u32` or `[8]u64`).
+        pub const Midstate = [8]Word;
 
         const Hardware = struct {
             s: [8]Word align(16),
@@ -240,6 +242,41 @@ fn HardwareSha2(
         pub fn peek(d: Self) [digest_length]u8 {
             var copy = d;
             return copy.finalResult();
+        }
+
+        /// Capture the chaining state immediately after absorbing one full
+        /// block (such as an HMAC key pad), dropping the empty streaming buffer.
+        pub fn midstate(d: *const Self) Midstate {
+            return switch (d.state) {
+                .hardware => |h| blk: {
+                    assert(h.buf.len == 0);
+                    assert(h.total_len == block_length);
+                    break :blk h.s;
+                },
+                .software => |s| blk: {
+                    assert(s.buf_len == 0);
+                    assert(s.total_len == block_length);
+                    break :blk s.s;
+                },
+            };
+        }
+
+        /// Reconstruct a streaming hash context positioned right after one
+        /// full block from a captured `Midstate`.
+        pub fn fromMidstate(state: Midstate) Self {
+            if (!@inComptime() and availableFn()) {
+                return .{ .state = .{ .hardware = .{
+                    .s = state,
+                    .buf = .empty,
+                    .total_len = block_length,
+                } } };
+            }
+            return .{ .state = .{ .software = .{
+                .s = state,
+                .buf = undefined,
+                .buf_len = 0,
+                .total_len = block_length,
+            } } };
         }
     };
 }

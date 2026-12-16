@@ -11,20 +11,78 @@
 
 const std = @import("std");
 const crypto = std.crypto;
+const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 
 const sha2 = @import("backend.zig").sha2;
 
+/// Compact pad storage for `Hmac(Hash)`.
+///
+/// After absorbing one full key-pad block, SHA-2 streaming contexts hold an
+/// empty block buffer (`buf_len == 0`) and fixed `total_len == block_length`.
+/// Storing only the chaining midstate (`[8]u32` or `[8]u64`, align 4/8) cuts
+/// `HmacSha256` from 224 B (align 16) to 64 B (align 4) and `HmacSha384` from
+/// 448+ B (align 16) to 128 B (align 8), while opaque libcrypto contexts fall
+/// back to storing `Hash` directly.
+fn PadState(comptime Hash: type) type {
+    if (@hasDecl(Hash, "Midstate") and
+        @hasDecl(Hash, "midstate") and
+        @hasDecl(Hash, "fromMidstate"))
+    {
+        return struct {
+            pub const Value = Hash.Midstate;
+            pub inline fn capture(h: *const Hash) Value {
+                return h.midstate();
+            }
+            pub inline fn restore(v: Value) Hash {
+                return Hash.fromMidstate(v);
+            }
+        };
+    }
+    if (@hasField(Hash, "s") and
+        @hasField(Hash, "buf") and
+        @hasField(Hash, "buf_len") and
+        @hasField(Hash, "total_len"))
+    {
+        return struct {
+            pub const Value = @FieldType(Hash, "s");
+            pub inline fn capture(h: *const Hash) Value {
+                assert(h.buf_len == 0);
+                assert(h.total_len == Hash.block_length);
+                return h.s;
+            }
+            pub inline fn restore(v: Value) Hash {
+                return .{
+                    .s = v,
+                    .buf = undefined,
+                    .buf_len = 0,
+                    .total_len = Hash.block_length,
+                };
+            }
+        };
+    }
+    return struct {
+        pub const Value = Hash;
+        pub inline fn capture(h: *const Hash) Value {
+            return h.*;
+        }
+        pub inline fn restore(v: Value) Hash {
+            return v;
+        }
+    };
+}
+
 pub fn Hmac(comptime Hash: type) type {
+    const Pad = PadState(Hash);
     return struct {
         const Self = @This();
         pub const mac_length = Hash.digest_length;
         pub const block_length = Hash.block_length;
         pub const Mac = [mac_length]u8;
 
-        inner: Hash,
-        outer: Hash,
+        inner: Pad.Value,
+        outer: Pad.Value,
 
         pub fn init(key: []const u8) Self {
             // RFC 2104 §2: a key longer than the block is hashed first.
@@ -38,17 +96,37 @@ pub fn Hmac(comptime Hash: type) type {
             var pad: [block_length]u8 = @splat(0x36);
             defer wipe(&pad);
             for (pad[0..k.len], k) |*p, b| p.* ^= b;
-            var self: Self = .{ .inner = .init(.{}), .outer = .init(.{}) };
-            self.inner.update(&pad);
+
+            var inner_h: Hash = .init(.{});
+            defer wipe(mem.asBytes(&inner_h));
+            inner_h.update(&pad);
+            const inner = Pad.capture(&inner_h);
+
             for (&pad) |*p| p.* ^= 0x36 ^ 0x5c;
-            self.outer.update(&pad);
-            return self;
+            var outer_h: Hash = .init(.{});
+            defer wipe(mem.asBytes(&outer_h));
+            outer_h.update(&pad);
+            const outer = Pad.capture(&outer_h);
+
+            return .{ .inner = inner, .outer = outer };
+        }
+
+        /// Reconstruct the inner `Hash` streaming state positioned after the
+        /// key-pad block.
+        pub inline fn innerHash(self: *const Self) Hash {
+            return Pad.restore(self.inner);
+        }
+
+        /// Reconstruct the outer `Hash` streaming state positioned after the
+        /// key-pad block.
+        pub inline fn outerHash(self: *const Self) Hash {
+            return Pad.restore(self.outer);
         }
 
         /// HMAC(key, parts[0] || parts[1] || ...). `parts` is a tuple of byte
         /// slices, so a message in pieces needs no copy.
         pub fn mac(self: *const Self, out: *[mac_length]u8, parts: anytype) void {
-            var h = self.inner;
+            var h = self.innerHash();
             defer wipe(mem.asBytes(&h));
             inline for (parts) |part| h.update(part);
             self.finish(&h, out);
@@ -56,7 +134,7 @@ pub fn Hmac(comptime Hash: type) type {
 
         /// HMAC over a runtime list of message slices.
         pub fn macSlices(self: *const Self, parts: []const []const u8, out: *[mac_length]u8) void {
-            var h = self.inner;
+            var h = self.innerHash();
             defer wipe(mem.asBytes(&h));
             for (parts) |part| h.update(part);
             self.finish(&h, out);
@@ -94,7 +172,7 @@ pub fn Hmac(comptime Hash: type) type {
             var inner_digest: [mac_length]u8 = undefined;
             defer wipe(&inner_digest);
             h.final(&inner_digest);
-            var outer = self.outer;
+            var outer = self.outerHash();
             defer wipe(mem.asBytes(&outer));
             outer.update(&inner_digest);
             outer.final(out);
@@ -269,4 +347,18 @@ test "Hmac works at comptime over a std hash" {
             "881dc200c9833da726e9376c2e32cff7",
     );
     try testing.expectEqualSlices(u8, &want, &out);
+}
+
+test "Hmac stores compact midstates for std and native SHA-2" {
+    const backend = @import("backend.zig");
+    try testing.expectEqual(@as(usize, 64), @sizeOf(Hmac(crypto.hash.sha2.Sha256)));
+    try testing.expectEqual(@as(usize, 4), @alignOf(Hmac(crypto.hash.sha2.Sha256)));
+    try testing.expectEqual(@as(usize, 128), @sizeOf(Hmac(crypto.hash.sha2.Sha384)));
+    try testing.expectEqual(@as(usize, 8), @alignOf(Hmac(crypto.hash.sha2.Sha384)));
+    if (backend.active == .native) {
+        try testing.expectEqual(@as(usize, 64), @sizeOf(HmacSha256));
+        try testing.expectEqual(@as(usize, 4), @alignOf(HmacSha256));
+        try testing.expectEqual(@as(usize, 128), @sizeOf(HmacSha384));
+        try testing.expectEqual(@as(usize, 8), @alignOf(HmacSha384));
+    }
 }
