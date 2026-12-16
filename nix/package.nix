@@ -42,7 +42,7 @@ stdenv.mkDerivation {
   meta = {
     description = "OpenSSL-inspired command-line tool for the baskingspot crypto primitives";
     homepage = "https://github.com/baskingspot/crypto";
-    license = lib.licenses.mit;
+    license = lib.licenses.asl20;
     mainProgram = "scute";
     platforms = lib.platforms.unix;
   };

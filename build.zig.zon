@@ -25,6 +25,7 @@
     },
     .paths = .{
         "LICENSE",
+        "LICENSE-ZIG",
         "README.md",
         "THIRD_PARTY.md",
         "build.zig",

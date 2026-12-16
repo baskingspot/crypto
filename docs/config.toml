@@ -22,3 +22,4 @@ dark_theme = "github-dark"
 repo = "baskingspot/crypto"
 api = true
 third_party = true
+license = "Apache-2.0"

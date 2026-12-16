@@ -92,9 +92,10 @@ suite, and `just fuzz LIMIT` drives the parser fuzzer.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). Third-party assembly kernels and derived
-implementations are listed in [`THIRD_PARTY.md`](THIRD_PARTY.md). The logo
-files in `docs/static/` are baskingspot marks and are not covered by the MIT
+Apache-2.0. See [`LICENSE`](LICENSE). Code adapted from Zig's standard library
+is covered by [`LICENSE-ZIG`](LICENSE-ZIG). Third-party assembly kernels and
+derived implementations are listed in [`THIRD_PARTY.md`](THIRD_PARTY.md). The
+logo files in `docs/static/` are baskingspot marks and are not covered by either
 license. See [`docs/static/LICENSE`](docs/static/LICENSE).
 
 ## How it's made

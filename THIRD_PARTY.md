@@ -1,7 +1,9 @@
 # Third-Party Notices
 
-The MIT license in `LICENSE` covers the original baskingspot code. Third-party
-source and derived files remain under the licenses listed in this file.
+The Apache-2.0 license in `LICENSE` covers the original baskingspot code.
+Code adapted from Zig's standard library is covered by `LICENSE-ZIG`. The
+remaining third-party source and derived files remain under the licenses listed
+in this file.
 
 `tools/asm_sources.toml` is the file-by-file pins for everything under
 `src/asm/`; `just check-asm` verifies it. The two scrub probes
@@ -197,31 +199,10 @@ rejected attempts, and signing evaluates all four Fiat-Shamir checks with
 branchless `stdx.ct` masks before declassifying only the combined retry bit and
 the accepted signature.
 
-The original Zig MIT license applies to all three derived files. `src/ff.zig`
-also contains portions ported from Go's BSD-licensed
-`crypto/internal/bigmod/nat.go`, covered by the Go BSD license below.
-
-### Zig MIT License
-
-Copyright (c) Zig contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+The original Zig MIT license applies to all three derived files; see
+`LICENSE-ZIG`. `src/ff.zig` also contains portions ported from Go's
+BSD-licensed `crypto/internal/bigmod/nat.go`, covered by the Go BSD license
+below.
 
 ### Go BSD License
 

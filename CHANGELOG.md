@@ -68,6 +68,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- The project is licensed under Apache-2.0 instead of MIT. Code adapted from Zig's standard library remains under the MIT license in `LICENSE-ZIG`; third-party notices remain in `THIRD_PARTY.md`.
 - Native CPU feature detection now comes from `baskingspot/arch`: the in-tree CPUID, XGETBV, HWCAP, sysctl, and MIDR helpers are removed and the package depends on `arch`. Behavior on every supported target is unchanged.
 - Native Ed25519 key generation and deterministic signing now use an in-tree constant-time 30,720-byte fixed-base table while retaining std verification, cutting Neoverse-V3 signing time from 44.25 us to 13.82 us against OpenSSL's 19.33 us and passing Valgrind memcheck with zero errors (#47).
 - All nine aarch64 hardware assembly kernels (AES-GCM, ChaCha20-Poly1305, SHA-512, Keccak-f[1600], P-256 nistz, and X25519 s2n-bignum) are now enabled on macOS arm64 (Apple Silicon) via Mach-O/ELF macros (`src/asm/armv8_platform.h`) and Darwin `sysctlbyname` feature detection (#27).
