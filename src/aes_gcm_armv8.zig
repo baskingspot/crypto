@@ -204,47 +204,85 @@ fn absorb(
     absorbBlock(state, table, &final_block, use_unroll8);
 }
 
+// The 4x (AWS-LC) and unroll8 (OpenSSL) init routines emit the same H powers
+// with opposite 64-bit lane order for the data entries: 4x entries 0, 2, 3,
+// and 5 equal the unroll8 entries with their two 64-bit halves swapped. The
+// Karatsuba mid entries 1 and 4 already agree, and unroll8 also fills entries
+// 6..11 with H^5..H^8. CachedKey stores one 192-byte table in that hybrid
+// layout: the 4x path reads entries 0..5 directly, and the unroll8 path copies
+// the table to per-call state while restoring entries 0, 2, 3, and 5.
+const lane_swapped_entries = [_]usize{ 0, 2, 3, 5 };
+
+inline fn swapLanes(value: Vec) Vec {
+    return @shuffle(u64, value, undefined, [2]i32{ 1, 0 });
+}
+
+inline fn loadUnroll8Table(src: *const HTable, dst: *HTable) void {
+    inline for (0..12) |i| {
+        const value = mem.bytesToValue(Vec, &src[i]);
+        const restored = if (i == 0 or i == 2 or i == 3 or i == 5)
+            swapLanes(value)
+        else
+            value;
+        dst[i] = mem.toBytes(restored);
+    }
+}
+
 /// Key-dependent state shared by every seal/open under one AEAD context.
-/// The two generators use opposite lane order, so retain each kernel's table.
+/// One 192-byte GHASH table serves both aarch64 kernels; see the lane-layout
+/// comment above.
 pub const CachedKey = struct {
     key: AesKey,
-    h: [block_length]u8,
     table: HTable align(16),
-    unroll8_table: HTable align(16),
     has_unroll8: bool,
 
-    fn initKernelsInto(out: *CachedKey, secret: anytype, cache_4x: bool, cache_unroll8: bool) void {
-        assert(cache_4x or cache_unroll8);
+    fn initKernelsInto(out: *CachedKey, secret: anytype, unroll8: bool) void {
         expandKeyInto(&out.key, secret);
-        var h = encryptBlock(&out.key, &@splat(0));
+        out.table = @splat(@splat(0));
+        var h: [block_length]u8 = undefined;
         defer crypto.secureZero(u8, &h);
-        // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
-        inline for (0..2) |half| {
-            inline for (0..8) |i| out.h[half * 8 + i] = h[half * 8 + 7 - i];
+        ghashSubkeyInto(&out.key, &h);
+        if (unroll8) {
+            baskingspot_gcm_unroll8_init_v8(&out.table, &h);
+            inline for (lane_swapped_entries) |i| {
+                out.table[i] = mem.toBytes(swapLanes(mem.bytesToValue(Vec, &out.table[i])));
+            }
+        } else {
+            baskingspot_gcm_init_v8(&out.table, &h);
         }
-        if (cache_4x) baskingspot_gcm_init_v8(&out.table, &out.h);
-        out.has_unroll8 = cache_unroll8;
-        if (cache_unroll8) {
-            baskingspot_gcm_unroll8_init_v8(&out.unroll8_table, &out.h);
-        }
+        out.has_unroll8 = unroll8;
     }
 
     pub fn initInto(out: *CachedKey, secret: anytype) void {
-        initKernelsInto(out, secret, true, unroll8Available());
+        initKernelsInto(out, secret, unroll8Available());
     }
 
     fn initForLengthInto(out: *CachedKey, secret: anytype, message_len: usize) void {
-        const use_unroll8 = unroll8Available() and message_len >= unroll8_threshold;
-        initKernelsInto(out, secret, !use_unroll8, use_unroll8);
+        initKernelsInto(
+            out,
+            secret,
+            unroll8Available() and message_len >= unroll8_threshold,
+        );
     }
 };
 
+fn ghashSubkeyInto(key: *const AesKey, out: *[block_length]u8) void {
+    var h = encryptBlock(key, &@splat(0));
+    defer crypto.secureZero(u8, &h);
+    // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
+    inline for (0..2) |half| {
+        inline for (0..8) |i| out[half * 8 + i] = h[half * 8 + 7 - i];
+    }
+}
+
 // Xi must be immediately followed by H and Htable for OpenSSL's Xi-relative
-// H-power loads. The unroll8 table is copied into that per-call prefix; the 4x
-// path uses its cached table directly and does not pay for the copy.
+// H-power loads. The unroll8 kernels address Htable at offset 32 from Xi and
+// never read the H slot, so it stays as a spacer. The unroll8 table is copied
+// into that per-call prefix; the 4x path uses its cached table directly and
+// does not pay for the copy.
 const State = extern struct {
     xi: [block_length]u8,
-    h: [block_length]u8,
+    reserved: [block_length]u8,
     table: HTable align(16),
     key: *const AesKey,
     table_4x: *const HTable,
@@ -254,7 +292,7 @@ const State = extern struct {
 
 comptime {
     assert(@offsetOf(State, "xi") == 0);
-    assert(@offsetOf(State, "h") == 16);
+    assert(@offsetOf(State, "reserved") == 16);
     assert(@offsetOf(State, "table") == 32);
 }
 
@@ -274,8 +312,7 @@ fn init(
     state.tag_mask = encryptBlock(state.key, &state.counter);
     mem.writeInt(u32, state.counter[12..16], 2, .big);
     if (use_unroll8) {
-        state.h = cached.h;
-        state.table = cached.unroll8_table;
+        loadUnroll8Table(&cached.table, &state.table);
     }
     absorb(&state.xi, if (use_unroll8) &state.table else state.table_4x, ad, use_unroll8);
 }
@@ -585,4 +622,105 @@ test "aarch64 AES-GCM kernel bit length preserves 2 GiB messages" {
     const len_bits = kernelBitLength(full_len);
     try testing.expect(len_bits >= @as(u64, 1) << 32);
     try testing.expectEqual(@as(u64, 17_179_869_184), len_bits);
+}
+
+// The hybrid cached table relies on the two generators agreeing up to a 64-bit
+// lane swap on entries 0, 2, 3, and 5. Fail here if an upstream kernel update
+// changes either table layout.
+test "aarch64 AES-GCM 4x and unroll8 tables share one cached layout" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (!available()) return error.SkipZigTest;
+
+    var seed: u64 = 0x9e37_79b9_7f4a_7c15;
+    for (0..64) |_| {
+        var secret: [16]u8 = undefined;
+        for (&secret) |*byte| {
+            seed = seed *% 6364136223846793005 +% 1442695040888963407;
+            byte.* = @truncate(seed >> 56);
+        }
+        var key: AesKey = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&key));
+        expandKeyInto(&key, secret);
+        var h: [block_length]u8 = undefined;
+        defer crypto.secureZero(u8, &h);
+        ghashSubkeyInto(&key, &h);
+
+        var table_4x: HTable = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&table_4x));
+        var table_unroll8: HTable = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&table_unroll8));
+        baskingspot_gcm_init_v8(&table_4x, &h);
+        baskingspot_gcm_unroll8_init_v8(&table_unroll8, &h);
+
+        for (0..6) |i| {
+            var expected = table_unroll8[i];
+            if (i == 0 or i == 2 or i == 3 or i == 5) {
+                expected = mem.toBytes(swapLanes(mem.bytesToValue(Vec, &expected)));
+            }
+            try testing.expectEqualSlices(u8, &expected, &table_4x[i]);
+        }
+
+        var cached: CachedKey = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&cached));
+        CachedKey.initInto(&cached, secret);
+        for (0..6) |i| {
+            try testing.expectEqualSlices(u8, &table_4x[i], &cached.table[i]);
+        }
+        if (unroll8Available()) {
+            try testing.expect(cached.has_unroll8);
+            for (6..12) |i| {
+                try testing.expectEqualSlices(u8, &table_unroll8[i], &cached.table[i]);
+            }
+        }
+    }
+}
+
+test "aarch64 AES-GCM cached key switches kernels at the unroll8 threshold" {
+    if (comptime !compiled) return error.SkipZigTest;
+    if (!available()) return error.SkipZigTest;
+
+    const key: [16]u8 = .{
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+    };
+    const nonce: [12]u8 = .{
+        0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5,
+        0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xbb,
+    };
+    const ad = "threshold cross";
+    const lengths = [_]usize{ 0, 15, 16, 64, 511, 512, 513, 1024, 4096 };
+    var cached: CachedKey = undefined;
+    CachedKey.initInto(&cached, key);
+    defer crypto.secureZero(u8, mem.asBytes(&cached));
+    var plaintext: [4096]u8 = undefined;
+    for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 29 +% 5);
+    const Gcm = crypto.aead.aes_gcm.Aes128Gcm;
+    for (lengths) |len| {
+        var expected_ciphertext: [4096]u8 = undefined;
+        var expected_tag: [16]u8 = undefined;
+        Gcm.encrypt(
+            expected_ciphertext[0..len],
+            &expected_tag,
+            plaintext[0..len],
+            ad,
+            nonce,
+            key,
+        );
+        var ciphertext: [4096]u8 = undefined;
+        var tag: [16]u8 = undefined;
+        encryptCached(
+            ciphertext[0..len],
+            &tag,
+            plaintext[0..len],
+            ad,
+            nonce,
+            &cached,
+        );
+        try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
+        try testing.expectEqualSlices(u8, &expected_tag, &tag);
+
+        var opened: [4096]u8 = undefined;
+        try decryptCached(opened[0..len], ciphertext[0..len], tag, ad, nonce, &cached);
+        try testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
+    }
 }

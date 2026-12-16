@@ -2,6 +2,7 @@
 const std = @import("std");
 const testing = std.testing;
 const assert = std.debug.assert;
+const builtin = @import("builtin");
 
 const backend = @import("../backend.zig");
 const backend_native = @import("native.zig");
@@ -626,4 +627,12 @@ test "backend.aead: directional context size matches active backend" {
             );
         },
     }
+}
+
+// #59 — the native aarch64 AEAD context stores one tagged key arm and one
+// 192-byte GHASH table instead of a product struct with two tables, shrinking
+// from 720 bytes to 464 bytes per direction.
+test "backend.native: aarch64 AEAD context is at most 512 bytes" {
+    if (comptime builtin.target.cpu.arch != .aarch64) return error.SkipZigTest;
+    try testing.expect(@sizeOf(backend_native.AeadContext) <= 512);
 }

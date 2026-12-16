@@ -268,10 +268,11 @@ derives the key pair from the 64-byte seed on each call.
 | ML-KEM-1024 encap/decap        |    12741 / 18112 vs 14564 / 22452 |     19190 / 27073 vs 21899 / 33508 |    14335 / 19486 vs 20366 / 30807 |
 | ML-DSA-65 sign/verify          | 323887 / 57137 vs 774325 / 128351 | 474549 / 81660 vs 1104047 / 177690 | 319609 / 62742 vs 858808 / 149034 |
 
-AES-GCM on aarch64 caches the expanded key and both GHASH tables in the
-context. The SHA3 unroll8 kernel runs at 512 bytes and above; the 4x kernel
-runs below that cutoff or without SHA3. The measured crossover is 256 bytes
-for seal and 256-384 bytes for open. On Neoverse-V3, OpenSSL's default armcap
+AES-GCM on aarch64 caches the expanded key and one 192-byte GHASH table
+packing both kernel layouts in the context. The SHA3 unroll8 kernel runs at
+512 bytes and above; the 4x kernel runs below that cutoff or without SHA3.
+The measured crossover is 256 bytes for seal and 256-384 bytes for open. On
+Neoverse-V3, OpenSSL's default armcap
 allowlist omits V3 and uses the 4x kernel. Forcing its unroll8 kernel with
 `OPENSSL_armcap=0x79fd` in one 250 ms run gave forced-OpenSSL seal/open times
 of 577/572 ns for AES-128 at 4 KiB and 1956/1952 at 16 KiB, and 658/669 and

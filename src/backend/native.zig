@@ -152,12 +152,76 @@ pub const AeadError = error{
     AeadEncryptFailed,
 };
 
-/// One copied key, cached AES key-dependent state, and no allocation.
-pub const AeadContext = struct {
-    suite: AeadAlgorithm,
-    key: [32]u8,
-    arm_key: if (aes_gcm_armv8.compiled) ?aes_gcm_armv8.CachedKey else void,
-    x86_key: if (aes_gcm_x86_64.compiled) ?aes_gcm_x86_64.CachedKey else void,
+/// Cached AES-GCM key-dependent state on targets with a stitched kernel, or
+/// `void` when neither stitched kernel is compiled in.
+const AesGcmCache = if (aes_gcm_armv8.compiled)
+    aes_gcm_armv8.CachedKey
+else if (aes_gcm_x86_64.compiled)
+    aes_gcm_x86_64.CachedKey
+else
+    void;
+
+const has_aes_gcm_cache = aes_gcm_armv8.compiled or aes_gcm_x86_64.compiled;
+
+fn aesGcmCacheAvailable() bool {
+    if (comptime aes_gcm_armv8.compiled) return aes_gcm_armv8.available();
+    if (comptime aes_gcm_x86_64.compiled) return aes_gcm_x86_64.available();
+    return false;
+}
+
+fn aesGcmCacheInitInto(out: *AesGcmCache, secret: anytype) void {
+    if (comptime aes_gcm_armv8.compiled) {
+        aes_gcm_armv8.CachedKey.initInto(out, secret);
+    } else if (comptime aes_gcm_x86_64.compiled) {
+        aes_gcm_x86_64.CachedKey.initInto(out, secret);
+    } else {
+        unreachable;
+    }
+}
+
+fn aesGcmCacheEncrypt(
+    cached: *const AesGcmCache,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    plaintext: []const u8,
+    ad: []const u8,
+    npub: [aead_nonce_len]u8,
+) void {
+    if (comptime aes_gcm_armv8.compiled) {
+        aes_gcm_armv8.encryptCached(ciphertext, tag, plaintext, ad, npub, cached);
+    } else if (comptime aes_gcm_x86_64.compiled) {
+        aes_gcm_x86_64.encryptCached(ciphertext, tag, plaintext, ad, npub, cached);
+    } else {
+        unreachable;
+    }
+}
+
+fn aesGcmCacheDecrypt(
+    cached: *const AesGcmCache,
+    plaintext: []u8,
+    ciphertext: []const u8,
+    tag: [aead_tag_len]u8,
+    ad: []const u8,
+    npub: [aead_nonce_len]u8,
+) AeadError!void {
+    if (comptime aes_gcm_armv8.compiled) {
+        return aes_gcm_armv8.decryptCached(plaintext, ciphertext, tag, ad, npub, cached);
+    } else if (comptime aes_gcm_x86_64.compiled) {
+        return aes_gcm_x86_64.decryptCached(plaintext, ciphertext, tag, ad, npub, cached);
+    } else {
+        unreachable;
+    }
+}
+
+/// One copied key or cached AES key-dependent state, and no allocation.
+/// Hardware AES-GCM stores only its cached schedule and GHASH table; the
+/// software AES-GCM and ChaCha20-Poly1305 arms store only the raw key.
+pub const AeadContext = union(enum) {
+    aes_128_gcm_cached: AesGcmCache,
+    aes_256_gcm_cached: AesGcmCache,
+    aes_128_gcm_soft: [16]u8,
+    aes_256_gcm_soft: [32]u8,
+    chacha20_poly1305: [32]u8,
 };
 
 /// Directional wrappers over the shared native context. One key and one
@@ -189,46 +253,29 @@ fn aeadKeyLen(suite: AeadAlgorithm) usize {
 pub fn aeadInitInto(ctx: *AeadContext, suite: AeadAlgorithm, key_bytes: []const u8) AeadError!void {
     const key_len = aeadKeyLen(suite);
     if (key_bytes.len != key_len) return error.AeadSetupFailed;
-    ctx.* = .{
-        .suite = suite,
-        .key = @splat(0),
-        .arm_key = if (comptime aes_gcm_armv8.compiled) null else {},
-        .x86_key = if (comptime aes_gcm_x86_64.compiled) null else {},
-    };
-    @memcpy(ctx.key[0..key_len], key_bytes);
-    if (comptime aes_gcm_armv8.compiled) {
-        if (aes_gcm_armv8.available()) {
-            switch (suite) {
-                .aes_128_gcm => {
-                    var c: aes_gcm_armv8.CachedKey = undefined;
-                    aes_gcm_armv8.CachedKey.initInto(&c, ctx.key[0..16].*);
-                    ctx.arm_key = c;
-                },
-                .aes_256_gcm => {
-                    var c: aes_gcm_armv8.CachedKey = undefined;
-                    aes_gcm_armv8.CachedKey.initInto(&c, ctx.key);
-                    ctx.arm_key = c;
-                },
-                .chacha20_poly1305 => {},
+    crypto.secureZero(u8, mem.asBytes(ctx));
+    switch (suite) {
+        .aes_128_gcm => {
+            if (comptime has_aes_gcm_cache) {
+                if (aesGcmCacheAvailable()) {
+                    ctx.* = .{ .aes_128_gcm_cached = undefined };
+                    aesGcmCacheInitInto(&ctx.aes_128_gcm_cached, key_bytes[0..16].*);
+                    return;
+                }
             }
-        }
-    }
-    if (comptime aes_gcm_x86_64.compiled) {
-        if (aes_gcm_x86_64.available()) {
-            switch (suite) {
-                .aes_128_gcm => {
-                    var c: aes_gcm_x86_64.CachedKey = undefined;
-                    aes_gcm_x86_64.CachedKey.initInto(&c, ctx.key[0..16].*);
-                    ctx.x86_key = c;
-                },
-                .aes_256_gcm => {
-                    var c: aes_gcm_x86_64.CachedKey = undefined;
-                    aes_gcm_x86_64.CachedKey.initInto(&c, ctx.key);
-                    ctx.x86_key = c;
-                },
-                .chacha20_poly1305 => {},
+            ctx.* = .{ .aes_128_gcm_soft = key_bytes[0..16].* };
+        },
+        .aes_256_gcm => {
+            if (comptime has_aes_gcm_cache) {
+                if (aesGcmCacheAvailable()) {
+                    ctx.* = .{ .aes_256_gcm_cached = undefined };
+                    aesGcmCacheInitInto(&ctx.aes_256_gcm_cached, key_bytes[0..32].*);
+                    return;
+                }
             }
-        }
+            ctx.* = .{ .aes_256_gcm_soft = key_bytes[0..32].* };
+        },
+        .chacha20_poly1305 => ctx.* = .{ .chacha20_poly1305 = key_bytes[0..32].* },
     }
 }
 
@@ -251,60 +298,37 @@ pub fn aeadEncrypt(
     npub: *const [aead_nonce_len]u8,
 ) AeadError!void {
     assert(ciphertext.len == plaintext.len);
-    switch (ctx.suite) {
-        .aes_128_gcm => {
-            if (comptime aes_gcm_armv8.compiled) {
-                if (ctx.arm_key) |*cached| return aes_gcm_armv8.encryptCached(
-                    ciphertext,
-                    tag,
-                    plaintext,
-                    ad,
-                    npub.*,
-                    cached,
-                );
+    switch (ctx.*) {
+        .aes_128_gcm_cached, .aes_256_gcm_cached => |*cached| {
+            if (comptime has_aes_gcm_cache) {
+                aesGcmCacheEncrypt(cached, ciphertext, tag, plaintext, ad, npub.*);
+                return;
             }
-            if (comptime aes_gcm_x86_64.compiled) {
-                if (ctx.x86_key) |*cached| return aes_gcm_x86_64.encryptCached(
-                    ciphertext,
-                    tag,
-                    plaintext,
-                    ad,
-                    npub.*,
-                    cached,
-                );
-            }
-            aes_gcm.Aes128Gcm.encrypt(ciphertext, tag, plaintext, ad, npub.*, ctx.key[0..16].*);
+            unreachable;
         },
-        .aes_256_gcm => {
-            if (comptime aes_gcm_armv8.compiled) {
-                if (ctx.arm_key) |*cached| return aes_gcm_armv8.encryptCached(
-                    ciphertext,
-                    tag,
-                    plaintext,
-                    ad,
-                    npub.*,
-                    cached,
-                );
-            }
-            if (comptime aes_gcm_x86_64.compiled) {
-                if (ctx.x86_key) |*cached| return aes_gcm_x86_64.encryptCached(
-                    ciphertext,
-                    tag,
-                    plaintext,
-                    ad,
-                    npub.*,
-                    cached,
-                );
-            }
-            aes_gcm.Aes256Gcm.encrypt(ciphertext, tag, plaintext, ad, npub.*, ctx.key);
-        },
-        .chacha20_poly1305 => chacha20_poly1305.encrypt(
+        .aes_128_gcm_soft => |key| aes_gcm.Aes128Gcm.encrypt(
             ciphertext,
             tag,
             plaintext,
             ad,
             npub.*,
-            ctx.key,
+            key,
+        ),
+        .aes_256_gcm_soft => |key| aes_gcm.Aes256Gcm.encrypt(
+            ciphertext,
+            tag,
+            plaintext,
+            ad,
+            npub.*,
+            key,
+        ),
+        .chacha20_poly1305 => |key| chacha20_poly1305.encrypt(
+            ciphertext,
+            tag,
+            plaintext,
+            ad,
+            npub.*,
+            key,
         ),
     }
 }
@@ -319,71 +343,38 @@ pub fn aeadDecrypt(
 ) AeadError!void {
     assert(plaintext.len == ciphertext.len);
     errdefer crypto.secureZero(u8, plaintext);
-    return switch (ctx.suite) {
-        .aes_128_gcm => {
-            if (comptime aes_gcm_armv8.compiled) {
-                if (ctx.arm_key) |*cached| return aes_gcm_armv8.decryptCached(
-                    plaintext,
-                    ciphertext,
-                    tag.*,
-                    ad,
-                    npub.*,
-                    cached,
-                );
+    switch (ctx.*) {
+        .aes_128_gcm_cached, .aes_256_gcm_cached => |*cached| {
+            if (comptime has_aes_gcm_cache) {
+                return aesGcmCacheDecrypt(cached, plaintext, ciphertext, tag.*, ad, npub.*);
             }
-            if (comptime aes_gcm_x86_64.compiled) {
-                if (ctx.x86_key) |*cached| return aes_gcm_x86_64.decryptCached(
-                    plaintext,
-                    ciphertext,
-                    tag.*,
-                    ad,
-                    npub.*,
-                    cached,
-                );
-            }
-            return aes_gcm.Aes128Gcm.decrypt(
-                plaintext,
-                ciphertext,
-                tag.*,
-                ad,
-                npub.*,
-                ctx.key[0..16].*,
-            );
+            unreachable;
         },
-        .aes_256_gcm => {
-            if (comptime aes_gcm_armv8.compiled) {
-                if (ctx.arm_key) |*cached| return aes_gcm_armv8.decryptCached(
-                    plaintext,
-                    ciphertext,
-                    tag.*,
-                    ad,
-                    npub.*,
-                    cached,
-                );
-            }
-            if (comptime aes_gcm_x86_64.compiled) {
-                if (ctx.x86_key) |*cached| return aes_gcm_x86_64.decryptCached(
-                    plaintext,
-                    ciphertext,
-                    tag.*,
-                    ad,
-                    npub.*,
-                    cached,
-                );
-            }
-            return aes_gcm.Aes256Gcm.decrypt(plaintext, ciphertext, tag.*, ad, npub.*, ctx.key);
-        },
-        .chacha20_poly1305 => chacha20_poly1305.decrypt(
+        .aes_128_gcm_soft => |key| return aes_gcm.Aes128Gcm.decrypt(
             plaintext,
             ciphertext,
             tag.*,
             ad,
             npub.*,
-            ctx.key,
+            key,
         ),
-    } catch |err| switch (err) {
-        error.AuthenticationFailed => return error.AuthenticationFailed,
-    };
+        .aes_256_gcm_soft => |key| return aes_gcm.Aes256Gcm.decrypt(
+            plaintext,
+            ciphertext,
+            tag.*,
+            ad,
+            npub.*,
+            key,
+        ),
+        .chacha20_poly1305 => |key| return chacha20_poly1305.decrypt(
+            plaintext,
+            ciphertext,
+            tag.*,
+            ad,
+            npub.*,
+            key,
+        ),
+    }
 }
 
 pub fn aeadEncryptInitInto(

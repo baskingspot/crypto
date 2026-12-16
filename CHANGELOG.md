@@ -70,6 +70,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- Native AEAD contexts are now a tagged union and aarch64 caches one GHASH table instead of two, shrinking the native context from 720 to 464 bytes per direction (#59).
 - Native ML-KEM `KemKey` handles now store the 64-byte FIPS 203 `d || z` seed and parameter set (65 bytes, down from 22,690), expanding the key pair on demand instead of at key generation (#61).
 - The project is licensed under Apache-2.0 instead of MIT. Code adapted from Zig's standard library remains under the MIT license in `LICENSE-ZIG`; third-party notices remain in `THIRD_PARTY.md`.
 - Native CPU feature detection now comes from `baskingspot/arch`: the in-tree CPUID, XGETBV, HWCAP, sysctl, and MIDR helpers are removed and the package depends on `arch`. Behavior on every supported target is unchanged.
@@ -101,8 +102,8 @@ All notable changes to crypto are recorded here. The format follows
   and CPUs retain the existing path (#21, #50).
 - Native AES-GCM contexts cache the expanded AES key and GHASH H table,
   removing key-dependent setup from each seal and open without allocation.
-  aarch64 retains both table layouts and selects unroll8 at 512 bytes and
-  above, leaving smaller records on the 4x kernel (#21, #50).
+  aarch64 packs both table layouts into one cached table and selects unroll8
+  at 512 bytes and above, leaving smaller records on the 4x kernel (#21, #50).
 - Native x86_64 AES-GCM without AVX-512 now keeps the cached H table out of
   per-call state and uses batched GHASH plus a four-block AES-CTR tail, removing
   fixed per-call copies and separate tail-block multiplies (#21).
@@ -119,7 +120,7 @@ All notable changes to crypto are recorded here. The format follows
 ### Fixed
 
 - ML-KEM `SecretKey.fromBytes` now enforces the FIPS 203 section 7.3 checks: the dk_PKE encoding must be canonical and the stored H(ek) must hash the stored encapsulation key (#55).
-- AEAD context construction writes the expanded AES key schedule and GHASH tables into caller storage instead of returning them by value, and temporary H values are wiped (#54).
+- AEAD context construction writes the expanded AES key schedule and GHASH table into caller storage instead of returning them by value, and temporary H values are wiped (#54).
 - The constant-time memcheck suite now exercises P-256 ECDH with the scalar classified. A narrow suppression covers only the exceptional-case equality/infinity branch inherited from AWS-LC's `point_add` (#57).
 - Native ML-DSA key expansion and signing build the expanded key in caller-owned storage, use in-place polynomial arithmetic, and wipe secret temporaries so `K`, raw `s1`, and NTT key vectors do not remain on the dead stack (#53).
 - ECDSA verification rejects non-canonical DER INTEGER encodings (extra leading zeroes, missing sign padding) on every lane, matching RFC 3279 canonical DER.
