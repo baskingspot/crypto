@@ -195,13 +195,30 @@ pub fn build(b: *Build) void {
         test_mod.addAssemblyFile(b.path("src/asm/chacha20_poly1305_scrub_probe_x86_64.S"));
     }
 
+    const test_step = b.step("test", "Run provider tests");
     const unit_tests = b.addTest(.{
         .root_module = test_mod,
         .test_runner = test_runner,
     });
     const run_unit_tests = b.addRunArtifact(unit_tests);
     run_unit_tests.addPassthruArgs();
-    b.step("test", "Run provider tests").dependOn(&run_unit_tests.step);
+    test_step.dependOn(&run_unit_tests.step);
+
+    // The guide's examples are real programs against the public module,
+    // tested with everything else so a guide page cannot show code that does
+    // not build.
+    const examples_mod = b.createModule(.{
+        .root_source_file = b.path("docs/examples/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "crypto", .module = mod }},
+    });
+    const example_tests = b.addTest(.{
+        .root_module = examples_mod,
+        .test_runner = test_runner,
+    });
+    const run_example_tests = b.addRunArtifact(example_tests);
+    test_step.dependOn(&run_example_tests.step);
 
     // Fuzzing uses the built-in runner: testingx's main rejects fuzz mode.
     const fuzz_tests = b.addTest(.{ .root_module = test_mod });

@@ -1,4 +1,4 @@
-//! Crypto primitives with a native or libcrypto backend behind one interface.
+//! Crypto primitives for Zig with a native or libcrypto backend behind one interface.
 
 const backend = @import("backend.zig");
 

@@ -11,8 +11,8 @@
 // removed (Zig performs CPUID/XCR0 dispatch), trailing whitespace is normalized,
 // and .note.GNU-stack is added. CFI and the AES-GCM arithmetic are unchanged.
 // The H-power stack scrub in both encrypt/decrypt epilogues runs unconditionally
-// and the vector registers are cleared before return; see THIRD_PARTY_NOTICES.md.
-// See THIRD_PARTY_NOTICES.md for provenance.
+// and the vector registers are cleared before return; see THIRD_PARTY.md.
+// See THIRD_PARTY.md for provenance.
 
 .text
 .globl	baskingspot_aes_gcm_init_avx512

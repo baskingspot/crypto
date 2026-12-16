@@ -1,7 +1,7 @@
 # Production readiness
 
-Crypto primitives for Zig with a native or libcrypto backend. Incubating: the
-API is unstable, there is no tag, and nothing here is ready to depend on.
+Crypto primitives for Zig with a native or libcrypto backend. The repository
+is at the stable stage. The API is pre-1.0 and untagged.
 
 This page answers one question: what does the package actually do, and what
 proves it? Claims bind to committed tests and vectors. A later commit inherits
@@ -13,7 +13,7 @@ The libcrypto backends are the reference implementation. `native` is the
 production target, not a development shim. The independent cross-family
 security review of ref `3527720` is recorded in
 `docs/slop/SECURITY_REVIEW_3527720.md`. Its confirmed findings and residuals
-are fixed. The repository remains incubating: the API is unstable and untagged.
+are fixed. The API is pre-1.0 and untagged.
 
 Runtime CPU detection lives in `baskingspot/arch` (#52). AES-128-GCM,
 AES-256-GCM, and ChaCha20-Poly1305 use hardware kernels on aarch64 (Linux,

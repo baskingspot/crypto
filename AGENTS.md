@@ -4,11 +4,13 @@ Working notes for AI coding agents in baskingspot/crypto.
 
 ## What this is
 
-Crypto primitives for Zig with a native or libcrypto backend behind one interface. It is incubating: unstable, with no promises about its API.
+Crypto primitives for Zig with a native or libcrypto backend behind one interface. The repository is stable; the API is pre-1.0 until the first tag.
 
 ## Environment
 
-Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, `baskingspot-lint`, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just test-safe`, `just test-fast`, `just check`, `just bench`, `just fuzz`, `just lint`, `just scute`, `just package`, `just ci`. `just test-openssl`, `just test-openssl-approved`, `just test-openssl-4`, `just test-aws-lc`, `just test-aws-lc-approved`, and `just test-boringssl` run the same suite against one library. `just check` runs every test suite and lint; `just ci` runs CPU diagnostics, `just check`, and `just bench-compare`. The OpenSSL lane runs 3.5 LTS and 4.1 side by side, because nixpkgs' plain `openssl` is still 3.5. Run `just fmt` before you commit.
+Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, `baskingspot-lint`, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just test-safe`, `just test-fast`, `just check`, `just bench`, `just fuzz`, `just lint`, `just scute`, `just package`, `just doc`, `just guide`, `just ci`. `just test-openssl`, `just test-openssl-approved`, `just test-openssl-4`, `just test-aws-lc`, `just test-aws-lc-approved`, and `just test-boringssl` run the same suite against one library. `just check` runs every test suite and lint; `just ci` runs CPU diagnostics, `just check`, `just package`, `just bench-compare`, and `just doc`. The OpenSSL lane runs 3.5 LTS and 4.1 side by side, because nixpkgs' plain `openssl` is still 3.5. Run `just fmt` before you commit.
+
+The guide is `docs/content/_index.md` on the baskingspot docs theme. `just doc` builds the site into `zig-out/site/crypto/`, `just guide` serves it with live reload, and the API reference comes from docgen over `src/root.zig`. The guide's code blocks are files in `docs/examples/`, embedded with `load_data` and compiled by `just test`, so a block in the guide cannot drift from code that builds. Add an example there, not inline.
 
 ## Project state
 
@@ -30,7 +32,6 @@ A repo that must also build on the previous release follows the dual-version pat
 - Format with `ziglint fmt` and lint with `ziglint`. `just fmt` and `just lint` run both.
 - A dependency a user does not need is lazy. Call `b.lazyDependency`, and put every use that needs a value inside `if (dep) |d| { ... }`. The first configure pass returns null, and the build runner fetches the package after it. An unwrap outside that block panics, and it reads as a broken build script. A warm `zig-pkg` hides this, so check with `rm -rf zig-pkg .zig-cache && zig build test`.
 - This repo's GitHub settings come from `baskingspot/.github`, with `just settings`. Do not change them by hand.
-- To graduate the project, follow the `baskingspot-new-repo` skill: logos, a real README, and the audit passing.
 
 ## Changelog
 

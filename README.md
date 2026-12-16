@@ -1,17 +1,48 @@
-# crypto
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/static/logo-dark.svg">
+    <img src="docs/static/logo.svg" alt="crypto" height="48">
+  </picture>
+</h1>
 
 Crypto primitives for Zig with a native or libcrypto backend behind one interface.
 
-This project is incubating. It is unstable, its API will change, and it is not ready to depend on.
+Zig's standard library supplies primitive arithmetic, AEAD, hashes, and FIPS
+203 and 204. A program still has to choose a provider, wire keys, parse DER
+and PEM, and decide whether it links libcrypto. This package is that layer.
+One facade covers AEAD, hashing, key agreement, signatures, key loading, and
+key encoding, with a native backend and optional OpenSSL, AWS-LC, or BoringSSL
+behind the same calls.
 
-The provider is chosen at build time. `native` is the default and production
-target; it uses `std.crypto` and in-tree primitives and needs no headers or
-library. `auto` detects OpenSSL, AWS-LC, or BoringSSL from the selected headers,
-and `openssl`, `aws-lc`, and `boringssl` name a family explicitly.
+The backend is chosen at build time. `native` is the default and production
+target; it needs no headers or library. `auto` detects OpenSSL, AWS-LC, or
+BoringSSL from the selected headers. `openssl`, `aws-lc`, and `boringssl` name
+one family.
 
-On aarch64 and x86_64 Linux, native AEAD, SHA-2, X25519, P-256 ECDH, and
-ML-KEM dispatch to hardware assembly kernels; other targets retain pure-Zig
-fallbacks.
+The API is pre-1.0: pin a commit, and expect it to move.
+
+## What is in it
+
+- [Backends](https://baskingspot.dev/crypto/#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
+- [AEAD](https://baskingspot.dev/crypto/#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
+- [Hashing](https://baskingspot.dev/crypto/#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, so `std.crypto.auth.hmac.Hmac` and `std.crypto.kdf.hkdf.Hkdf` instantiate over them.
+- [Key agreement](https://baskingspot.dev/crypto/#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; a low-order or off-curve peer is rejected with `IdentityElement`.
+- [Signatures](https://baskingspot.dev/crypto/#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly.
+- [Key formats](https://baskingspot.dev/crypto/#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
+- [ML-KEM](https://baskingspot.dev/crypto/#ml-kem): `kem` runs FIPS 203 ML-KEM-768 and ML-KEM-1024 key generation, deterministic seeds, encapsulation, and implicit-rejection decapsulation.
+- [ML-DSA](https://baskingspot.dev/crypto/#ml-dsa): `mldsa` signs and verifies FIPS 204 pure-mode ML-DSA-44, ML-DSA-65, and ML-DSA-87 with a context string up to 255 bytes.
+- [scute](https://baskingspot.dev/crypto/#scute): the repository installs `scute`, a native command-line tool over the same primitives, as a Zig binary or a Nix package.
+- [Performance](https://baskingspot.dev/crypto/#performance): the same-host measurements against OpenSSL and the kernel dispatch behind them.
+- [Limits](https://baskingspot.dev/crypto/#limits): the parts of the problem this facade does not cover.
+
+Not implemented:
+
+- Legacy encrypted PEM on native: `EncryptedPrivateKeyUnsupported`; use PBES2/PBKDF2 PKCS#8 PEM.
+- Key generation for ECDSA, Ed25519, and RSA: pass raw scalars or seeds; `scute keygen` builds test keys above the facade.
+- X.509 parsing beyond key pairing: `privateKeyPairsWithCertificate` checks one leaf certificate; there is no chain validation, CSR, or issuance.
+- Streaming AEAD: `aead.encrypt` and `aead.decrypt` handle one message per call and do not manage nonces.
+- RSA keys outside 2048-4096 bits or with more than two primes, and RSA key encoding in `key_encode`.
+- Hybrid KEM and ML-DSA pre-hash mode: `kem` is pure ML-KEM and `mldsa` is pure mode with an optional context.
 
 ## Install
 
@@ -19,73 +50,55 @@ fallbacks.
 zig fetch --save git+https://github.com/baskingspot/crypto
 ```
 
+Add the module in `build.zig`:
+
 ```zig
 const crypto = b.dependency("crypto", .{
     .target = target,
     .optimize = optimize,
-    .crypto = .auto,
 });
 exe.root_module.addImport("crypto", crypto.module("crypto"));
 ```
 
-`auto` detects OpenSSL, AWS-LC, or BoringSSL from the selected headers. Name
-`.openssl` or `.aws-lc` to pin the family. An explicit libcrypto backend needs
-`pkg-config` and the library's headers and library on the search path. The
-devshell provides all three families.
+`crypto` builds with Zig 0.17. The default backend is `native` and links no
+libcrypto. Set `.crypto = .auto`, `.crypto = .openssl`, `.crypto = .@"aws-lc"`,
+or `.crypto = .boringssl` on the dependency to choose another backend, or pass
+the same name to `-Dcrypto`. An explicit libcrypto backend needs `pkg-config`
+and the library's headers and library on the search path; the dev shell
+provides all three families.
 
-## scute
+## Documentation
 
-`scute` is the native command-line tool built from this repo, in the shape of
-OpenSSL's command line: `info`, `speed`, `rand`, `dgst`, `kdf`, `seal`, `open`,
-`keygen`, `key-encode`, `dh`, `sign`, `verify`, `key-inspect`, and `kem`. It
-always links the native backend; `-Dcrypto` and `-Dcrypto-approved-only`
-configure the library module only. On Linux the binary is static and libc-free.
-
-Install it with Zig:
-
-```sh
-zig build -Doptimize=fast --prefix $HOME/.local
-```
-
-Run it from the checkout with `just scute info`, or with Nix:
-
-```sh
-nix run github:baskingspot/crypto -- info
-```
-
-`nix build .#scute` builds the same binary in the sandbox; `just package` runs
-that build and `just zon2nix` regenerates its dependency pins after a bump.
-
-## Surface
-
-- `aead`: AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a keyed context,
-  with caller-supplied nonce, associated data, and a distinct argument-error set
-  from authentication failure. A failed open clears the whole output slice.
-- `x25519`, `p256`, `p384`: key agreement.
-- `sign`: private-key loading, including PBES2-encrypted PKCS#8 PEM, signing, and certificate key pairing.
-- `mldsa`: FIPS 204 pure-mode signing and verification for ML-DSA-44/65/87,
-  with a context string up to 255 bytes.
-- `kem`: ML-KEM parameter sets.
-- `sha2`: SHA-256 and SHA-384 over the selected backend.
-- `ecdsa`: the deterministic-nonce implementation the provider signs through
-  and in-tree verifiers use.
-- `rsa`: allocation-free RSA-PSS signing and verification plus PKCS#1 v1.5
-  verification for 2048-4096-bit moduli.
-- `entropy`: the OS CSPRNG used by the key generators.
-- `Backend`, `active`, `approved_only`, and the `supports*` predicates.
+- The [guide](https://baskingspot.dev/crypto/) covers the backend choice, each primitive, key formats, scute, performance, and limits.
+- The [API reference](https://baskingspot.dev/crypto/api/) documents every public symbol in `src/root.zig`.
+- [`docs/examples/`](docs/examples/) is the test-verified code shown in the guide: `just test` compiles and runs it alongside the module's own tests.
+- [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) records the evidence, the security review, and the measured limits.
+- [`AGENTS.md`](AGENTS.md) has the working notes for the repository.
 
 ## Work on it
 
-Direnv loads the dev shell. `just check` runs every test lane
-(including baseline CPU, safe mode, and approved-only builds) and all linters;
-`just ci` adds CPU diagnostics and same-host benchmark comparison.
-`just test-aws-lc` and `just test-openssl` run the unit suite against one
-family. `just bench` measures the primitives, `just bench-openssl` measures the
-same rows against OpenSSL, and `just fuzz LIMIT` fuzzes the native key loaders
-with the built-in runner. `just scute` runs the native CLI, and `just package`
-builds the Nix package.
+```sh
+just ci
+```
+
+Direnv loads the dev shell from `.envrc`, which provides the toolchain and the
+site tools. `just` lists the recipes, and `just ci` runs what CI runs: the
+backend test lanes, lint, scute, the Nix package, the same-host benchmark
+comparison, parser fuzzing, and the docs build. `just check` runs every test
+lane and linter without benchmarks. `just doc` builds the site into
+`zig-out/site/crypto/`, and `just guide` serves it with live reload. `just
+scute info` runs the native CLI, `just memcheck` runs the Valgrind constant-time
+suite, and `just fuzz LIMIT` drives the parser fuzzer.
 
 ## License
 
-MIT. See `LICENSE`. Third-party assembly kernels and derived implementations
-carry their upstream notices in `THIRD_PARTY_NOTICES.md`.
+MIT. See [`LICENSE`](LICENSE). Third-party assembly kernels and derived
+implementations are listed in [`THIRD_PARTY.md`](THIRD_PARTY.md). The logo
+files in `docs/static/` are baskingspot marks and are not covered by the MIT
+license. See [`docs/static/LICENSE`](docs/static/LICENSE).
+
+## How it's made
+
+Built with LLM assistance. [How, in detail](https://github.com/baskingspot/.github/blob/main/docs/AI.md).
+
+<a href="https://github.com/baskingspot"><img src="https://raw.githubusercontent.com/baskingspot/.github/main/brand/assets/badge.svg" alt="baskingspot" height="24"></a>

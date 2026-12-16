@@ -29,6 +29,7 @@ stdenv.mkDerivation {
     fileset = lib.fileset.unions [
       ../build.zig
       ../build.zig.zon
+      ../docs/examples
       ../src
     ];
   };

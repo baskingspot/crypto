@@ -1,0 +1,418 @@
++++
+title = "crypto"
++++
+
+Crypto primitives for Zig with a native or libcrypto backend behind one interface.
+
+Zig's standard library supplies primitive arithmetic, AEAD, hashes, and FIPS
+203 and 204. A program still has to choose a provider, wire keys, parse DER
+and PEM, and decide whether it links libcrypto. This package is that layer.
+One module picks a backend at build time: `native` uses the in-tree
+implementations and hardware kernels, and `auto`, `openssl`, `aws-lc`, and
+`boringssl` link one C family behind the same API. Calls use caller-owned
+buffers and named errors, with no allocator argument.
+
+The API is pre-1.0: pin a commit, and expect it to move.
+
+- [Backends](#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
+- [AEAD](#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
+- [Hashing](#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, so `std.crypto.auth.hmac.Hmac` and `std.crypto.kdf.hkdf.Hkdf` instantiate over them.
+- [Key agreement](#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; a low-order or off-curve peer is rejected with `IdentityElement`.
+- [Signatures](#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly.
+- [Key formats](#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
+- [ML-KEM](#ml-kem): `kem` runs FIPS 203 ML-KEM-768 and ML-KEM-1024 key generation, deterministic seeds, encapsulation, and implicit-rejection decapsulation.
+- [ML-DSA](#ml-dsa): `mldsa` signs and verifies FIPS 204 pure-mode ML-DSA-44, ML-DSA-65, and ML-DSA-87 with a context string up to 255 bytes.
+- [scute](#scute): the repository installs `scute`, a native command-line tool over the same primitives, as a Zig binary or a Nix package.
+- [Performance](#performance): the same-host measurements against OpenSSL and the kernel dispatch behind them.
+- [Limits](#limits): the parts of the problem this facade does not cover.
+
+The [API reference](api/) documents every public symbol.
+
+# Getting started
+
+## Install
+
+Add the package to `build.zig.zon`:
+
+```sh
+zig fetch --save git+https://github.com/baskingspot/crypto
+```
+
+Then wire the module in `build.zig`:
+
+```zig
+const crypto = b.dependency("crypto", .{
+    .target = target,
+    .optimize = optimize,
+});
+exe.root_module.addImport("crypto", crypto.module("crypto"));
+```
+
+The default backend is `native`. To choose another backend, pass its name to
+`-Dcrypto` or set `.crypto` on the dependency:
+
+```zig
+const crypto = b.dependency("crypto", .{
+    .target = target,
+    .optimize = optimize,
+    .crypto = .auto,
+});
+```
+
+`-Dcrypto` accepts `native`, `auto`, `openssl`, `aws-lc`, and `boringssl`.
+`auto` detects OpenSSL, AWS-LC, or BoringSSL from the selected headers.
+Explicit libcrypto backends need `pkg-config` and the library's headers and
+library on the search path. The dev shell provides OpenSSL 3.5, OpenSSL 4.1,
+AWS-LC, and BoringSSL.
+
+`crypto` builds with Zig 0.17.
+
+## Import it
+
+```zig
+const crypto = @import("crypto");
+```
+
+`std.crypto` is nested under `std`, so `crypto` does not collide with it.
+
+## Read the examples
+
+The code blocks in this guide live in `docs/examples/`. `just test` compiles
+and runs them with the module's own tests, so a block cannot drift from code
+that builds.
+
+# Backends
+
+## The build choice
+
+The provider is fixed at build time. `crypto.active` is the selected
+`Backend`: `native`, `openssl`, `aws-lc`, `boringssl`, `openssl-approved`, or
+`aws-lc-approved`. `crypto.approved_only` is true when the build restricts
+negotiation to the approved algorithm set.
+
+On OpenSSL and AWS-LC, `-Dcrypto-approved-only=true` is an algorithm policy,
+not a FIPS 140-3 validation claim. It hides ChaCha20-Poly1305, X25519, and
+Ed25519. Native and BoringSSL reject the option at compile time.
+
+## Capability checks
+
+Each primitive has a matching predicate:
+
+- `crypto.supportsAlg(.aes_128_gcm)` checks an `AeadAlgorithm`.
+- `crypto.supportsCurve(.p256)` checks a `CurveId`.
+- `crypto.supportsScheme(.ed25519)` checks a `SignatureAlgorithm`.
+- `crypto.supportsParameterSet(.mlkem768)` checks an ML-KEM `ParameterSet`.
+- `crypto.mldsa.supports` and `crypto.mldsa.supportsSign` check an ML-DSA
+  parameter set.
+
+Call these before you offer an algorithm. The error names can also differ
+where the provider owns the failure: a wrong password from
+`privateKeyFromPemWithPassword` is `InvalidPassword` on native and
+`LibcryptoFailed` on a libcrypto backend.
+
+# AEAD
+
+`aead` exposes AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 through one
+keyed context. `AeadAlgorithm` names the cipher; `keyLen` returns 16 or 32
+bytes, `nonceLen` returns 12, and `tagLen` returns 16.
+
+## Seal and open
+
+```zig
+{{ load_data(path="examples/seal_open.zig", format="plain") | trim_end }}
+```
+
+`aead.init` copies the key schedule into a `Context`. `aead.deinit` wipes it.
+`aead.initInto` writes the same context into caller-owned storage and avoids
+a by-value copy of the expanded key. The context is reusable for records
+under one key, and it is mutable, so give each thread its own context.
+
+`encrypt` writes ciphertext of the plaintext length and a 16-byte tag.
+`decrypt` verifies the tag before it returns plaintext. The exact same slice
+is allowed for input and output. Partial overlap returns `InputAliasesOutput`,
+a length mismatch returns `InputOutputLengthMismatch`, and a message past the
+length bound returns `MessageTooLong`. A failed `decrypt` returns
+`AuthenticationFailed` and clears the whole plaintext slice.
+
+Nonce management belongs to the caller, and a nonce must never repeat under
+one key. The API neither generates nor tracks nonces.
+
+## Choose a cipher
+
+AES-128-GCM takes a 16-byte key. AES-256-GCM and ChaCha20-Poly1305 take a
+32-byte key. Error names are shared across the ciphers, and
+`crypto.supportsAlg` tells you whether the selected backend and policy allow
+the choice. On approved-only builds, ChaCha20-Poly1305 returns false.
+
+# Hashing
+
+`crypto.sha2` exposes `Sha256`, `Sha384`, and `Sha512` over the selected
+backend. The types follow the `std.crypto.hash` interface: `init`, `update`,
+`final`, `finalResult`, `peek`, and `hash`. Hash contexts are values, so a
+copy is an independent snapshot of the running state.
+
+## Hash and MAC
+
+```zig
+{{ load_data(path="examples/hash_hmac.zig", format="plain") | trim_end }}
+```
+
+The same types instantiate `std.crypto.auth.hmac.Hmac` and
+`std.crypto.kdf.hkdf.Hkdf`:
+
+```zig
+const Hmac = std.crypto.auth.hmac.Hmac(crypto.sha2.Sha256);
+const Hkdf = std.crypto.kdf.hkdf.Hkdf(Hmac);
+
+var mac: [Hmac.mac_length]u8 = undefined;
+Hmac.create(&mac, "message", "key");
+
+const prk = Hkdf.extract("salt", "input key material");
+var okm: [32]u8 = undefined;
+Hkdf.expand(&okm, "context", prk);
+```
+
+Native SHA-256 uses SHA-NI on x86_64 Linux. Native SHA-384 and SHA-512 use
+ARMv8.2 compression on aarch64 (Linux and macOS) and AVX2+BMI1+BMI2
+compression on x86_64 Linux. The libcrypto backends use the provider's
+runtime dispatch. The call shape stays the same on every lane.
+
+# Key agreement
+
+Key agreement uses a caller-owned output buffer and a key handle per side.
+`freeKey` wipes or frees the handle. The peer point is validated before the
+scalar multiplication, so a low-order or off-curve peer returns
+`IdentityElement`.
+
+## X25519
+
+`x25519` uses 32-byte scalars, public keys, and shared secrets.
+`privateKeyFromSecret` builds a private handle and `publicKeyFromRaw` builds
+a peer handle. `rawPublicKeyFromPrivate` derives the public bytes.
+`sharedSecretDerive` writes the shared secret.
+
+```zig
+{{ load_data(path="examples/key_agreement.zig", format="plain") | trim_end }}
+```
+
+## P-256 and P-384
+
+`p256` uses a 32-byte scalar, a 65-byte SEC1 uncompressed public key, and a
+32-byte shared secret. `p384` uses a 48-byte scalar, a 97-byte SEC1
+uncompressed public key, and a 48-byte shared secret. `publicFromSecret` is a
+P-256 helper for fixed-base public-key derivation. P-384 derives the public
+key through a handle with `rawPublicKeyFromPrivate`.
+
+Both curves reject zero and out-of-range scalars, off-curve points, and the
+identity encoding. `ecdhKeyFromSecret` is the P-256 ECDH constructor;
+`privateKeyFromSecret` works on both curves.
+
+# Signatures
+
+`crypto.sign` needs a key handle, a `SignatureAlgorithm`, a message, and a
+caller buffer when signing. `freeKey` wipes or frees the handle on every
+backend.
+
+## Sign and verify
+
+```zig
+{{ load_data(path="examples/sign_verify.zig", format="plain") | trim_end }}
+```
+
+The supported schemes are `ecdsa_p256_sha256`, `ecdsa_p384_sha384`,
+`rsa_pss_sha256`, `rsa_pss_sha384`, `rsa_pss_sha512`, and `ed25519`.
+`sign` returns the signature slice. `verify` takes a public key handle; RSA
+and Ed25519 also accept a private key handle. It returns
+`SignatureVerificationFailed` on a bad signature. `InvalidEncoding` means the signature or key bytes could
+not be decoded.
+
+`NonceMode` is `.random` or `.deterministic`. ECDSA signing supports both on
+every backend. Ed25519 is always deterministic and
+ignores the mode. RSA-PSS generates a fresh random salt on every backend, so
+pass `.random` for it; libcrypto returns `DeterministicNonceUnsupported` for
+the other mode.
+
+## Raw keys and direct primitives
+
+`sign.privateKeyFromP256Scalar` and `sign.privateKeyFromP384Scalar` construct
+a handle from a private scalar. `sign.privateKeyFromEd25519Seed`,
+`sign.publicKeyFromEd25519Raw`, and `sign.ed25519RawPublicKeyFromPrivate`
+handle 32-byte Ed25519 seeds and public keys. You can also use `crypto.ecdsa`
+directly: `ecdsa.Ecdsa(Curve, Hash)` has `sign` and `verify` over raw bytes,
+with strict RFC 3279 DER on verification.
+
+## RSA directly
+
+`crypto.rsa` exposes allocation-free RSA-PSS signing and verification and
+PKCS#1 v1.5 verification. `PublicKey.fromDer` and `PublicKey.fromBytes`
+parse a public key. `verifyPss(Hash, msg, signature)` uses a salt length
+equal to the digest length, as TLS 1.3 requires. `verifyPkcs1` verifies
+RSASSA-PKCS1-v1_5 with SHA-256, SHA-384, or SHA-512. `PrivateKey.fromBytes`
+builds a two-prime private key, `signPss` generates a fresh salt, and
+`publicKey` returns its public half. Moduli must be 2048 to 4096 bits.
+
+# Key formats
+
+## Load private keys
+
+`sign.privateKeyFromPem` and `sign.privateKeyFromDer` load P-256, P-384,
+Ed25519, and RSA keys from PKCS#8, SEC1 (`EC PRIVATE KEY`), and PKCS#1
+(`RSA PRIVATE KEY`) encodings. `sign.privateKeyFromPemWithPassword` loads a
+PBES2/PBKDF2 encrypted PKCS#8 PEM. It accepts HMAC-SHA1/224/256/384/512 and
+AES-128-CBC/AES-256-CBC, and rejects zero or greater-than-1,000,000 PBKDF2
+iterations, malformed PBES2 parameters, and every non-PBKDF2 KDF with
+`InvalidDer` before deriving a key. A wrong password is `InvalidPassword` on
+native and `LibcryptoFailed` on libcrypto.
+
+The loaders accept P-256, P-384, Ed25519, and two-prime RSA keys from 2048 to
+4096 bits. `sign.privateKeyFromDer` does not accept an encrypted PKCS#8 DER
+container because it has no password argument. Legacy OpenSSL encrypted PEM
+returns `EncryptedPrivateKeyUnsupported` on native.
+
+## Load public keys and pair a certificate
+
+`sign.publicKeyFromSpkiDer` and `sign.publicKeyFromPem` load SPKI public keys
+for the same key types. Trailing DER bytes are rejected.
+`sign.privateKeyPairsWithCertificate(key, leaf_cert_der)` checks whether a
+private key matches the public key in an X.509 leaf certificate. It returns
+`false` for a mismatch and `InvalidEncoding` for malformed certificate DER.
+
+## Encode keys
+
+```zig
+{{ load_data(path="examples/key_encode.zig", format="plain") | trim_end }}
+```
+
+`crypto.key_encode` has allocation-free encoders for P-256, P-384, and Ed25519
+PKCS#8 private keys and SPKI public keys. The DER functions write into a
+caller buffer and return the encoded slice. The `*Pem` helpers compose the
+DER function with `encodePem` and wipe their temporary private-key DER.
+`Pkcs8DerBuffer`, `SpkiDerBuffer`, `Pkcs8PemBuffer`, and `SpkiPemBuffer` are
+sized for the largest supported key. A short buffer returns `BufferTooShort`.
+
+# ML-KEM
+
+`crypto.kem` implements FIPS 203 ML-KEM-768 and ML-KEM-1024. `ParameterSet`
+names the set. `publicKeyLen`, `ciphertextLen`, and `sharedSecretLen` give the
+encoded sizes; `max_public_key_len` and `max_ciphertext_len` are 1568, and
+`shared_secret_len` is 32.
+
+## Generate and encode a key
+
+`kemKeygen(set)` draws a new key pair from the OS CSPRNG and returns a
+`KemKey`. `kemKeyFromSeed(set, &seed)` creates the same key from a 64-byte
+FIPS 203 `d || z` seed. `kemPublic(&key, out)` writes the encapsulation key
+and returns the exact-length slice. `freeKey(&key)` clears or frees the
+handle.
+
+## Encapsulate and decapsulate
+
+```zig
+{{ load_data(path="examples/mlkem.zig", format="plain") | trim_end }}
+```
+
+`kemLoadPublic(set, public_key)` returns a `KemPeerKey`. `kemEncapsulate`
+takes the peer key and two caller buffers, then returns a struct with
+`ciphertext` and `secret` slices. `kemDecapsulate` takes our key, the
+ciphertext, and a shared-secret buffer. An invalid ciphertext is not an
+error: FIPS 203 implicit rejection returns a pseudorandom shared secret, so
+the caller compares the two sides with `std.mem.eql`. A wrong ciphertext
+length or a mismatched parameter set returns an error.
+
+# ML-DSA
+
+`crypto.mldsa` implements FIPS 204 pure-mode ML-DSA-44, ML-DSA-65, and
+ML-DSA-87. A private key is a 32-byte seed. `ParameterSet` names the set,
+`publicKeyLen` and `signatureLen` give the encoded sizes, and
+`max_context_len` is 255.
+
+## Sign and verify
+
+```zig
+{{ load_data(path="examples/mldsa.zig", format="plain") | trim_end }}
+```
+
+`publicFromSeed(set, &seed, out)` derives the public key deterministically on
+every backend. `sign` and `signWithContext` take the seed, message, optional
+context, and a signature buffer. They return the exact-length signature.
+`verify` and `verifyWithContext` check the encoded public-key and signature
+lengths before the backend runs and return `InvalidEncoding` for a wrong
+length, `SignatureVerificationFailed` for a bad signature, and
+`ContextTooLong` past 255 bytes.
+
+Signing hedges: it draws fresh randomness on every backend, so signatures are
+interoperable but not byte-identical across calls or backends. `supports` and
+`supportsSign` report whether the selected backend has the primitive.
+
+# scute
+
+`scute` is the native command-line tool built from this repository. It uses
+the native backend and ignores `-Dcrypto`. On Linux the binary is static and
+has no libc dependency.
+
+Install it with Zig:
+
+```sh
+zig build -Doptimize=fast --prefix $HOME/.local
+```
+
+Run it from the checkout with `just scute info`, or with Nix:
+
+```sh
+nix run github:baskingspot/crypto -- info
+```
+
+Commands are `info`, `speed`, `rand`, `dgst`, `kdf`, `seal`, `open`,
+`keygen`, `key-encode`, `dh`, `sign`, `verify`, `key-inspect`, and `kem`.
+Most commands take hex values or files with options such as `--key-file`,
+`--in`, and `--out`. `scute speed --json` writes benchmark rows as JSON, and
+`scute keygen --seed` produces deterministic test keys. Run
+`scute <command> --help` for the options of one command.
+
+# Performance
+
+Native AEAD, SHA-2, X25519, P-256 ECDH and ECDSA, Ed25519, and ML-KEM dispatch
+to runtime-selected hardware kernels on aarch64 Linux and x86_64 Linux.
+Performance is measured against OpenSSL in the same job on the same host. On
+Neoverse-V3, AES-128-GCM at 4 KiB seals in 541 ns against OpenSSL's 747 ns.
+ECDSA P-256 verification is 0.3-8.4% behind OpenSSL across the measured hosts.
+The full table, the dispatch rules, and the measured limits are in
+[`PRODUCTION_READINESS.md`](https://github.com/baskingspot/crypto/blob/main/PRODUCTION_READINESS.md).
+
+# Limits
+
+## Legacy encrypted PEM
+
+The native backend reads PBES2/PBKDF2 encrypted PKCS#8 PEM only. Legacy
+OpenSSL encrypted PEM returns `EncryptedPrivateKeyUnsupported`. Encrypted
+PKCS#8 DER is rejected by `privateKeyFromDer` because the function has no
+password argument.
+
+## Key generation
+
+The library takes raw scalars and seeds. It has no key generation API for
+ECDSA, Ed25519, or RSA; use `scute keygen` or generate key material above the
+library. ML-KEM has `kemKeygen` and ML-DSA has deterministic seed derivation.
+
+## Certificates
+
+`sign.privateKeyPairsWithCertificate` only checks a private key against a
+leaf certificate. The library does not parse a certificate chain, issue
+certificates, build a CSR, or validate a trust path.
+
+## AEAD streaming
+
+`crypto.aead` seals or opens one message per call. It has no streaming or
+incremental AEAD state, and it does not manage nonces.
+
+## RSA formats
+
+RSA support covers two-prime moduli from 2048 to 4096 bits. Multi-prime keys
+return `RsaMultiPrimeUnsupported`. RSA-PSS uses a salt length equal to the
+digest length, and `key_encode` does not encode RSA keys.
+
+## Hybrid KEM and pre-hash signatures
+
+`crypto.kem` is pure ML-KEM with no hybrid composition. `crypto.mldsa` is
+pure mode with an optional context; pre-hash mode is not implemented.
+`approved_only` is an algorithm policy, not a FIPS 140-3 validation claim.

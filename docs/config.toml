@@ -1,0 +1,24 @@
+# The crypto guide, served at baskingspot.dev/crypto/. The theme and the site
+# build come from baskingspot-docs; the router in baskingspot/site serves
+# /crypto/...
+base_url = "https://baskingspot.dev/crypto"
+theme = "baskingspot"
+title = "crypto"
+description = "Crypto primitives for Zig with a native or libcrypto backend behind one interface."
+
+generate_feeds = false
+build_search_index = false
+
+[markdown]
+insert_anchor_links = "heading"
+
+[markdown.highlighting]
+# An unknown fence language is a build error, not an unhighlighted block.
+error_on_missing_language = true
+light_theme = "github-light"
+dark_theme = "github-dark"
+
+[extra]
+repo = "baskingspot/crypto"
+api = true
+third_party = true

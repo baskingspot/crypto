@@ -466,7 +466,7 @@ pub const sign = struct {
     }
 
     /// Verify a signature with a public key (or a private key where supported).
-    /// ECDSA P-256/P-384, RSA-PSS SHA-256, and Ed25519 verify on every lane.
+    /// ECDSA P-256/P-384, RSA-PSS SHA-256/384/512, and Ed25519 verify on every lane.
     /// Every lane uses the strict std Ed25519 verifier, including its rejection
     /// of identity and small-order results.
     pub inline fn verify(

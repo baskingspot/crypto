@@ -92,9 +92,9 @@ test-boringssl:
 lint:
     ziglint
     baskingspot-lint src build.zig
-    ziglint fmt --check src build.zig build.zig.zon
+    ziglint fmt --check src docs/examples build.zig build.zig.zon
     nix fmt -- --ci
-    oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
+    oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml .github .oxfmtrc.jsonc
     actionlint
     zizmor .
     just --fmt --check
@@ -102,9 +102,9 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src build.zig build.zig.zon
+    ziglint fmt src docs/examples build.zig build.zig.zon
     nix fmt
-    oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md .github .oxfmtrc.jsonc
+    oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml .github .oxfmtrc.jsonc
     just --fmt
 
 [doc("Run constant-time checks under Valgrind memcheck (Linux only): a branch or table index on classified secret bytes fails the run")]
@@ -157,9 +157,30 @@ check: test-native test-baseline test-safe test-entropy-unsupported check-macos-
 
 [doc("Every backend's unit suite, lint, bounded parser fuzzing, and same-host benchmark comparison")]
 [group("ci")]
-ci: cpu check package bench-compare
+ci: cpu check package bench-compare doc
     # 100k safe-mode iterations per CI lane bound the parser fuzz budget; use `just fuzz LIMIT` for longer local runs.
     just fuzz 100k
+
+[doc("Build the site into zig-out/site/crypto/: the guide (Zola, from docs/) and the API reference (docgen JSON, rendered by the theme's api.html) under api/. The router in baskingspot/site serves /crypto/... from it")]
+[group("docs")]
+doc: api
+    baskingspot-docs build crypto
+
+[doc("Edit the guide with live reload (http://127.0.0.1:1111), API reference included")]
+[group("docs")]
+guide: api
+    baskingspot-docs serve crypto
+
+# The API reference data. docgen comes from the baskingspot flake's docs shell,
+# so this is not a Zig build dependency.
+[private]
+api:
+    docgen --root src/root.zig --title crypto --repo-url https://github.com/baskingspot/crypto --rev main --format json --out docs/data
+
+[doc("Deploy the rendered docs to Cloudflare as an assets-only Worker (config in wrangler.jsonc). Needs CLOUDFLARE_API_TOKEN in the environment, plus CLOUDFLARE_ACCOUNT_ID if the token can see more than one account")]
+[group("docs")]
+doc-deploy: doc
+    wrangler deploy
 
 [doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=aead")]
 [group("bench")]

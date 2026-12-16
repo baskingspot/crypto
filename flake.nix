@@ -22,6 +22,7 @@
     flake-parts.lib.mkFlake { inherit inputs; } {
       imports = with inputs.baskingspot.flakeModules; [
         base
+        docs
         zig."0.17"
       ];
 
@@ -81,6 +82,7 @@
               inherit name;
               inputsFrom = [
                 config.devShells.base
+                config.devShells.docs
                 config.devShells."zig-0-17"
               ];
               packages =

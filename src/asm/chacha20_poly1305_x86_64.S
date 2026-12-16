@@ -10,7 +10,7 @@
 // local security modification (#56), both shared epilogues zero the 320-byte
 // stack frame (ChaCha key copy, Poly1305 r/s, counters, keystream) before
 // restoring rsp; the SSE and AVX2 entries return through them. See
-// THIRD_PARTY_NOTICES.md.
+// THIRD_PARTY.md.
 
 .text
 chacha20_poly1305_constants:

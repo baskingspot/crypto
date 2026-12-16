@@ -15,7 +15,7 @@
 // H-power setup/single-block multiply are retained.
 // Symbols are namespaced, PAC/dispatch wrappers are removed, CFI and
 // .note.GNU-stack are added, and the AES-GCM arithmetic is unchanged.
-// See THIRD_PARTY_NOTICES.md for provenance.
+// See THIRD_PARTY.md for provenance.
 
 #include "armv8_platform.h"
 
