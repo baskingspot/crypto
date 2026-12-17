@@ -70,6 +70,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- Native aarch64 AES-GCM reduces per-packet overhead on cached contexts: `CachedKey` stores `xi` immediately before the native unroll8 GHASH table (496-byte native context, within the 512-byte bound) so unroll8 runs in place from 16 bytes upward without copying or shuffling the 192-byte table per packet, unrolls fused `aese`/`aesmc` block encryption, inlines PMULL single-block GHASH for AAD/tail/length blocks, uses 128-bit volatile stack scrubbing and constant-time tag comparison, and outlines cold fallback paths (cutting Neoverse-V3 AES-128-GCM 1,424-byte seal/open from 241/247 ns to 189/194 ns).
 - Native AEAD contexts are now a tagged union and aarch64 caches one GHASH table instead of two, shrinking the native context from 720 to 464 bytes per direction (#59).
 - Native ML-KEM `KemKey` handles now store the 64-byte FIPS 203 `d || z` seed and parameter set (65 bytes, down from 22,690), expanding the key pair on demand instead of at key generation (#61).
 - The project is licensed under Apache-2.0 instead of MIT. Code adapted from Zig's standard library remains under the MIT license in `LICENSE-ZIG`; third-party notices remain in `THIRD_PARTY.md`.

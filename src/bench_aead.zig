@@ -55,12 +55,20 @@ fn open(b: *testingx.B, suite: crypto.AeadAlgorithm, comptime len: usize) !void 
     }
 }
 
+pub fn benchmarkAeadSealAes128Gcm1424(b: *testingx.B) !void {
+    try seal(b, .aes_128_gcm, 1424);
+}
+
 pub fn benchmarkAeadSealAes128Gcm4096(b: *testingx.B) !void {
     try seal(b, .aes_128_gcm, 4096);
 }
 
 pub fn benchmarkAeadSealAes128Gcm16384(b: *testingx.B) !void {
     try seal(b, .aes_128_gcm, 16384);
+}
+
+pub fn benchmarkAeadOpenAes128Gcm1424(b: *testingx.B) !void {
+    try open(b, .aes_128_gcm, 1424);
 }
 
 pub fn benchmarkAeadOpenAes128Gcm4096(b: *testingx.B) !void {

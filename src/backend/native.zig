@@ -180,7 +180,8 @@ fn aesGcmCacheInitInto(out: *AesGcmCache, secret: anytype) void {
 }
 
 fn aesGcmCacheEncrypt(
-    cached: *const AesGcmCache,
+    comptime rounds: usize,
+    cached: *AesGcmCache,
     ciphertext: []u8,
     tag: *[aead_tag_len]u8,
     plaintext: []const u8,
@@ -188,7 +189,7 @@ fn aesGcmCacheEncrypt(
     npub: [aead_nonce_len]u8,
 ) void {
     if (comptime aes_gcm_armv8.compiled) {
-        aes_gcm_armv8.encryptCached(ciphertext, tag, plaintext, ad, npub, cached);
+        aes_gcm_armv8.encryptCachedMut(rounds, ciphertext, tag, plaintext, ad, npub, cached);
     } else if (comptime aes_gcm_x86_64.compiled) {
         aes_gcm_x86_64.encryptCached(ciphertext, tag, plaintext, ad, npub, cached);
     } else {
@@ -197,17 +198,18 @@ fn aesGcmCacheEncrypt(
 }
 
 fn aesGcmCacheDecrypt(
-    cached: *const AesGcmCache,
+    comptime rounds: usize,
+    cached: *AesGcmCache,
     plaintext: []u8,
     ciphertext: []const u8,
-    tag: [aead_tag_len]u8,
+    tag: *const [aead_tag_len]u8,
     ad: []const u8,
     npub: [aead_nonce_len]u8,
 ) AeadError!void {
     if (comptime aes_gcm_armv8.compiled) {
-        return aes_gcm_armv8.decryptCached(plaintext, ciphertext, tag, ad, npub, cached);
+        return aes_gcm_armv8.decryptCachedMut(rounds, plaintext, ciphertext, tag, ad, npub, cached);
     } else if (comptime aes_gcm_x86_64.compiled) {
-        return aes_gcm_x86_64.decryptCached(plaintext, ciphertext, tag, ad, npub, cached);
+        return aes_gcm_x86_64.decryptCached(plaintext, ciphertext, tag.*, ad, npub, cached);
     } else {
         unreachable;
     }
@@ -299,37 +301,44 @@ pub fn aeadEncrypt(
 ) AeadError!void {
     assert(ciphertext.len == plaintext.len);
     switch (ctx.*) {
-        .aes_128_gcm_cached, .aes_256_gcm_cached => |*cached| {
+        .aes_128_gcm_cached => |*cached| {
             if (comptime has_aes_gcm_cache) {
-                aesGcmCacheEncrypt(cached, ciphertext, tag, plaintext, ad, npub.*);
+                aesGcmCacheEncrypt(10, cached, ciphertext, tag, plaintext, ad, npub.*);
                 return;
             }
             unreachable;
         },
-        .aes_128_gcm_soft => |key| aes_gcm.Aes128Gcm.encrypt(
+        .aes_256_gcm_cached => |*cached| {
+            if (comptime has_aes_gcm_cache) {
+                aesGcmCacheEncrypt(14, cached, ciphertext, tag, plaintext, ad, npub.*);
+                return;
+            }
+            unreachable;
+        },
+        .aes_128_gcm_soft => |key| @call(.never_inline, aes_gcm.Aes128Gcm.encrypt, .{
             ciphertext,
             tag,
             plaintext,
             ad,
             npub.*,
             key,
-        ),
-        .aes_256_gcm_soft => |key| aes_gcm.Aes256Gcm.encrypt(
+        }),
+        .aes_256_gcm_soft => |key| @call(.never_inline, aes_gcm.Aes256Gcm.encrypt, .{
             ciphertext,
             tag,
             plaintext,
             ad,
             npub.*,
             key,
-        ),
-        .chacha20_poly1305 => |key| chacha20_poly1305.encrypt(
+        }),
+        .chacha20_poly1305 => |key| @call(.never_inline, chacha20_poly1305.encrypt, .{
             ciphertext,
             tag,
             plaintext,
             ad,
             npub.*,
             key,
-        ),
+        }),
     }
 }
 
@@ -344,36 +353,42 @@ pub fn aeadDecrypt(
     assert(plaintext.len == ciphertext.len);
     errdefer crypto.secureZero(u8, plaintext);
     switch (ctx.*) {
-        .aes_128_gcm_cached, .aes_256_gcm_cached => |*cached| {
+        .aes_128_gcm_cached => |*cached| {
             if (comptime has_aes_gcm_cache) {
-                return aesGcmCacheDecrypt(cached, plaintext, ciphertext, tag.*, ad, npub.*);
+                return aesGcmCacheDecrypt(10, cached, plaintext, ciphertext, tag, ad, npub.*);
             }
             unreachable;
         },
-        .aes_128_gcm_soft => |key| return aes_gcm.Aes128Gcm.decrypt(
+        .aes_256_gcm_cached => |*cached| {
+            if (comptime has_aes_gcm_cache) {
+                return aesGcmCacheDecrypt(14, cached, plaintext, ciphertext, tag, ad, npub.*);
+            }
+            unreachable;
+        },
+        .aes_128_gcm_soft => |key| return @call(.never_inline, aes_gcm.Aes128Gcm.decrypt, .{
             plaintext,
             ciphertext,
             tag.*,
             ad,
             npub.*,
             key,
-        ),
-        .aes_256_gcm_soft => |key| return aes_gcm.Aes256Gcm.decrypt(
+        }),
+        .aes_256_gcm_soft => |key| return @call(.never_inline, aes_gcm.Aes256Gcm.decrypt, .{
             plaintext,
             ciphertext,
             tag.*,
             ad,
             npub.*,
             key,
-        ),
-        .chacha20_poly1305 => |key| return chacha20_poly1305.decrypt(
+        }),
+        .chacha20_poly1305 => |key| return @call(.never_inline, chacha20_poly1305.decrypt, .{
             plaintext,
             ciphertext,
             tag.*,
             ad,
             npub.*,
             key,
-        ),
+        }),
     }
 }
 
