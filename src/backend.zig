@@ -390,6 +390,25 @@ pub const aead = struct {
             try checkSlices(ciphertext, plaintext, ad);
             return Impl.aeadEncryptOnly(&self.inner, ciphertext, tag, plaintext, ad, npub);
         }
+
+        pub inline fn encrypt2(
+            self: *EncryptContext,
+            ciphertext: []u8,
+            tag: *Tag,
+            head: []const u8,
+            body: []const u8,
+            ad: []const u8,
+            npub: *const Nonce,
+        ) Error!void {
+            const total = std.math.add(usize, head.len, body.len) catch return error.MessageTooLong;
+            if (ciphertext.len != total) return error.InputOutputLengthMismatch;
+            if (ciphertext.len > max_message_len) return error.MessageTooLong;
+            if (ad.len > max_message_len) return error.MessageTooLong;
+            if (slicesOverlap(head, ciphertext) or slicesOverlap(body, ciphertext) or
+                slicesOverlap(head, tag) or slicesOverlap(body, tag))
+                return error.InputAliasesOutput;
+            return Impl.aeadEncryptOnly2(&self.inner, ciphertext, tag, head, body, ad, npub);
+        }
     };
 
     /// A unidirectional decrypt context. OpenSSL allocates a single

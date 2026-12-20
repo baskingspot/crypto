@@ -1047,6 +1047,48 @@ pub fn aeadEncrypt(
     return aeadEncryptImpl(&ctx.enc, ciphertext, tag, plaintext, ad, npub);
 }
 
+fn aeadEncrypt2Impl(
+    ctx: *AeadEncryptContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    var len: c_int = 0;
+    var out_len: usize = 0;
+    if (c.EVP_EncryptInit_ex(ctx.ctx, null, null, null, npub) != 1)
+        return error.AeadEncryptFailed;
+    if (ad.len > 0 and
+        c.EVP_EncryptUpdate(ctx.ctx, null, &len, ad.ptr, @intCast(ad.len)) != 1)
+        return error.AeadEncryptFailed;
+    if (head.len > 0) {
+        if (c.EVP_EncryptUpdate(
+            ctx.ctx,
+            ciphertext.ptr,
+            &len,
+            head.ptr,
+            @intCast(head.len),
+        ) != 1) return error.AeadEncryptFailed;
+        out_len += @intCast(len);
+    }
+    if (body.len > 0) {
+        if (c.EVP_EncryptUpdate(
+            ctx.ctx,
+            ciphertext.ptr + out_len,
+            &len,
+            body.ptr,
+            @intCast(body.len),
+        ) != 1) return error.AeadEncryptFailed;
+        out_len += @intCast(len);
+    }
+    if (c.EVP_EncryptFinal_ex(ctx.ctx, ciphertext.ptr + out_len, &len) != 1)
+        return error.AeadEncryptFailed;
+    if (c.EVP_CIPHER_CTX_ctrl(ctx.ctx, c.EVP_CTRL_AEAD_GET_TAG, aead_tag_len, tag) != 1)
+        return error.AeadEncryptFailed;
+}
+
 pub fn aeadEncrypt2(
     ctx: *AeadContext,
     ciphertext: []u8,
@@ -1058,37 +1100,7 @@ pub fn aeadEncrypt2(
 ) AeadError!void {
     errqEnter();
     defer errqExit();
-    var len: c_int = 0;
-    var out_len: usize = 0;
-    if (c.EVP_EncryptInit_ex(ctx.enc.ctx, null, null, null, npub) != 1)
-        return error.AeadEncryptFailed;
-    if (ad.len > 0 and
-        c.EVP_EncryptUpdate(ctx.enc.ctx, null, &len, ad.ptr, @intCast(ad.len)) != 1)
-        return error.AeadEncryptFailed;
-    if (head.len > 0) {
-        if (c.EVP_EncryptUpdate(
-            ctx.enc.ctx,
-            ciphertext.ptr,
-            &len,
-            head.ptr,
-            @intCast(head.len),
-        ) != 1) return error.AeadEncryptFailed;
-        out_len += @intCast(len);
-    }
-    if (body.len > 0) {
-        if (c.EVP_EncryptUpdate(
-            ctx.enc.ctx,
-            ciphertext.ptr + out_len,
-            &len,
-            body.ptr,
-            @intCast(body.len),
-        ) != 1) return error.AeadEncryptFailed;
-        out_len += @intCast(len);
-    }
-    if (c.EVP_EncryptFinal_ex(ctx.enc.ctx, ciphertext.ptr + out_len, &len) != 1)
-        return error.AeadEncryptFailed;
-    if (c.EVP_CIPHER_CTX_ctrl(ctx.enc.ctx, c.EVP_CTRL_AEAD_GET_TAG, aead_tag_len, tag) != 1)
-        return error.AeadEncryptFailed;
+    return aeadEncrypt2Impl(&ctx.enc, ciphertext, tag, head, body, ad, npub);
 }
 
 pub fn aeadEncryptOnly(
@@ -1102,6 +1114,20 @@ pub fn aeadEncryptOnly(
     errqEnter();
     defer errqExit();
     return aeadEncryptImpl(ctx, ciphertext, tag, plaintext, ad, npub);
+}
+
+pub fn aeadEncryptOnly2(
+    ctx: *AeadEncryptContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    errqEnter();
+    defer errqExit();
+    return aeadEncrypt2Impl(ctx, ciphertext, tag, head, body, ad, npub);
 }
 
 pub fn aeadDecrypt(

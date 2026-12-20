@@ -659,6 +659,8 @@ test "backend.aead: encrypt2 matches encrypt across suites and split lengths" {
     for (suites) |suite| {
         var ctx = try backend.aead.init(suite, key[0..suite.keyLen()]);
         defer backend.aead.deinit(&ctx);
+        var enc_ctx = try backend.aead.EncryptContext.init(suite, key[0..suite.keyLen()]);
+        defer enc_ctx.deinit();
 
         for (head_lens) |hlen| {
             for (body_lens) |blen| {
@@ -706,6 +708,18 @@ test "backend.aead: encrypt2 matches encrypt across suites and split lengths" {
                 );
                 try testing.expectEqualSlices(u8, ct_ref[0..total], pkt_two[0..total]);
                 try testing.expectEqualSlices(u8, &tag_ref, pkt_tag);
+
+                // Directional EncryptContext.encrypt2 must produce identical bytes.
+                try enc_ctx.encrypt2(
+                    pkt_two[0..total],
+                    pkt_tag,
+                    head,
+                    body,
+                    ad,
+                    &nonce,
+                );
+                try testing.expectEqualSlices(u8, ct_ref[0..total], pkt_two[0..total]);
+                try testing.expectEqualSlices(u8, &tag_ref, pkt_tag);
             }
         }
     }
@@ -716,6 +730,8 @@ test "backend.aead: encrypt2 rejects input aliasing tag" {
     const nonce: [12]u8 = @splat(0x11);
     var ctx = try backend.aead.init(.aes_128_gcm, &key);
     defer backend.aead.deinit(&ctx);
+    var enc_ctx = try backend.aead.EncryptContext.init(.aes_128_gcm, &key);
+    defer enc_ctx.deinit();
 
     var buf: [64]u8 = @splat(0xaa);
     const ct = buf[0..16];
@@ -727,5 +743,9 @@ test "backend.aead: encrypt2 rejects input aliasing tag" {
     try testing.expectError(
         error.InputAliasesOutput,
         backend.aead.encrypt2(&ctx, ct, tag, buf[32..40], buf[20..28], "", &nonce),
+    );
+    try testing.expectError(
+        error.InputAliasesOutput,
+        enc_ctx.encrypt2(ct, tag, buf[16..24], buf[32..40], "", &nonce),
     );
 }

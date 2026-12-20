@@ -302,6 +302,18 @@ pub fn aeadEncryptOnly(
     return aeadEncrypt(&ctx.inner, ciphertext, tag, plaintext, ad, npub);
 }
 
+pub fn aeadEncryptOnly2(
+    ctx: *AeadEncryptContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    return aeadEncrypt2(&ctx.inner, ciphertext, tag, head, body, ad, npub);
+}
+
 pub fn aeadDecryptInitInto(
     ctx: *AeadDecryptContext,
     suite: AeadAlgorithm,

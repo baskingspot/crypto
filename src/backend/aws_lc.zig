@@ -305,6 +305,7 @@ pub const aeadEncryptInit = common.aeadEncryptInit;
 pub const aeadEncryptInitInto = common.aeadEncryptInitInto;
 pub const aeadEncryptDeinit = common.aeadEncryptDeinit;
 pub const aeadEncryptOnly = common.aeadEncryptOnly;
+pub const aeadEncryptOnly2 = common.aeadEncryptOnly2;
 pub const aeadDecryptInit = common.aeadDecryptInit;
 pub const aeadDecryptInitInto = common.aeadDecryptInitInto;
 pub const aeadDecryptDeinit = common.aeadDecryptDeinit;

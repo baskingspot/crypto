@@ -397,6 +397,17 @@ fn crypt(
 
     var state = initSseState(ad, npub, cached);
     defer crypto.secureZero(u8, mem.asBytes(&state));
+    cryptSseBody(is_decrypt, &state, input, output);
+    return finalTag(&state, ad.len, input.len);
+}
+
+fn cryptSseBody(
+    comptime is_decrypt: bool,
+    state: *SseState,
+    input: []const u8,
+    output: []u8,
+) void {
+    assert(input.len == output.len);
     const full_len = input.len & ~@as(usize, block_length - 1);
     var offset: usize = 0;
     if (full_len >= if (is_decrypt) 96 else 288) {
@@ -473,9 +484,8 @@ fn crypt(
             output[full_len + i] = transformed;
             final_block[i] = if (is_decrypt) byte else transformed;
         }
-        absorbBlock(&state, &final_block);
+        absorbBlock(state, &final_block);
     }
-    return finalTag(&state, ad.len, input.len);
 }
 
 pub fn encrypt2Cached(
@@ -518,6 +528,27 @@ pub fn encrypt2Cached(
         );
         baskingspot_aes_gcm_finalize_avx512(&state.context, partial_len);
         tag.* = state.context.xi;
+        return;
+    }
+    if (head.len <= block_length and total_len >= block_length) {
+        var state = initSseState(ad, npub, cached);
+        defer crypto.secureZero(u8, mem.asBytes(&state));
+
+        var first_in: [block_length]u8 = undefined;
+        defer crypto.secureZero(u8, &first_in);
+        @memcpy(first_in[0..head.len], head);
+        const take = block_length - head.len;
+        if (take > 0) @memcpy(first_in[head.len..block_length], body[0..take]);
+
+        const stream = encryptBlock(state.key, &state.counter);
+        var first_ct: [block_length]u8 = undefined;
+        for (first_in, stream, 0..) |byte, mask, i| first_ct[i] = byte ^ mask;
+        ciphertext[0..block_length].* = first_ct;
+        advanceCounter(&state.counter, 1);
+        absorbBlock(&state, &first_ct);
+
+        cryptSseBody(false, &state, body[take..], ciphertext[block_length..]);
+        tag.* = finalTag(&state, ad.len, total_len);
         return;
     }
     @memcpy(ciphertext[0..head.len], head);
