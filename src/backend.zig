@@ -323,6 +323,24 @@ pub const aead = struct {
         return Impl.aeadEncrypt(ctx, ciphertext, tag, plaintext, ad, npub);
     }
 
+    pub inline fn encrypt2(
+        ctx: *Context,
+        ciphertext: []u8,
+        tag: *Tag,
+        head: []const u8,
+        body: []const u8,
+        ad: []const u8,
+        npub: *const Nonce,
+    ) Error!void {
+        const total = std.math.add(usize, head.len, body.len) catch return error.MessageTooLong;
+        if (ciphertext.len != total) return error.InputOutputLengthMismatch;
+        if (ciphertext.len > max_message_len) return error.MessageTooLong;
+        if (ad.len > max_message_len) return error.MessageTooLong;
+        if (slicesOverlap(head, ciphertext) or slicesOverlap(body, ciphertext))
+            return error.InputAliasesOutput;
+        return Impl.aeadEncrypt2(ctx, ciphertext, tag, head, body, ad, npub);
+    }
+
     pub inline fn decrypt(
         ctx: *Context,
         plaintext: []u8,

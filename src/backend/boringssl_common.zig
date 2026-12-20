@@ -191,6 +191,21 @@ pub fn aeadEncrypt(
     if (tag_len != tag.len) return error.AeadEncryptFailed;
 }
 
+pub fn aeadEncrypt2(
+    ctx: *AeadContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    assert(ciphertext.len == head.len + body.len);
+    @memcpy(ciphertext[0..head.len], head);
+    @memcpy(ciphertext[head.len..], body);
+    return aeadEncrypt(ctx, ciphertext, tag, ciphertext, ad, npub);
+}
+
 pub fn aeadDecrypt(
     ctx: *AeadContext,
     plaintext: []u8,

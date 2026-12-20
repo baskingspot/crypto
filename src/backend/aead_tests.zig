@@ -636,3 +636,58 @@ test "backend.native: aarch64 AEAD context is at most 512 bytes" {
     if (comptime builtin.target.cpu.arch != .aarch64) return error.SkipZigTest;
     try testing.expect(@sizeOf(backend_native.AeadContext) <= 512);
 }
+
+test "backend.aead: encrypt2 matches encrypt across suites and split lengths" {
+    const suites = [_]backend.AeadAlgorithm{
+        .aes_128_gcm,
+        .aes_256_gcm,
+        .chacha20_poly1305,
+    };
+    const head_lens = [_]usize{ 0, 1, 4, 8, 11, 15, 16, 20 };
+    const body_lens = [_]usize{ 0, 1, 15, 16, 63, 512, 1416, 1424, 8904, 8912 };
+
+    var key: [32]u8 = undefined;
+    for (&key, 0..) |*b, i| b.* = @truncate(i * 13 + 7);
+    const nonce: [12]u8 = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+    const ad = "quic-short-header-ad";
+
+    var plain_buf: [9000]u8 = undefined;
+    for (&plain_buf, 0..) |*b, i| b.* = @truncate(i * 31 + 3);
+    var ct_ref: [9000]u8 = undefined;
+    var ct_two: [9000]u8 = undefined;
+
+    for (suites) |suite| {
+        var ctx = try backend.aead.init(suite, key[0..suite.keyLen()]);
+        defer backend.aead.deinit(&ctx);
+
+        for (head_lens) |hlen| {
+            for (body_lens) |blen| {
+                const total = hlen + blen;
+                const head = plain_buf[0..hlen];
+                const body = plain_buf[hlen..total];
+
+                var tag_ref: [backend.aead.tag_len]u8 = undefined;
+                var tag_two: [backend.aead.tag_len]u8 = undefined;
+                try backend.aead.encrypt(
+                    &ctx,
+                    ct_ref[0..total],
+                    &tag_ref,
+                    plain_buf[0..total],
+                    ad,
+                    &nonce,
+                );
+                try backend.aead.encrypt2(
+                    &ctx,
+                    ct_two[0..total],
+                    &tag_two,
+                    head,
+                    body,
+                    ad,
+                    &nonce,
+                );
+                try testing.expectEqualSlices(u8, ct_ref[0..total], ct_two[0..total]);
+                try testing.expectEqualSlices(u8, &tag_ref, &tag_two);
+            }
+        }
+    }
+}

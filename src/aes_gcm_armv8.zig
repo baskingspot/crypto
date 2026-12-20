@@ -444,13 +444,14 @@ inline fn ctEqTag(a: Vec, b: Vec) u8 {
     return @truncate((acc & 1) ^ 1);
 }
 
-inline fn makeCounterVecs(npub: [12]u8) struct { j0: Vec, j2: Vec } {
+inline fn makeCounterVecs(npub: [12]u8) struct { j0: Vec, j2: Vec, j3: Vec } {
     const lo = mem.readInt(u64, npub[0..8], .little);
     const mid: u64 = mem.readInt(u32, npub[8..12], .little);
     if (comptime builtin.cpu.arch.endian() == .little) {
         return .{
             .j0 = .{ lo, mid | (@as(u64, 0x0100_0000) << 32) },
             .j2 = .{ lo, mid | (@as(u64, 0x0200_0000) << 32) },
+            .j3 = .{ lo, mid | (@as(u64, 0x0300_0000) << 32) },
         };
     }
     const lo_be = mem.readInt(u64, npub[0..8], .big);
@@ -458,6 +459,7 @@ inline fn makeCounterVecs(npub: [12]u8) struct { j0: Vec, j2: Vec } {
     return .{
         .j0 = .{ lo_be, (mid_be << 32) | 1 },
         .j2 = .{ lo_be, (mid_be << 32) | 2 },
+        .j3 = .{ lo_be, (mid_be << 32) | 3 },
     };
 }
 
@@ -625,6 +627,115 @@ fn crypt(
 
 fn useUnroll8(cached: *const CachedKey, message_len: usize) bool {
     return cached.has_unroll8 and message_len >= unroll8_threshold;
+}
+
+/// Two-slice zero-copy encrypt for unroll8 when `head` fits within the first
+/// 16-byte AES block (`1 <= head.len <= 16`) and total length reaches the
+/// unroll8 threshold. Combines `head` with the leading bytes of `body` for
+/// block 0 (counter 2) and feeds `body[16 - head.len ..]` directly into the
+/// stitched unroll8 kernel at counter 3 without copying `body`.
+fn encrypt2Unroll8Mut(
+    comptime rounds: usize,
+    output: []u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *CachedKey,
+) Vec {
+    const total_len = head.len + body.len;
+    assert(output.len == total_len);
+    assert(head.len > 0);
+    assert(head.len <= block_length);
+    assert(total_len >= block_length);
+    assert(cached.has_unroll8);
+    assert(cached.key.rounds == rounds);
+
+    const ctrs = makeCounterVecs(npub);
+    const tag_mask = encryptBlockRounds(rounds, &cached.key, ctrs.j0);
+    const h = mem.bytesToValue(Vec, &cached.table[0]);
+    const h_mid = mem.bytesToValue(Vec, &cached.table[1]);
+
+    const xi_after_ad = absorbVec(@splat(0), h, h_mid, ad);
+
+    var first_in: [block_length]u8 = undefined;
+    @memcpy(first_in[0..head.len], head);
+    const take = block_length - head.len;
+    if (take > 0) @memcpy(first_in[head.len..block_length], body[0..take]);
+    const first_ct = encryptBlockRounds(rounds, &cached.key, ctrs.j2) ^
+        mem.bytesToValue(Vec, &first_in);
+    output[0..block_length].* = mem.toBytes(first_ct);
+    const xi_after_first = gmultVec(xi_after_ad ^ first_ct, h, h_mid);
+
+    const rest = body[take..];
+    const full_len = rest.len & ~@as(usize, block_length - 1);
+    var counter: [block_length]u8 align(16) = mem.toBytes(ctrs.j3);
+    defer scrubVec(&counter);
+
+    cached.xi = mem.toBytes(xi_after_first);
+    defer scrubVec(&cached.xi);
+    if (full_len != 0) {
+        const processed = unroll8CryptRounds(
+            false,
+            rounds,
+            rest.ptr,
+            kernelBitLength(full_len),
+            output.ptr + block_length,
+            &cached.xi,
+            &counter,
+            &cached.key,
+        );
+        assert(processed == full_len);
+    }
+    var xi_vec = mem.bytesToValue(Vec, &cached.xi);
+
+    const h_post = mem.bytesToValue(Vec, &cached.table[0]);
+    const h_mid_post = mem.bytesToValue(Vec, &cached.table[1]);
+
+    if (full_len != rest.len) {
+        const ctr_vec = mem.bytesToValue(Vec, &counter);
+        const stream = mem.toBytes(encryptBlockRounds(rounds, &cached.key, ctr_vec));
+        var final_block: [block_length]u8 = @splat(0);
+        const out_tail = output[block_length + full_len ..];
+        for (rest[full_len..], 0..) |byte, i| {
+            const transformed = byte ^ stream[i];
+            out_tail[i] = transformed;
+            final_block[i] = transformed;
+        }
+        xi_vec = gmultVec(xi_vec ^ mem.bytesToValue(Vec, &final_block), h_post, h_mid_post);
+    }
+
+    const final_xi = gmultVec(xi_vec ^ makeLengthVec(ad.len, total_len), h_post, h_mid_post);
+    return final_xi ^ tag_mask;
+}
+
+pub fn encrypt2CachedMut(
+    comptime rounds: usize,
+    ciphertext: []u8,
+    tag: *[block_length]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *CachedKey,
+) void {
+    const total_len = head.len + body.len;
+    assert(ciphertext.len == total_len);
+    if (head.len == 0) {
+        return encryptCachedMut(rounds, ciphertext, tag, body, ad, npub, cached);
+    }
+    if (body.len == 0) {
+        return encryptCachedMut(rounds, ciphertext, tag, head, ad, npub, cached);
+    }
+    if (head.len <= block_length and useUnroll8(cached, total_len)) {
+        tag.* = mem.toBytes(
+            encrypt2Unroll8Mut(rounds, ciphertext, head, body, ad, npub, cached),
+        );
+        return;
+    }
+    @memcpy(ciphertext[0..head.len], head);
+    @memcpy(ciphertext[head.len..], body);
+    encryptCachedMut(rounds, ciphertext, tag, ciphertext, ad, npub, cached);
 }
 
 pub fn encryptCachedMut(

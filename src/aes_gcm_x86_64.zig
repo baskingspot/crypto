@@ -478,6 +478,53 @@ fn crypt(
     return finalTag(&state, ad.len, input.len);
 }
 
+pub fn encrypt2Cached(
+    ciphertext: []u8,
+    tag: *[block_length]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+) void {
+    const total_len = head.len + body.len;
+    assert(ciphertext.len == total_len);
+    if (head.len == 0) {
+        return encryptCached(ciphertext, tag, body, ad, npub, cached);
+    }
+    if (body.len == 0) {
+        return encryptCached(ciphertext, tag, head, ad, npub, cached);
+    }
+    if (cached.avx512) {
+        var state = initAvx512State(ad, npub, cached);
+        defer crypto.secureZero(u8, mem.asBytes(&state));
+        state.context.message_len = total_len;
+        var partial_len: u64 = 0;
+        baskingspot_aes_gcm_encrypt_avx512(
+            state.key,
+            &state.context,
+            &partial_len,
+            head.ptr,
+            head.len,
+            ciphertext.ptr,
+        );
+        baskingspot_aes_gcm_encrypt_avx512(
+            state.key,
+            &state.context,
+            &partial_len,
+            body.ptr,
+            body.len,
+            ciphertext.ptr + head.len,
+        );
+        baskingspot_aes_gcm_finalize_avx512(&state.context, partial_len);
+        tag.* = state.context.xi;
+        return;
+    }
+    @memcpy(ciphertext[0..head.len], head);
+    @memcpy(ciphertext[head.len..], body);
+    tag.* = crypt(false, ciphertext, ciphertext, ad, npub, cached);
+}
+
 pub fn encryptCached(
     ciphertext: []u8,
     tag: *[block_length]u8,

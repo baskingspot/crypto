@@ -197,6 +197,25 @@ fn aesGcmCacheEncrypt(
     }
 }
 
+fn aesGcmCacheEncrypt2(
+    comptime rounds: usize,
+    cached: *AesGcmCache,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: [aead_nonce_len]u8,
+) void {
+    if (comptime aes_gcm_armv8.compiled) {
+        aes_gcm_armv8.encrypt2CachedMut(rounds, ciphertext, tag, head, body, ad, npub, cached);
+    } else if (comptime aes_gcm_x86_64.compiled) {
+        aes_gcm_x86_64.encrypt2Cached(ciphertext, tag, head, body, ad, npub, cached);
+    } else {
+        unreachable;
+    }
+}
+
 fn aesGcmCacheDecrypt(
     comptime rounds: usize,
     cached: *AesGcmCache,
@@ -339,6 +358,39 @@ pub fn aeadEncrypt(
             npub.*,
             key,
         }),
+    }
+}
+
+pub fn aeadEncrypt2(
+    ctx: *AeadContext,
+    ciphertext: []u8,
+    tag: *[aead_tag_len]u8,
+    head: []const u8,
+    body: []const u8,
+    ad: []const u8,
+    npub: *const [aead_nonce_len]u8,
+) AeadError!void {
+    assert(ciphertext.len == head.len + body.len);
+    switch (ctx.*) {
+        .aes_128_gcm_cached => |*cached| {
+            if (comptime has_aes_gcm_cache) {
+                aesGcmCacheEncrypt2(10, cached, ciphertext, tag, head, body, ad, npub.*);
+                return;
+            }
+            unreachable;
+        },
+        .aes_256_gcm_cached => |*cached| {
+            if (comptime has_aes_gcm_cache) {
+                aesGcmCacheEncrypt2(14, cached, ciphertext, tag, head, body, ad, npub.*);
+                return;
+            }
+            unreachable;
+        },
+        .aes_128_gcm_soft, .aes_256_gcm_soft, .chacha20_poly1305 => {
+            @memcpy(ciphertext[0..head.len], head);
+            @memcpy(ciphertext[head.len..], body);
+            return aeadEncrypt(ctx, ciphertext, tag, ciphertext, ad, npub);
+        },
     }
 }
 
