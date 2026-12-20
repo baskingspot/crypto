@@ -13,6 +13,7 @@ const encrypted_key = @import("backend/encrypted_key.zig");
 const backend_native = @import("backend/native.zig");
 const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
 const rsa = @import("rsa.zig");
+const scrypt_params = @import("scrypt_params.zig");
 
 pub const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
 pub const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
@@ -133,6 +134,29 @@ pub const kem = struct {
     pub const kemEncapsulate = Impl.kemEncapsulate;
     pub const kemDecapsulate = Impl.kemDecapsulate;
     pub const freeKey = Impl.freeKey;
+};
+
+pub const ScryptParams = scrypt_params.Params;
+
+/// scrypt over the active backend. `max_log2_n` is the caller's upper bound on
+/// the work factor from untrusted input; parameters above it return
+/// `WorkFactorTooHigh` before any memory is allocated.
+pub const scrypt = struct {
+    pub const Params = ScryptParams;
+    pub const Error = scrypt_params.Error;
+
+    pub fn kdf(
+        allocator: mem.Allocator,
+        derived_key: []u8,
+        password: []const u8,
+        salt: []const u8,
+        params: Params,
+        max_log2_n: u8,
+    ) Error!void {
+        try scrypt_params.validate(derived_key.len, params, max_log2_n);
+        errdefer std.crypto.secureZero(u8, derived_key);
+        return Impl.scryptKdf(allocator, derived_key, password, salt, params);
+    }
 };
 
 pub fn supportsAlg(algorithm: AeadAlgorithm) bool {
@@ -471,13 +495,13 @@ pub const sign = struct {
     pub const LoadError = if (native_selected)
         backend_native.KeyLoadError
     else
-        Impl.SignatureError;
+        Error;
     /// `privateKeyFromP256Scalar` only: native can name an out-of-range scalar,
     /// and libcrypto reports the same input as a provider failure.
     pub const ScalarKeyError = if (native_selected)
         backend_native.ScalarKeyError
     else
-        Impl.SignatureError;
+        Error;
     pub const SignError = Impl.SignError;
     pub const NonceMode = Impl.NonceMode;
 

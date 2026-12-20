@@ -7,6 +7,10 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `crypto.hpke` implements RFC 9180 base mode with HKDF-SHA256 and ChaCha20-Poly1305 for the age recipient KEMs MLKEM768-X25519, P-256, and MLKEM768-P256, with `hpke.kem` exposing key derivation, encapsulation, and decapsulation (#66).
+- `crypto.scrypt.kdf` derives keys with RFC 7914 scrypt over the active backend, taking a caller-set upper bound on log2(N); native wipes scratch storage and libcrypto calls `EVP_PBE_scrypt` with the exact required memory limit (#64).
+- `crypto.rsa.PublicKey.encryptOaep` and `crypto.rsa.PrivateKey.decryptOaep` implement RSAES-OAEP with SHA-256 and MGF1-SHA-256, with one `DecryptionFailed` error for every ciphertext or padding failure and a constant-time padding scan (#65).
+- `crypto.ed25519` exposes `publicKeyToCurve25519` and `secretKeyToCurve25519` for the age `ssh-ed25519` recipient, rejecting non-canonical and invalid points and mapping canonical low-order points like Go's `filippo.io/edwards25519` (#63).
 - `crypto.aead.EncryptContext` and `crypto.aead.DecryptContext` provide unidirectional AEAD handles (`init`, `initInto`, `deinit`, and `encrypt` or `decrypt`), so OpenSSL allocates one `EVP_CIPHER_CTX` per handle instead of two (#60).
 - `crypto.hmac` provides prekeyed `Hmac(Hash)` plus `HmacSha256` and `HmacSha384` over `crypto.sha2`, with multi-part `mac`, one-shot `create`, `mac2`/`macSlices`/`createSlices`, and `secureZero`/`clear` (#58).
 - `scute` is installed as a native command-line binary from `src/main.zig`; `zig build` installs it to `zig-out/bin/scute`, and the Nix package is `nix run .#scute`. It always links the native backend, ignores `-Dcrypto`, and is static and libc-free on Linux; `scute-openssl` is removed.

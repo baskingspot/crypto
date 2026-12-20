@@ -49,6 +49,20 @@ pub const SignError = error{
     SigningFailed,
 };
 
+pub const EncryptError = error{
+    BufferTooShort,
+    MessageTooLong,
+    EncryptionFailed,
+};
+
+pub const DecryptError = error{
+    BufferTooShort,
+    DecryptionFailed,
+};
+
+const OaepHash = crypto.hash.sha2.Sha256;
+pub const oaep_hash_len = OaepHash.digest_length;
+
 pub const PublicKey = struct {
     n: Modulus,
     e: Fe,
@@ -111,7 +125,7 @@ pub const PublicKey = struct {
                 if (signature.len != modulus_len) return error.InvalidEncoding;
                 const decoded = applyPublic(
                     modulus_len,
-                    signature[0..modulus_len].*,
+                    signature[0..modulus_len],
                     self,
                 ) catch return error.SignatureVerificationFailed;
                 const expected = encodePkcs1(Hash, msg, modulus_len) catch
@@ -136,7 +150,7 @@ pub const PublicKey = struct {
                 if (signature.len != modulus_len) return error.InvalidEncoding;
                 const decoded = applyPublic(
                     modulus_len,
-                    signature[0..modulus_len].*,
+                    signature[0..modulus_len],
                     self,
                 ) catch return error.SignatureVerificationFailed;
                 const em_bits = self.n.bits() - 1;
@@ -151,6 +165,32 @@ pub const PublicKey = struct {
                     decoded[modulus_len - em_len ..],
                     em_bits,
                 );
+            },
+            else => unreachable,
+        }
+    }
+
+    /// RFC 8017 §7.1.1 RSAES-OAEP encryption with SHA-256 and MGF1-SHA-256.
+    ///
+    /// `random` is the 32-byte OAEP seed. `dst` must hold the modulus length,
+    /// which is 256, 384, or 512 bytes. The returned slice has that length.
+    pub fn encryptOaep(
+        self: *const PublicKey,
+        dst: []u8,
+        msg: []const u8,
+        label: []const u8,
+        random: *const [oaep_hash_len]u8,
+    ) EncryptError![]const u8 {
+        switch (self.modulus_len) {
+            inline 256, 384, 512 => |modulus_len| {
+                if (dst.len < modulus_len) return error.BufferTooShort;
+                var encoded: [modulus_len]u8 = undefined;
+                defer crypto.secureZero(u8, &encoded);
+                try encodeOaep(modulus_len, msg, label, random, &encoded);
+                const ciphertext = applyPublic(modulus_len, &encoded, self) catch
+                    return error.EncryptionFailed;
+                @memcpy(dst[0..modulus_len], &ciphertext);
+                return dst[0..modulus_len];
             },
             else => unreachable,
         }
@@ -259,6 +299,36 @@ pub const PrivateKey = struct {
         return self.signPssWithSalt(Hash, msg, &salt, out);
     }
 
+    /// RFC 8017 §7.1.2 RSAES-OAEP decryption with SHA-256 and MGF1-SHA-256.
+    ///
+    /// `out` must hold the maximum OAEP message length for the modulus,
+    /// 190 bytes for a 2048-bit key, 446 for 4096. Every ciphertext and
+    /// padding failure returns `DecryptionFailed`; the padding check does not
+    /// branch on decrypted bytes.
+    pub fn decryptOaep(
+        self: *const PrivateKey,
+        out: []u8,
+        ciphertext: []const u8,
+        label: []const u8,
+    ) DecryptError![]const u8 {
+        switch (self.modulus_len) {
+            inline 256, 384, 512 => |modulus_len| {
+                if (out.len < oaepMaxMessageLen(modulus_len)) return error.BufferTooShort;
+                if (ciphertext.len != modulus_len) return error.DecryptionFailed;
+                var encoded: [modulus_len]u8 = undefined;
+                defer crypto.secureZero(u8, &encoded);
+                applyPrivateRaw(
+                    modulus_len,
+                    self,
+                    ciphertext[0..modulus_len],
+                    encoded[0..],
+                ) catch return error.DecryptionFailed;
+                return decodeOaep(modulus_len, out, &encoded, label);
+            },
+            else => unreachable,
+        }
+    }
+
     fn signPssWithSalt(
         self: *const PrivateKey,
         comptime Hash: type,
@@ -293,10 +363,10 @@ pub const PrivateKey = struct {
 
 fn applyPublic(
     comptime modulus_len: usize,
-    signature: [modulus_len]u8,
+    signature: *const [modulus_len]u8,
     public_key: *const PublicKey,
 ) VerifyError![modulus_len]u8 {
-    const signature_element = Fe.fromBytes(public_key.n, &signature, .big) catch
+    const signature_element = Fe.fromBytes(public_key.n, signature, .big) catch
         return error.SignatureVerificationFailed;
     const decoded = public_key.n.powPublic(signature_element, public_key.e) catch
         return error.SignatureVerificationFailed;
@@ -307,8 +377,22 @@ fn applyPublic(
 
 /// RSASP1 with multiplicative blinding. Both secret exponents use ff's
 /// fixed-width constant-time path; the variable-time public operation is never
-/// used with d or with the blinded private input.
+/// used with d or with the blinded private input. The output is declassified
+/// because a signature is public.
 fn applyPrivate(
+    comptime modulus_len: usize,
+    key: *const PrivateKey,
+    encoded: *const [modulus_len]u8,
+    out: []u8,
+) SignError!void {
+    try applyPrivateRaw(modulus_len, key, encoded, out);
+    const out_array: *[modulus_len]u8 = @ptrCast(out.ptr);
+    ct.declassify(out_array);
+}
+
+/// RSADP without declassifying the encoded message. OAEP decryption uses this
+/// so the padding check stays under constant-time analysis.
+fn applyPrivateRaw(
     comptime modulus_len: usize,
     key: *const PrivateKey,
     encoded: *const [modulus_len]u8,
@@ -369,13 +453,11 @@ fn applyPrivate(
     defer crypto.secureZero(u8, mem.asBytes(&blinded_signature));
     var signature = key.n.mul(blinded_signature, r_inverse);
     defer crypto.secureZero(u8, mem.asBytes(&signature));
-    // The RSA signature is the public output of RSASP1; declassify before encoding.
-    ct.declassify(&signature);
-    signature.toBytes(out, .big) catch return error.SigningFailed;
+    signature.toBytesFixedCt(out, .big);
 }
 
 fn isSha256(comptime Hash: type) bool {
-    if (Hash == crypto.hash.sha2.Sha256 or Hash == sha2_native.Sha256) return true;
+    if (Hash == OaepHash or Hash == sha2_native.Sha256) return true;
     return !native_selected and Hash == libcrypto_sha2.Sha256;
 }
 
@@ -429,7 +511,6 @@ fn encodePkcs1(
 }
 
 fn mgf1(comptime Hash: type, seed: []const u8, out: []u8) void {
-    assert(seed.len == Hash.digest_length);
     assert(out.len <= max_modulus_len);
     var offset: usize = 0;
     var counter: u32 = 0;
@@ -437,15 +518,117 @@ fn mgf1(comptime Hash: type, seed: []const u8, out: []u8) void {
         var counter_bytes: [4]u8 = undefined;
         mem.writeInt(u32, &counter_bytes, counter, .big);
         var hasher: Hash = .init(.{});
+        defer crypto.secureZero(u8, mem.asBytes(&hasher));
         hasher.update(seed);
         hasher.update(&counter_bytes);
         var digest: [Hash.digest_length]u8 = undefined;
+        defer crypto.secureZero(u8, &digest);
         hasher.final(&digest);
         const take = @min(Hash.digest_length, out.len - offset);
         @memcpy(out[offset..][0..take], digest[0..take]);
         offset += take;
         counter += 1;
     }
+}
+
+fn oaepMaxMessageLen(comptime modulus_len: usize) usize {
+    return modulus_len - 2 * oaep_hash_len - 2;
+}
+
+fn encodeOaep(
+    comptime modulus_len: usize,
+    msg: []const u8,
+    label: []const u8,
+    random: *const [oaep_hash_len]u8,
+    em: *[modulus_len]u8,
+) EncryptError!void {
+    if (msg.len > oaepMaxMessageLen(modulus_len)) return error.MessageTooLong;
+    em.* = @splat(0);
+
+    var l_hash: [oaep_hash_len]u8 = undefined;
+    defer crypto.secureZero(u8, &l_hash);
+    OaepHash.hash(label, &l_hash, .{});
+
+    const db_len = modulus_len - oaep_hash_len - 1;
+    var db: [modulus_len]u8 = undefined;
+    defer crypto.secureZero(u8, &db);
+    @memset(&db, 0);
+    @memcpy(db[0..oaep_hash_len], &l_hash);
+    const ps_len = db_len - oaep_hash_len - 1 - msg.len;
+    db[oaep_hash_len + ps_len] = 0x01;
+    @memcpy(db[oaep_hash_len + ps_len + 1 ..][0..msg.len], msg);
+
+    var db_mask: [modulus_len]u8 = undefined;
+    defer crypto.secureZero(u8, &db_mask);
+    mgf1(OaepHash, random, db_mask[0..db_len]);
+    const masked_db = em[1 + oaep_hash_len ..][0..db_len];
+    for (0..db_len) |i| masked_db[i] = db[i] ^ db_mask[i];
+
+    var seed_mask: [oaep_hash_len]u8 = undefined;
+    defer crypto.secureZero(u8, &seed_mask);
+    mgf1(OaepHash, masked_db, &seed_mask);
+    const masked_seed = em[1 .. 1 + oaep_hash_len];
+    for (0..oaep_hash_len) |i| masked_seed[i] = random[i] ^ seed_mask[i];
+}
+
+fn decodeOaep(
+    comptime modulus_len: usize,
+    out: []u8,
+    em: *const [modulus_len]u8,
+    label: []const u8,
+) DecryptError![]const u8 {
+    if (out.len < oaepMaxMessageLen(modulus_len)) return error.BufferTooShort;
+
+    var l_hash: [oaep_hash_len]u8 = undefined;
+    defer crypto.secureZero(u8, &l_hash);
+    OaepHash.hash(label, &l_hash, .{});
+
+    const db_len = modulus_len - oaep_hash_len - 1;
+    const masked_seed = em[1 .. 1 + oaep_hash_len];
+    const masked_db = em[1 + oaep_hash_len ..][0..db_len];
+
+    var seed_mask: [oaep_hash_len]u8 = undefined;
+    defer crypto.secureZero(u8, &seed_mask);
+    mgf1(OaepHash, masked_db, &seed_mask);
+
+    var seed: [oaep_hash_len]u8 = undefined;
+    defer crypto.secureZero(u8, &seed);
+    for (0..oaep_hash_len) |i| seed[i] = masked_seed[i] ^ seed_mask[i];
+
+    var db_mask: [modulus_len]u8 = undefined;
+    defer crypto.secureZero(u8, &db_mask);
+    mgf1(OaepHash, &seed, db_mask[0..db_len]);
+
+    var db: [modulus_len]u8 = undefined;
+    defer crypto.secureZero(u8, &db);
+    for (0..db_len) |i| db[i] = masked_db[i] ^ db_mask[i];
+
+    const y_ok: u8 = ct.isZero(em[0]);
+    const lhash_ok: u8 = ct.eq(db[0..oaep_hash_len], &l_hash);
+
+    const tail = db[oaep_hash_len..db_len];
+    var seen: u8 = 0;
+    var bad: u8 = 0;
+    var sep_index: usize = 0;
+    for (tail, 0..) |byte, i| {
+        const is_one: u8 = ct.eq(byte, @as(u8, 1));
+        const is_zero: u8 = ct.isZero(byte);
+        const before: u8 = ~seen;
+        const found: u8 = before & is_one;
+        seen |= found;
+        bad |= before & ~is_zero & ~is_one;
+        const found_mask: usize = @as(usize, 0) -% @as(usize, found & 1);
+        sep_index = ct.select(found_mask, i, sep_index);
+    }
+    bad |= ~seen;
+
+    const valid: u8 = y_ok & lhash_ok & ~bad;
+    if ((ct.declassifyValue(valid) & 1) == 0) return error.DecryptionFailed;
+
+    const msg_len: usize = tail.len - sep_index - 1;
+    const len = ct.declassifyValue(msg_len);
+    @memcpy(out[0..len], db[db_len - len ..][0..len]);
+    return out[0..len];
 }
 
 fn hashPssMessage(
@@ -581,7 +764,7 @@ test "RSA rejects short and unsupported modulus lengths" {
 }
 
 test "RSA-PSS rejects every non-zero padding-string octet" {
-    const Sha256 = crypto.hash.sha2.Sha256;
+    const Sha256 = OaepHash;
     const em_len = 128;
     const em_bits = em_len * 8;
     const salt: [Sha256.digest_length]u8 = @splat(0x5a);
@@ -604,7 +787,7 @@ test "RSA-PSS rejects every non-zero padding-string octet" {
 test "RSA PKCS#1 DigestInfo accepts std, native, and libcrypto SHA-2 types" {
     try testing.expectEqualSlices(
         u8,
-        digestInfoPrefix(crypto.hash.sha2.Sha256),
+        digestInfoPrefix(OaepHash),
         digestInfoPrefix(sha2_native.Sha256),
     );
     try testing.expectEqualSlices(
@@ -620,7 +803,7 @@ test "RSA PKCS#1 DigestInfo accepts std, native, and libcrypto SHA-2 types" {
     if (comptime !native_selected) {
         try testing.expectEqualSlices(
             u8,
-            digestInfoPrefix(crypto.hash.sha2.Sha256),
+            digestInfoPrefix(OaepHash),
             digestInfoPrefix(libcrypto_sha2.Sha256),
         );
         try testing.expectEqualSlices(

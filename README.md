@@ -26,10 +26,12 @@ The API is pre-1.0: pin a commit, and expect it to move.
 - [Backends](https://baskingspot.dev/crypto/#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
 - [AEAD](https://baskingspot.dev/crypto/#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
 - [Hashing](https://baskingspot.dev/crypto/#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, `hmac` provides prekeyed `Hmac(Hash)` with `HmacSha256` and `HmacSha384`, and `std.crypto.kdf.hkdf.Hkdf` instantiates over the hash types.
-- [Key agreement](https://baskingspot.dev/crypto/#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; a low-order or off-curve peer is rejected with `IdentityElement`.
-- [Signatures](https://baskingspot.dev/crypto/#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly.
+- [scrypt](https://baskingspot.dev/crypto/#scrypt): `scrypt.kdf` derives keys with RFC 7914 scrypt over the active backend, with a caller-set upper bound on log2(N).
+- [Key agreement](https://baskingspot.dev/crypto/#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; `ed25519` converts Ed25519 keys to X25519; a low-order or off-curve peer is rejected with `IdentityElement`.
+- [Signatures](https://baskingspot.dev/crypto/#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly, including RSA-OAEP encryption.
 - [Key formats](https://baskingspot.dev/crypto/#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
 - [ML-KEM](https://baskingspot.dev/crypto/#ml-kem): `kem` runs FIPS 203 ML-KEM-768 and ML-KEM-1024 key generation, deterministic seeds, encapsulation, and implicit-rejection decapsulation.
+- [HPKE](https://baskingspot.dev/crypto/#hpke): `hpke` runs RFC 9180 base mode with HKDF-SHA256 and ChaCha20-Poly1305 for the age recipient KEMs `mlkem768x25519`, `p256`, and `mlkem768p256`.
 - [ML-DSA](https://baskingspot.dev/crypto/#ml-dsa): `mldsa` signs and verifies FIPS 204 pure-mode ML-DSA-44, ML-DSA-65, and ML-DSA-87 with a context string up to 255 bytes.
 - [scute](https://baskingspot.dev/crypto/#scute): the repository installs `scute`, a native command-line tool over the same primitives, as a Zig binary or a Nix package.
 - [Performance](https://baskingspot.dev/crypto/#performance): the same-host measurements against OpenSSL and the kernel dispatch behind them.
@@ -42,7 +44,7 @@ Not implemented:
 - X.509 parsing beyond key pairing: `privateKeyPairsWithCertificate` checks one leaf certificate; there is no chain validation, CSR, or issuance.
 - Streaming AEAD: `aead.encrypt` and `aead.decrypt` handle one message per call and do not manage nonces.
 - RSA keys outside 2048-4096 bits or with more than two primes, and RSA key encoding in `key_encode`.
-- Hybrid KEM and ML-DSA pre-hash mode: `kem` is pure ML-KEM and `mldsa` is pure mode with an optional context.
+- HPKE modes and ML-DSA pre-hash mode: `hpke` covers base mode with HKDF-SHA256 and ChaCha20-Poly1305 only, `kem` is pure ML-KEM and the hybrid KEMs are under `hpke.kem`, and `mldsa` is pure mode with an optional context.
 
 ## Install
 

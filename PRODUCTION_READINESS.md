@@ -13,24 +13,27 @@ No open GitHub issues remain.
 
 ## At a glance
 
-| Surface                            | Status                          | Main evidence                                               |
-| ---------------------------------- | ------------------------------- | ----------------------------------------------------------- |
-| AES-128/256-GCM, ChaCha20-Poly1305 | Proven                          | CAVP, RFC 8439, Wycheproof, length and failure contracts    |
-| X25519                             | Proven                          | RFC 7748, Wycheproof, low-order rejection                   |
-| P-256 and P-384 ECDH               | Proven                          | Wycheproof, point validation, native/libcrypto differential |
-| ECDSA P-256 and P-384              | Proven for the seam             | RFC 6979, DER strictness, native/libcrypto differential     |
-| Ed25519                            | Proven for the seam             | RFC 8032, raw and PKCS#8 keys, memcheck                     |
-| ML-KEM-768 and ML-KEM-1024         | Proven for the native primitive | ACVP, implicit rejection, stack-residue checks              |
-| ML-DSA-44/65/87                    | Partial                         | ACVP verification; no byte-exact sigGen vector              |
-| SHA-256, SHA-384, SHA-512          | Proven                          | CAVP for SHA-256 and SHA-384, differential for SHA-512      |
-| Key parsers                        | Proven                          | DER, PEM, PBES2, certificate and RSA parsing, fuzzed        |
-| Constant-time memcheck             | Proven for covered paths        | Valgrind memcheck with `stdx.ct.classify`                   |
-| Entropy                            | Proven                          | OS CSPRNG; unsupported targets fail at compile time         |
-| RSA                                | Proven for the seam             | PSS and PKCS#1 v1.5 verification, Wycheproof                |
-| Encrypted PEM                      | Proven                          | PBES2/PBKDF2 with bounded work factors                      |
-| AES key schedule                   | Proven                          | FIPS 197 vectors, no secret-indexed tables                  |
-| scute CLI                          | Built and installed             | `just check-scute`, `just package`                          |
-| Security review                    | Reviewed                        | Independent review at ref `3527720`                         |
+| Surface                            | Status                          | Main evidence                                                     |
+| ---------------------------------- | ------------------------------- | ----------------------------------------------------------------- |
+| AES-128/256-GCM, ChaCha20-Poly1305 | Proven                          | CAVP, RFC 8439, Wycheproof, length and failure contracts          |
+| X25519                             | Proven                          | RFC 7748, Wycheproof, low-order rejection                         |
+| P-256 and P-384 ECDH               | Proven                          | Wycheproof, point validation, native/libcrypto differential       |
+| ECDSA P-256 and P-384              | Proven for the seam             | RFC 6979, DER strictness, native/libcrypto differential           |
+| Ed25519                            | Proven for the seam             | RFC 8032, raw and PKCS#8 keys, memcheck                           |
+| ML-KEM-768 and ML-KEM-1024         | Proven for the native primitive | ACVP, implicit rejection, stack-residue checks                    |
+| ML-DSA-44/65/87                    | Partial                         | ACVP verification; no byte-exact sigGen vector                    |
+| SHA-256, SHA-384, SHA-512          | Proven                          | CAVP for SHA-256 and SHA-384, differential for SHA-512            |
+| Key parsers                        | Proven                          | DER, PEM, PBES2, certificate and RSA parsing, fuzzed              |
+| Constant-time memcheck             | Proven for covered paths        | Valgrind memcheck with `stdx.ct.classify`                         |
+| Entropy                            | Proven                          | OS CSPRNG; unsupported targets fail at compile time               |
+| RSA                                | Proven for the seam             | PSS, PKCS#1 v1.5, and OAEP-SHA-256, Wycheproof                    |
+| Encrypted PEM                      | Proven                          | PBES2/PBKDF2 with bounded work factors                            |
+| scrypt                             | Proven                          | RFC 7914 vectors on native and libcrypto, bounded parameters      |
+| HPKE base mode                     | Proven                          | RFC 9180 and draft-ietf-hpke-pq vectors, all KEM suites           |
+| Ed25519 to X25519                  | Proven                          | Independent conversion vectors, small-order and invalid encodings |
+| AES key schedule                   | Proven                          | FIPS 197 vectors, no secret-indexed tables                        |
+| scute CLI                          | Built and installed             | `just check-scute`, `just package`                                |
+| Security review                    | Reviewed                        | Independent review at ref `3527720`                               |
 
 ## What the native backend runs
 
@@ -114,6 +117,40 @@ independent Opus 5.5 timing review found no secret-dependent branches in
 signing. Load-time Miller-Rabin and `e*d` checks were removed because they
 branched on key bits, and the two-attempt bound keeps a 2048-bit key load near
 7 ms.
+
+RSA-OAEP-SHA-256 passes every case in the C2SP Wycheproof
+`rsa_oaep_2048_sha256_mgf1sha256_test.json` file: valid plaintexts with and
+without labels, constructed encodings, invalid padding, and invalid
+ciphertexts. Every invalid case returns `DecryptionFailed`. An independent
+encryption vector matches the age `ssh-rsa` label, and round trips cover 2048,
+3072, and 4096-bit keys. Valgrind memcheck classifies the private exponent and
+reports 0 errors on the decrypt and padding-check path. The public decoding
+serializer has no branch on secret limbs.
+
+### Adaptations
+
+`crypto.ed25519` converts Ed25519 keys to X25519. Independent arithmetic
+vectors cover four RFC 8032 keys, every canonical small-order point, and both
+sign bits. Non-canonical `y`, negative zero, and off-curve encodings are
+rejected. Canonical low-order points map to their Montgomery value, matching
+Go's `filippo.io/edwards25519` `BytesMontgomery`.
+
+scrypt passes RFC 7914 vectors 1-3 on native, OpenSSL 3.5/4.1, AWS-LC, and
+BoringSSL. Vector 4 needs 1 GiB of scratch and is not part of the routine
+suite. Parameters are validated identically on every lane before dispatch:
+`log2_n` above the caller cap returns `WorkFactorTooHigh`, and impossible or
+oversized parameters return `WeakParameters`. Native scratch allocations go
+through a wipe-on-free allocator; libcrypto receives the exact `Blen + Vlen`
+value as `maxmem`.
+
+HPKE base mode passes RFC 9180 Appendix A.5 (DHKEM(P-256), HKDF-SHA256,
+ChaCha20-Poly1305) and draft-ietf-hpke-pq Appendix A.4 and A.5
+(MLKEM768-P256 KEM and MLKEM768-X25519 base mode) on native and every
+libcrypto lane. The X-Wing and MLKEM768-P256 KEMs compose the selected
+backend's ML-KEM, P-256, and X25519 primitives, so the native lane runs the
+in-tree kernels and libcrypto lanes run the provider. All three age suites
+round trip and reject tampered ciphertexts, wrong info, wrong keys, and short
+buffers.
 
 ### Key formats and parsers
 
@@ -227,9 +264,12 @@ The evidence lives beside the code, mostly under `src/`:
   `src/backend/libcrypto_ec_tests.zig`, `src/backend/libcrypto_sign_tests.zig`,
   `src/p256_nistz.zig`, `src/ecdsa.zig`, `src/ed25519.zig`, and
   `src/rsa_wycheproof.zig`.
-- Key parsing and fuzzing: `src/backend/native_key_loader.zig`,
+- Key parsing, RSA-OAEP, scrypt, and fuzzing: `src/backend/native_key_loader.zig`,
   `src/backend/native_key_loader_tests.zig`, `src/backend/encrypted_key.zig`,
-  and `src/backend/native_fuzz_tests.zig`.
+  `src/rsa_oaep_wycheproof.zig`, `src/scrypt_tests.zig`, and
+  `src/backend/native_fuzz_tests.zig`.
+- HPKE and Ed25519 conversion: `src/hpke.zig`, `src/ed25519_convert.zig`, and
+  `src/scrypt_params.zig`.
 - Post-quantum: `src/mlkem_native.zig`, `src/mldsa_native.zig`,
   `src/backend/native_mlkem_acvp_tests.zig`, `src/backend/mldsa_acvp_tests.zig`,
   `src/backend/kem_contract_tests.zig`, and the ACVP fixtures under
@@ -331,8 +371,13 @@ No open GitHub issues. The known limits and evidence gaps are:
 - AEAD seals or opens one message per call. It has no streaming API and does
   not manage nonces.
 - RSA covers two-prime moduli from 2048 to 4096 bits. Multi-prime keys return
-  `RsaMultiPrimeUnsupported`, PSS salt length equals the digest length, and
-  `key_encode` does not encode RSA keys.
-- ML-KEM is pure FIPS 203 with no hybrid composition. ML-DSA is pure mode with
-  an optional context and no pre-hash mode. `approved_only` is an algorithm
-  policy, not a FIPS 140-3 validation claim.
+  `RsaMultiPrimeUnsupported`, PSS salt length equals the digest length, OAEP
+  supports SHA-256 and MGF1-SHA-256 only, and `key_encode` does not encode RSA
+  keys.
+- The PBES2 loader accepts PBKDF2 only. `crypto.scrypt` is a separate KDF.
+- `crypto.kem` is pure FIPS 203 ML-KEM. The hybrid KEMs live under
+  `crypto.hpke.kem`, and HPKE covers base mode with HKDF-SHA256 and
+  ChaCha20-Poly1305 only; PSK and authenticated modes and the exporter API are
+  absent.
+- ML-DSA is pure mode with an optional context and no pre-hash mode.
+  `approved_only` is an algorithm policy, not a FIPS 140-3 validation claim.

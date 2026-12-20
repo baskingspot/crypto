@@ -1,6 +1,7 @@
 //! OpenSSL backend primitive wrappers.
 
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 const build_options = @import("build_options");
 
 const stdx = @import("stdx");
@@ -10,6 +11,7 @@ const c_openssl = @import("../c_openssl.zig");
 const c = c_openssl.openssl;
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
+const scrypt_params = @import("../scrypt_params.zig");
 const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
 const CurveId = @import("../types.zig").CurveId;
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
@@ -47,6 +49,36 @@ pub fn supportsParameterSet(parameter_set: ParameterSet) bool {
 }
 
 pub const Error = error{ LibcryptoFailed, IdentityElement };
+
+/// scrypt through the family's `EVP_PBE_scrypt`. Parameters passed preflight
+/// in `backend.scrypt`; `maxmem` is the exact required scratch size.
+pub fn scryptKdf(
+    allocator: Allocator,
+    derived_key: []u8,
+    password: []const u8,
+    salt: []const u8,
+    params: scrypt_params.Params,
+) scrypt_params.Error!void {
+    _ = allocator;
+    const required = scrypt_params.requiredMemory(params);
+    const n: u64 = @as(u64, 1) << @intCast(params.log2_n);
+    const password_ptr: [*]const u8 = if (password.len == 0) &[_]u8{} else password.ptr;
+    const salt_ptr: [*]const u8 = if (salt.len == 0) &[_]u8{} else salt.ptr;
+    errqEnter();
+    defer errqExit();
+    if (c.EVP_PBE_scrypt(
+        password_ptr,
+        password.len,
+        salt_ptr,
+        salt.len,
+        n,
+        @as(u64, params.r),
+        @as(u64, params.p),
+        @intCast(required),
+        derived_key.ptr,
+        derived_key.len,
+    ) != 1) return error.LibcryptoFailed;
+}
 
 // ---------------------------------------------------------------------------
 // Error-queue hygiene

@@ -518,6 +518,32 @@ fn FieldElement(comptime bits: comptime_int) type {
             return self.v.toBytes(bytes, endian);
         }
 
+        /// Serializes the low `bytes.len * 8` bits without branching on the
+        /// value. The caller guarantees the value fits in `bytes`. `bytes.len`
+        /// and the limb layout are public, so every branch here depends only
+        /// on loop indices.
+        pub fn toBytesFixedCt(self: Self, bytes: []u8, comptime endian: Endian) void {
+            assert(!self.montgomery);
+            assert(bytes.len * 8 <= self.v.limbs_len * t_bits);
+            const limbs = self.v.limbsConst();
+            var j: usize = 0;
+            while (j < bytes.len) : (j += 1) {
+                const byte_from_lsb = switch (endian) {
+                    .big => bytes.len - 1 - j,
+                    .little => j,
+                };
+                const bit_offset = byte_from_lsb * 8;
+                const limb_index = bit_offset / t_bits;
+                const shift: math.Log2Int(u128) = @intCast(bit_offset % t_bits);
+                var value: u128 = 0;
+                if (limb_index < limbs.len) value = limbs[limb_index];
+                if (limb_index + 1 < limbs.len) {
+                    value |= @as(u128, limbs[limb_index + 1]) << t_bits;
+                }
+                bytes[j] = @truncate(value >> shift);
+            }
+        }
+
         /// Returns `true` if the field elements are equal, in constant time.
         /// Elements in different representations compare unequal; convert them
         /// to the same form to compare values.

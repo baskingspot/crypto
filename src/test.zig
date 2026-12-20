@@ -4,11 +4,16 @@ test {
     _ = backend;
     _ = @import("aes_ct.zig");
     _ = @import("ed25519.zig");
+    _ = @import("ed25519_convert.zig");
     _ = @import("entropy.zig");
     _ = @import("hmac.zig");
+    _ = @import("hpke.zig");
     _ = @import("key_encode.zig");
     _ = @import("mldsa_native.zig");
     _ = @import("rsa.zig");
+    _ = @import("rsa_oaep_wycheproof.zig");
+    _ = @import("scrypt_params.zig");
+    _ = @import("scrypt_tests.zig");
     _ = @import("rsa_wycheproof.zig");
     _ = @import("backend/native.zig");
     _ = @import("backend/native_key_loader_tests.zig");

@@ -19,6 +19,7 @@ pub const kemPublic = common.kemPublic;
 pub const EcKey = compat.EcKey;
 pub const Error = compat.Error;
 pub const pkey = compat.pkey;
+pub const scryptKdf = compat.scryptKdf;
 pub const supportsAlg = compat.supportsAlg;
 pub const supportsCurve = compat.supportsCurve;
 pub const supportsParameterSet = compat.supportsParameterSet;

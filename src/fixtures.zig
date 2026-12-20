@@ -34,6 +34,8 @@ pub const rsa_pss_key_pem = @embedFile("fixtures/rsa_pss_key_pem");
 pub const rsa_pss_other_key_pem = @embedFile("fixtures/rsa_pss_other_key_pem");
 // Test-only key from `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072`.
 pub const rsa_pss_3072_key_pem = @embedFile("fixtures/rsa_pss_3072_key_pem");
+// Test-only 4096-bit key from C2SP/wycheproof rsa_oaep_4096_sha256_mgf1sha256_test.json.
+pub const rsa_oaep_4096_key_pem = @embedFile("fixtures/rsa_oaep_4096_key_pem");
 pub const native_ed25519_pkcs8_der = [_]u8{
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70,
     0x04, 0x22, 0x04, 0x20, 0x5d, 0x15, 0x2c, 0x4b, 0x5f, 0x9e, 0xff, 0x4c,

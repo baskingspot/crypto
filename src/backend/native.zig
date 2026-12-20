@@ -29,6 +29,7 @@ const mlkem_native = @import("../mlkem_native.zig");
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const p256_nistz = @import("../p256_nistz.zig");
 const rsa = @import("../rsa.zig");
+const scrypt_params = @import("../scrypt_params.zig");
 const sha2_native = @import("../sha2_native.zig");
 const AeadAlgorithm = @import("../types.zig").AeadAlgorithm;
 const CurveId = @import("../types.zig").CurveId;
@@ -95,6 +96,94 @@ const Sha512 = sha2.Sha512;
 
 pub const Error = error{ IdentityElement, LibcryptoFailed };
 pub const KemError = Error || error{UnsupportedPrimitive};
+
+/// Allocates through the caller's allocator and zeroes every block before it
+/// returns to the parent. std's scrypt frees its 256 MiB scratch and the
+/// intermediate `dk` without wiping them.
+const WipeAllocator = struct {
+    child: mem.Allocator,
+
+    const vtable: mem.Allocator.VTable = .{
+        .alloc = alloc,
+        .resize = resize,
+        .remap = remap,
+        .free = free,
+    };
+
+    fn allocator(self: *WipeAllocator) mem.Allocator {
+        return .{ .ptr = self, .vtable = &vtable };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: mem.Alignment, ret_addr: usize) ?[*]u8 {
+        const self: *WipeAllocator = @ptrCast(@alignCast(ctx));
+        return self.child.rawAlloc(len, alignment, ret_addr);
+    }
+
+    fn resize(
+        ctx: *anyopaque,
+        memory: []u8,
+        alignment: mem.Alignment,
+        new_len: usize,
+        ret_addr: usize,
+    ) bool {
+        const self: *WipeAllocator = @ptrCast(@alignCast(ctx));
+        const ok = self.child.rawResize(memory, alignment, new_len, ret_addr);
+        if (ok and new_len < memory.len) crypto.secureZero(u8, memory[new_len..]);
+        return ok;
+    }
+
+    fn remap(
+        ctx: *anyopaque,
+        memory: []u8,
+        alignment: mem.Alignment,
+        new_len: usize,
+        ret_addr: usize,
+    ) ?[*]u8 {
+        const self: *WipeAllocator = @ptrCast(@alignCast(ctx));
+        const result = self.child.rawRemap(memory, alignment, new_len, ret_addr);
+        if (result != null and new_len < memory.len) {
+            crypto.secureZero(u8, memory[new_len..]);
+        }
+        return result;
+    }
+
+    fn free(
+        ctx: *anyopaque,
+        memory: []u8,
+        alignment: mem.Alignment,
+        ret_addr: usize,
+    ) void {
+        const self: *WipeAllocator = @ptrCast(@alignCast(ctx));
+        crypto.secureZero(u8, memory);
+        self.child.rawFree(memory, alignment, ret_addr);
+    }
+};
+
+pub fn scryptKdf(
+    allocator: mem.Allocator,
+    derived_key: []u8,
+    password: []const u8,
+    salt: []const u8,
+    params: scrypt_params.Params,
+) scrypt_params.Error!void {
+    var wiping: WipeAllocator = .{ .child = allocator };
+    crypto.pwhash.scrypt.kdf(
+        wiping.allocator(),
+        derived_key,
+        password,
+        salt,
+        .{
+            .ln = @intCast(params.log2_n),
+            .r = @intCast(params.r),
+            .p = @intCast(params.p),
+        },
+    ) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.OutputTooLong => return error.OutputTooLong,
+        error.WeakParameters => return error.WeakParameters,
+        else => unreachable,
+    };
+}
 
 // X25519 handles are values, as on the BoringSSL-family backends.
 pub const x25519_pkey = union(enum) {

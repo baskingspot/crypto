@@ -311,6 +311,33 @@ test "ct memcheck: native RSA-PSS blinded private exponentiation" {
     try public.verifyPss(crypto.hash.sha2.Sha256, msg, sig_buf[0..sig_len]);
 }
 
+test "ct memcheck: native RSA-OAEP decryption and padding check" {
+    var loaded = try native.privateKeyFromDer(&fixtures.native_rsa_pkcs1_der);
+    defer native.freeEcKey(&loaded);
+    const key = loaded.rsa_private;
+    const public = key.publicKey();
+    const label = "age-encryption.org/v1/ssh-rsa";
+    const seed: [rsa.oaep_hash_len]u8 = @splat(0x42);
+    const msg = "memcheck oaep";
+    var ciphertext: [rsa.max_modulus_len]u8 = undefined;
+    const ct = try public.encryptOaep(&ciphertext, msg, label, &seed);
+
+    classify(&key.d_bytes);
+    classify(&key.phi_minus_one_bytes);
+
+    var out: [rsa.max_modulus_len]u8 = undefined;
+    const plaintext = try key.decryptOaep(&out, ct, label);
+    declassify(&out);
+    try testing.expectEqualSlices(u8, msg, plaintext);
+
+    var bad = ciphertext;
+    bad[0] ^= 1;
+    try testing.expectError(
+        error.DecryptionFailed,
+        key.decryptOaep(&out, bad[0..ct.len], label),
+    );
+}
+
 test "ct memcheck: native ECDSA P-256 deterministic signing" {
     if (!p256_nistz.compiled or !p256_nistz.available()) return;
     const EcdsaP256 = ecdsa.Ecdsa(crypto.ecc.P256, crypto.hash.sha2.Sha256);

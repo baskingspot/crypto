@@ -17,10 +17,12 @@ The API is pre-1.0: pin a commit, and expect it to move.
 - [Backends](#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
 - [AEAD](#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
 - [Hashing](#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, `hmac` provides prekeyed `Hmac(Hash)` with `HmacSha256` and `HmacSha384`, and `std.crypto.kdf.hkdf.Hkdf` instantiates over the hash types.
-- [Key agreement](#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; a low-order or off-curve peer is rejected with `IdentityElement`.
-- [Signatures](#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly.
+- [scrypt](#scrypt): `scrypt.kdf` derives keys with RFC 7914 scrypt over the active backend, with a caller-set upper bound on log2(N).
+- [Key agreement](#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; `ed25519` converts Ed25519 keys to X25519; a low-order or off-curve peer is rejected with `IdentityElement`.
+- [Signatures](#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly, including RSA-OAEP encryption.
 - [Key formats](#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
 - [ML-KEM](#ml-kem): `kem` runs FIPS 203 ML-KEM-768 and ML-KEM-1024 key generation, deterministic seeds, encapsulation, and implicit-rejection decapsulation.
+- [HPKE](#hpke): `hpke` runs RFC 9180 base mode with HKDF-SHA256 and ChaCha20-Poly1305 for the age recipient KEMs `mlkem768x25519`, `p256`, and `mlkem768p256`.
 - [ML-DSA](#ml-dsa): `mldsa` signs and verifies FIPS 204 pure-mode ML-DSA-44, ML-DSA-65, and ML-DSA-87 with a context string up to 255 bytes.
 - [scute](#scute): the repository installs `scute`, a native command-line tool over the same primitives, as a Zig binary or a Nix package.
 - [Performance](#performance): the same-host measurements against OpenSSL and the kernel dispatch behind them.
@@ -184,6 +186,26 @@ ARMv8.2 compression on aarch64 (Linux and macOS) and AVX2+BMI1+BMI2
 compression on x86_64 Linux. The libcrypto backends use the provider's
 runtime dispatch. The call shape stays the same on every lane.
 
+# scrypt
+
+```zig
+{{ load_data(path="examples/scrypt.zig", format="plain") | trim_end }}
+```
+
+`crypto.scrypt.kdf(allocator, out, password, salt, params, max_log2_n)`
+draws the scratch memory from `allocator` on the native lane and calls
+`EVP_PBE_scrypt` on each libcrypto family. `params` holds `log2_n`, `r`, and
+`p`; a `log2_n` above `max_log2_n` returns `WorkFactorTooHigh` before any
+allocation. Parameters outside RFC 7914 or that would overflow the scratch
+size return `WeakParameters`. Native scratch and intermediate buffers are
+wiped before their allocation is returned. The libcrypto lanes take no
+allocator argument from the caller and report a provider failure as
+`LibcryptoFailed`; a native allocation failure is `OutOfMemory`.
+
+The scratch size for `log2_n = 18, r = 8, p = 1` is 256 MiB plus a few
+KiB. PBES2 loading still accepts PBKDF2 only; scrypt is exposed as a
+separate KDF.
+
 # Key agreement
 
 Key agreement uses a caller-owned output buffer and a key handle per side.
@@ -201,6 +223,20 @@ a peer handle. `rawPublicKeyFromPrivate` derives the public bytes.
 ```zig
 {{ load_data(path="examples/key_agreement.zig", format="plain") | trim_end }}
 ```
+
+## Ed25519 keys
+
+```zig
+{{ load_data(path="examples/ed25519_x25519.zig", format="plain") | trim_end }}
+```
+
+`crypto.ed25519.secretKeyToCurve25519(seed)` hashes the 32-byte Ed25519 seed
+with SHA-512 and clamps the first 32 bytes. `publicKeyToCurve25519(public_key)`
+decodes the compressed Edwards point, rejects non-canonical encodings and
+points not on the curve, and returns the Curve25519 u-coordinate. Canonical
+low-order points map to their Montgomery value, matching Go's
+`filippo.io/edwards25519`; a caller deriving a shared secret must reject the
+resulting X25519 identity, which `crypto.x25519` does.
 
 ## P-256 and P-384
 
@@ -257,6 +293,14 @@ equal to the digest length, as TLS 1.3 requires. `verifyPkcs1` verifies
 RSASSA-PKCS1-v1_5 with SHA-256, SHA-384, or SHA-512. `PrivateKey.fromBytes`
 builds a two-prime private key, `signPss` generates a fresh salt, and
 `publicKey` returns its public half. Moduli must be 2048 to 4096 bits.
+
+`PublicKey.encryptOaep(dst, msg, label, random)` implements RSAES-OAEP with
+SHA-256 and MGF1-SHA-256. `random` is the 32-byte OAEP seed. The destination
+must hold the modulus length, and `msg` must fit in `k - 66` bytes.
+`PrivateKey.decryptOaep(out, ciphertext, label)` returns the plaintext slice;
+`out` must hold the maximum message length (`k - 66` bytes, 190 for a
+2048-bit key). Every ciphertext or padding failure returns
+`DecryptionFailed`, and the padding scan runs in constant time.
 
 # Key formats
 
@@ -325,6 +369,36 @@ ciphertext, and a shared-secret buffer. An invalid ciphertext is not an
 error: FIPS 203 implicit rejection returns a pseudorandom shared secret, so
 the caller compares the two sides with `std.mem.eql`. A wrong ciphertext
 length or a mismatched parameter set returns an error.
+
+# HPKE
+
+`crypto.hpke` implements RFC 9180 base mode with HKDF-SHA256 and
+ChaCha20-Poly1305. `crypto.hpke.Suite` names the KEM: `mlkem768x25519`
+(MLKEM768-X25519, KEM ID 0x647a), `p256` (DHKEM(P-256, HKDF-SHA256), KEM ID
+0x0010), or `mlkem768p256` (MLKEM768-P256, KEM ID 0x0050). The hybrid KEMs
+follow `draft-ietf-hpke-pq` and `filippo.io/hpke-pq`.
+
+```zig
+{{ load_data(path="examples/hpke.zig", format="plain") | trim_end }}
+```
+
+`crypto.hpke.kem` is the primitive layer: `deriveKeyPair(suite, ikm, ...)`
+implements RFC 9180 `DeriveKeyPair`, `publicFromSecret(suite, secret, out)`
+derives the encapsulation key from a raw 32-byte seed or P-256 scalar,
+`encapsulate` runs the KEM, and `decapsulate` recovers the shared secret.
+`sealBase` and `openBase` are one-shot conveniences over that layer: sequence
+number 0, the derived key and base nonce, and the ciphertext in the RFC 9180
+`ct || tag` form. `info` and `aad` are caller slices; age passes its label
+as `info` and an empty `aad`.
+
+A hybrid public key is the ML-KEM encapsulation key followed by the group
+public key: 1216 bytes for `mlkem768x25519`, 1249 for `mlkem768p256`, and 65
+uncompressed SEC1 bytes for `p256`. The encapsulated key is the ML-KEM
+ciphertext followed by the group public key or point: 1120, 1153, or 65
+bytes. The age `p256tag` recipient is a compressed 33-byte point on the
+wire; decompress it before passing the 65-byte uncompressed point here.
+`supports(suite)` is false on an approved-only build, because every suite
+uses ChaCha20-Poly1305.
 
 # ML-DSA
 
@@ -418,8 +492,11 @@ RSA support covers two-prime moduli from 2048 to 4096 bits. Multi-prime keys
 return `RsaMultiPrimeUnsupported`. RSA-PSS uses a salt length equal to the
 digest length, and `key_encode` does not encode RSA keys.
 
-## Hybrid KEM and pre-hash signatures
+## HPKE modes and pre-hash signatures
 
-`crypto.kem` is pure ML-KEM with no hybrid composition. `crypto.mldsa` is
-pure mode with an optional context; pre-hash mode is not implemented.
-`approved_only` is an algorithm policy, not a FIPS 140-3 validation claim.
+`crypto.hpke` covers base mode with HKDF-SHA256 and ChaCha20-Poly1305 only.
+It has no PSK or authenticated modes, no exporter API, and no multi-message
+context. `crypto.kem` remains pure FIPS 203 ML-KEM; the hybrid KEMs are
+under `crypto.hpke.kem`. `crypto.mldsa` is pure mode with an optional
+context; pre-hash mode is not implemented. `approved_only` is an algorithm
+policy, not a FIPS 140-3 validation claim.
