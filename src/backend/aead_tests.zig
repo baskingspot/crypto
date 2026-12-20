@@ -687,7 +687,45 @@ test "backend.aead: encrypt2 matches encrypt across suites and split lengths" {
                 );
                 try testing.expectEqualSlices(u8, ct_ref[0..total], ct_two[0..total]);
                 try testing.expectEqualSlices(u8, &tag_ref, &tag_two);
+
+                // Exercise the contiguous [ciphertext | tag] layout that QUIC
+                // and TLS packet buffers pass, so AWS-LC / BoringSSL take the
+                // zero-copy EVP_AEAD_CTX_seal_scatter extra_in fast path.
+                var pkt_two: [9000 + backend.aead.tag_len]u8 = undefined;
+                const pkt_tag: *backend.aead.Tag = @ptrCast(
+                    pkt_two[total..][0..backend.aead.tag_len],
+                );
+                try backend.aead.encrypt2(
+                    &ctx,
+                    pkt_two[0..total],
+                    pkt_tag,
+                    head,
+                    body,
+                    ad,
+                    &nonce,
+                );
+                try testing.expectEqualSlices(u8, ct_ref[0..total], pkt_two[0..total]);
+                try testing.expectEqualSlices(u8, &tag_ref, pkt_tag);
             }
         }
     }
+}
+
+test "backend.aead: encrypt2 rejects input aliasing tag" {
+    const key: [16]u8 = @splat(0x42);
+    const nonce: [12]u8 = @splat(0x11);
+    var ctx = try backend.aead.init(.aes_128_gcm, &key);
+    defer backend.aead.deinit(&ctx);
+
+    var buf: [64]u8 = @splat(0xaa);
+    const ct = buf[0..16];
+    const tag: *backend.aead.Tag = @ptrCast(buf[16..32]);
+    try testing.expectError(
+        error.InputAliasesOutput,
+        backend.aead.encrypt2(&ctx, ct, tag, buf[16..24], buf[32..40], "", &nonce),
+    );
+    try testing.expectError(
+        error.InputAliasesOutput,
+        backend.aead.encrypt2(&ctx, ct, tag, buf[32..40], buf[20..28], "", &nonce),
+    );
 }

@@ -201,6 +201,42 @@ pub fn aeadEncrypt2(
     npub: *const [aead_nonce_len]u8,
 ) AeadError!void {
     assert(ciphertext.len == head.len + body.len);
+    if (head.len == 0) {
+        return aeadEncrypt(ctx, ciphertext, tag, body, ad, npub);
+    }
+    if (body.len == 0) {
+        return aeadEncrypt(ctx, ciphertext, tag, head, ad, npub);
+    }
+    // AWS-LC and BoringSSL route `extra_in` through the stitched AES-GCM CTR32
+    // kernel (AVX-512 / ARMv8 8x / AES-NI), avoiding the `body` copy when
+    // `tag` immediately follows `ciphertext` in the caller's packet buffer.
+    // ChaCha20-Poly1305 encrypts `extra_in` byte-by-byte, so keep the
+    // contiguous copy fallback for it.
+    if (c.EVP_AEAD_CTX_aead(&ctx.ctx) != c.EVP_aead_chacha20_poly1305() and
+        @intFromPtr(tag) == @intFromPtr(ciphertext.ptr) + ciphertext.len)
+    {
+        compat.errqEnter();
+        defer compat.errqExit();
+        const out_tag_expected = body.len + aead_tag_len;
+        var out_tag_len: usize = 0;
+        if (c.EVP_AEAD_CTX_seal_scatter(
+            &ctx.ctx,
+            ciphertext.ptr,
+            ciphertext.ptr + head.len,
+            &out_tag_len,
+            out_tag_expected,
+            npub,
+            npub.len,
+            head.ptr,
+            head.len,
+            body.ptr,
+            body.len,
+            ad.ptr,
+            ad.len,
+        ) != 1) return error.AeadEncryptFailed;
+        if (out_tag_len != out_tag_expected) return error.AeadEncryptFailed;
+        return;
+    }
     @memcpy(ciphertext[0..head.len], head);
     @memcpy(ciphertext[head.len..], body);
     return aeadEncrypt(ctx, ciphertext, tag, ciphertext, ad, npub);

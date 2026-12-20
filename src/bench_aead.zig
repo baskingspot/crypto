@@ -14,7 +14,7 @@ const key: crypto.aead.KeyBuffer = blk: {
 };
 
 var plaintext: [max_len]u8 = undefined;
-var ciphertext: [max_len]u8 = undefined;
+var ciphertext: [max_len + crypto.aead.tag_len]u8 = undefined;
 var opened: [max_len]u8 = undefined;
 var tag: crypto.aead.Tag = undefined;
 
@@ -55,8 +55,52 @@ fn open(b: *testingx.B, suite: crypto.AeadAlgorithm, comptime len: usize) !void 
     }
 }
 
+fn seal2(
+    b: *testingx.B,
+    suite: crypto.AeadAlgorithm,
+    comptime head_len: usize,
+    comptime body_len: usize,
+) !void {
+    const len = head_len + body_len;
+    fill();
+    var ctx: crypto.aead.Context = undefined;
+    try crypto.aead.initInto(&ctx, suite, key[0..suite.keyLen()]);
+    defer crypto.aead.deinit(&ctx);
+
+    const out_tag: *crypto.aead.Tag = @ptrCast(ciphertext[len..][0..crypto.aead.tag_len]);
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    b.setBytes(len);
+    while (try b.loop()) {
+        const hidden_head = b.blackBox(plaintext[0..head_len]);
+        const hidden_body = b.blackBox(plaintext[head_len..len]);
+        try crypto.aead.encrypt2(
+            &ctx,
+            ciphertext[0..len],
+            out_tag,
+            hidden_head,
+            hidden_body,
+            aad,
+            &nonce,
+        );
+        sink +%= ciphertext[len - 1];
+    }
+}
+
 pub fn benchmarkAeadSealAes128Gcm1424(b: *testingx.B) !void {
     try seal(b, .aes_128_gcm, 1424);
+}
+
+pub fn benchmarkAeadSeal2Aes128Gcm1424(b: *testingx.B) !void {
+    try seal2(b, .aes_128_gcm, 11, 1413);
+}
+
+pub fn benchmarkAeadSealAes128Gcm8912(b: *testingx.B) !void {
+    try seal(b, .aes_128_gcm, 8912);
+}
+
+pub fn benchmarkAeadSeal2Aes128Gcm8912(b: *testingx.B) !void {
+    try seal2(b, .aes_128_gcm, 11, 8901);
 }
 
 pub fn benchmarkAeadSealAes128Gcm4096(b: *testingx.B) !void {

@@ -336,7 +336,8 @@ pub const aead = struct {
         if (ciphertext.len != total) return error.InputOutputLengthMismatch;
         if (ciphertext.len > max_message_len) return error.MessageTooLong;
         if (ad.len > max_message_len) return error.MessageTooLong;
-        if (slicesOverlap(head, ciphertext) or slicesOverlap(body, ciphertext))
+        if (slicesOverlap(head, ciphertext) or slicesOverlap(body, ciphertext) or
+            slicesOverlap(head, tag) or slicesOverlap(body, tag))
             return error.InputAliasesOutput;
         return Impl.aeadEncrypt2(ctx, ciphertext, tag, head, body, ad, npub);
     }
