@@ -662,7 +662,7 @@ fn polyPackW1(p: *const Poly, comptime gamma1_bits: u8, buf: []u8) void {
 
 fn polyDeriveUniform(rho: *const [32]u8, nonce: u16) Poly {
     const domain_sep = [2]u8{ @truncate(nonce), @truncate(nonce >> 8) };
-    var h = keccak.Shake128.init(.{});
+    var h: keccak.Shake128 = .init(.{});
     h.update(rho);
     h.update(&domain_sep);
 
@@ -703,7 +703,7 @@ fn expandSInto(comptime eta: u8, seed: *const [64]u8, nonce: u16, p: *Poly) void
     input[64] = @truncate(nonce);
     input[65] = @truncate(nonce >> 8);
 
-    var h = keccak.Shake256.init(.{});
+    var h: keccak.Shake256 = .init(.{});
     defer crypto.secureZero(u8, mem.asBytes(&h));
     h.update(&input);
 
@@ -805,7 +805,7 @@ fn expandSInto(comptime eta: u8, seed: *const [64]u8, nonce: u16, p: *Poly) void
 fn sampleInBallPublic(comptime tau: u16, seed: []const u8) Poly {
     var p = Poly.zero;
     var buf: [keccak.Shake256.block_length]u8 = undefined;
-    var h = keccak.Shake256.init(.{});
+    var h: keccak.Shake256 = .init(.{});
     h.update(seed);
     h.squeeze(&buf);
 
@@ -844,7 +844,7 @@ fn sampleInBallSecretInto(comptime tau: u16, seed: []const u8, p: *Poly) void {
     var buf: [batch_bytes]u8 = undefined;
     defer crypto.secureZero(u8, &buf);
 
-    var h = keccak.Shake256.init(.{});
+    var h: keccak.Shake256 = .init(.{});
     defer crypto.secureZero(u8, mem.asBytes(&h));
     h.update(seed);
     h.squeeze(&buf);
@@ -932,7 +932,7 @@ fn expandMaskInto(comptime gamma1_bits: u8, seed: *const [64]u8, nonce: u16, out
     iv[64] = @truncate(nonce);
     iv[65] = @truncate(nonce >> 8);
 
-    var h = keccak.Shake256.init(.{});
+    var h: keccak.Shake256 = .init(.{});
     defer crypto.secureZero(u8, mem.asBytes(&h));
     h.update(&iv);
     h.squeeze(&buf);
@@ -941,7 +941,7 @@ fn expandMaskInto(comptime gamma1_bits: u8, seed: *const [64]u8, nonce: u16, out
 }
 
 fn crhInto(comptime outsize: usize, inputs: anytype, out: *[outsize]u8) void {
-    var h = keccak.Shake256.init(.{});
+    var h: keccak.Shake256 = .init(.{});
     defer crypto.secureZero(u8, mem.asBytes(&h));
     inline for (inputs) |input| h.update(input);
     h.squeeze(out);
@@ -1060,7 +1060,7 @@ fn MldsaImpl(comptime p: Params) type {
             defer crypto.secureZero(u8, mem.asBytes(&sk));
             expandSeed(seed, null, &sk);
 
-            var h = keccak.Shake256.init(.{});
+            var h: keccak.Shake256 = .init(.{});
             defer crypto.secureZero(u8, mem.asBytes(&h));
             h.update(&sk.tr);
             h.update(&[_]u8{ 0, @intCast(context.len) });
@@ -1190,17 +1190,20 @@ fn MldsaImpl(comptime p: Params) type {
 
             const c_tilde = signature[0..p.ctilde_size];
             const z_len = polyLeGamma1PackedSize() * p.l;
-            const z = PolyVecL.unpackLeGamma1(p.gamma1_bits, signature[p.ctilde_size..][0..z_len]);
+            const z: PolyVecL = .unpackLeGamma1(
+                p.gamma1_bits,
+                signature[p.ctilde_size..][0..z_len],
+            );
             if (z.exceedsMask(gamma1 - beta) != 0) return error.SignatureVerificationFailed;
             const hint = PolyVecK.unpackHint(p.omega, signature[p.ctilde_size + z_len ..]) orelse
                 return error.SignatureVerificationFailed;
 
             const rho: *const [32]u8 = public_key[0..32];
-            const t1 = PolyVecK.unpackT1(public_key[32..]);
+            const t1: PolyVecK = .unpackT1(public_key[32..]);
             var tr: [p.tr_size]u8 = undefined;
             crhInto(p.tr_size, .{public_key}, &tr);
 
-            var h = keccak.Shake256.init(.{});
+            var h: keccak.Shake256 = .init(.{});
             h.update(&tr);
             h.update(&[_]u8{ 0, @intCast(context.len) });
             if (context.len > 0) h.update(context);

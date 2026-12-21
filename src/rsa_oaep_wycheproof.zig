@@ -604,7 +604,7 @@ const cases = [_]Case{
 };
 
 test "Wycheproof rsa_oaep_2048_sha256_mgf1sha256 vectors" {
-    const key = try rsa.PrivateKey.fromBytes(
+    const key: rsa.PrivateKey = try .fromBytes(
         &fixtures.hex(modulus),
         &fixtures.hex(exponent),
         &fixtures.hex(private_exponent),
@@ -642,7 +642,7 @@ test "Wycheproof rsa_oaep_2048_sha256_mgf1sha256 vectors" {
 }
 
 test "RSAES-OAEP-SHA-256 matches an independent encryption vector" {
-    const key = try rsa.PrivateKey.fromBytes(
+    const key: rsa.PrivateKey = try .fromBytes(
         &fixtures.hex(modulus),
         &fixtures.hex(exponent),
         &fixtures.hex(private_exponent),
@@ -684,7 +684,7 @@ test "RSAES-OAEP-SHA-256 matches an independent encryption vector" {
 }
 
 test "RSAES-OAEP-SHA-256 bounds and unified failure" {
-    const key = try rsa.PrivateKey.fromBytes(
+    const key: rsa.PrivateKey = try .fromBytes(
         &fixtures.hex(modulus),
         &fixtures.hex(exponent),
         &fixtures.hex(private_exponent),

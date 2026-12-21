@@ -268,7 +268,7 @@ fn Kyber(comptime p: Params) type {
                 // (K', r) = G(m ‖ H(pk))
                 var kr: [inner_plaintext_length + h_length]u8 = undefined;
                 defer crypto.secureZero(u8, &kr);
-                var g = sha3.Sha3_512.init(.{});
+                var g: sha3.Sha3_512 = .init(.{});
                 defer crypto.secureZero(u8, mem.asBytes(&g));
                 g.update(m);
                 g.update(&pk.hpk);
@@ -337,7 +337,7 @@ fn Kyber(comptime p: Params) type {
                 // (K'', r') = G(m' ‖ H(pk))
                 var kr2: [64]u8 = undefined;
                 defer crypto.secureZero(u8, &kr2);
-                var g = sha3.Sha3_512.init(.{});
+                var g: sha3.Sha3_512 = .init(.{});
                 defer crypto.secureZero(u8, mem.asBytes(&g));
                 g.update(&m2);
                 g.update(&sk.hpk);
@@ -351,7 +351,7 @@ fn Kyber(comptime p: Params) type {
                 // ML-KEM: K = K'' if ct == ct', else K = J(z || c) per FIPS 203
                 var k_bar: [shared_length]u8 = undefined;
                 defer crypto.secureZero(u8, &k_bar);
-                var j = sha3.Shake256.init(.{});
+                var j: sha3.Shake256 = .init(.{});
                 defer crypto.secureZero(u8, mem.asBytes(&j));
                 j.update(&sk.z);
                 j.update(ct);
@@ -596,7 +596,7 @@ fn Kyber(comptime p: Params) type {
         fn innerKeyFromSeed(seed: *const [inner_seed_length]u8, pk: *InnerPk, sk: *InnerSk) void {
             var expanded_seed: [64]u8 = undefined;
             defer crypto.secureZero(u8, &expanded_seed);
-            var h = sha3.Sha3_512.init(.{});
+            var h: sha3.Sha3_512 = .init(.{});
             defer crypto.secureZero(u8, mem.asBytes(&h));
             h.update(seed);
             h.update(&[1]u8{p.k});
@@ -806,7 +806,7 @@ fn montReduce(x: i32) i16 {
 }
 
 test "Test montReduce" {
-    var rnd = RndGen.init(0);
+    var rnd: RndGen = .init(0);
     for (0..1000) |_| {
         const bound = comptime @as(i32, Q) * (1 << 15);
         const x = rnd.random().intRangeLessThan(i32, -bound, bound);
@@ -1319,7 +1319,7 @@ const Poly = struct {
     }
 
     fn noiseInto(comptime eta: u8, nonce: u8, seed: *const [32]u8, out: *Poly) void {
-        var h = sha3.Shake256.init(.{});
+        var h: sha3.Shake256 = .init(.{});
         defer crypto.secureZero(u8, mem.asBytes(&h));
         const suffix: [1]u8 = .{nonce};
         h.update(seed);
@@ -1623,7 +1623,7 @@ fn randPolyNormalized(rnd: anytype) Poly {
 }
 
 test "MulHat" {
-    var rnd = RndGen.init(0);
+    var rnd: RndGen = .init(0);
 
     for (0..100) |_| {
         const a = randPolyAbsLeqQ(&rnd);
@@ -1663,7 +1663,7 @@ test "MulHat" {
 }
 
 test "NTT" {
-    var rnd = RndGen.init(0);
+    var rnd: RndGen = .init(0);
 
     for (0..1000) |_| {
         var p = randPolyAbsLeqQ(&rnd);
@@ -1689,7 +1689,7 @@ test "NTT" {
 }
 
 test "Compression" {
-    var rnd = RndGen.init(0);
+    var rnd: RndGen = .init(0);
     inline for (.{ 1, 4, 5, 10, 11 }) |d| {
         for (0..1000) |_| {
             const p = randPolyNormalized(&rnd);
@@ -1782,7 +1782,7 @@ test "uniform sampling" {
 }
 
 test "Polynomial packing" {
-    var rnd = RndGen.init(0);
+    var rnd: RndGen = .init(0);
 
     for (0..1000) |_| {
         const p = randPolyNormalized(&rnd);
@@ -2184,7 +2184,7 @@ fn sampleUniformRejection(
     seed: []const u8,
     domain_sep: []const u8,
 ) PolyType {
-    var h = sha3.Shake128.init(.{});
+    var h: sha3.Shake128 = .init(.{});
     h.update(seed);
     h.update(domain_sep);
 

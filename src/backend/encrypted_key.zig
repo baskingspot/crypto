@@ -118,7 +118,7 @@ fn cipherFromOid(oid: []const u8) Error!Cipher {
 }
 
 fn parsePrf(contents: []const u8) Error!Prf {
-    var reader = try DerReader.init(contents);
+    var reader: DerReader = try .init(contents);
     const oid_element = try reader.read(.object_identifier);
     const prf = try prfFromOid(reader.content(oid_element));
     // The PRF parameters are NULL or absent.
@@ -128,7 +128,7 @@ fn parsePrf(contents: []const u8) Error!Prf {
 }
 
 pub fn parsePbes2(contents: []const u8) Error!Pbes2 {
-    var reader = try DerReader.init(contents);
+    var reader: DerReader = try .init(contents);
     const oid_element = try reader.read(.object_identifier);
     if (!mem.eql(u8, reader.content(oid_element), &oid_pbes2))
         return error.EncryptedPrivateKeyUnsupported;
@@ -188,7 +188,7 @@ pub fn parsePbes2(contents: []const u8) Error!Pbes2 {
 /// Parse an RFC 5958 EncryptedPrivateKeyInfo without deriving a key. The
 /// returned parameter slices borrow `der` and must not outlive it.
 pub fn parseEncryptedPkcs8(der: []const u8) Error!Pbes2 {
-    var reader = try DerReader.sequenceBody(der);
+    var reader: DerReader = try .sequenceBody(der);
     const algorithm = try reader.read(.sequence);
     _ = try reader.read(.octetstring); // encryptedData
     if (!reader.done()) return error.InvalidDer;

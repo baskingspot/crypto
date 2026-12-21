@@ -255,7 +255,7 @@ test "aes_ct AES-128 matches FIPS 197 Appendix C.1" {
         0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30,
         0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a,
     };
-    const ctx = Aes128DecryptCtx.init(key);
+    const ctx: Aes128DecryptCtx = .init(key);
     var pt: [16]u8 = undefined;
     ctx.decrypt(&pt, &ct);
     try testing.expectEqualSlices(u8, &expected_pt, &pt);
@@ -276,7 +276,7 @@ test "aes_ct AES-256 matches FIPS 197 Appendix C.3" {
         0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf,
         0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89,
     };
-    const ctx = Aes256DecryptCtx.init(key);
+    const ctx: Aes256DecryptCtx = .init(key);
     var pt: [16]u8 = undefined;
     ctx.decrypt(&pt, &ct);
     try testing.expectEqualSlices(u8, &expected_pt, &pt);
@@ -296,14 +296,14 @@ test "aes_ct matches std AES-128 and AES-256 over random blocks" {
         var ct128: [16]u8 = undefined;
         crypto.core.aes.Aes128.initEnc(key128).encrypt(&ct128, &pt);
         var out128: [16]u8 = undefined;
-        const dec128 = Aes128DecryptCtx.init(key128);
+        const dec128: Aes128DecryptCtx = .init(key128);
         dec128.decrypt(&out128, &ct128);
         try testing.expectEqualSlices(u8, &pt, &out128);
 
         var ct256: [16]u8 = undefined;
         crypto.core.aes.Aes256.initEnc(key256).encrypt(&ct256, &pt);
         var out256: [16]u8 = undefined;
-        const dec256 = Aes256DecryptCtx.init(key256);
+        const dec256: Aes256DecryptCtx = .init(key256);
         dec256.decrypt(&out256, &ct256);
         try testing.expectEqualSlices(u8, &pt, &out256);
     }

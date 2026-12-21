@@ -323,7 +323,7 @@ pub fn encryptKernel(
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
     if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
-        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, &key);
+        var poly: Poly1305Avx512(kernel == .avx512_ifma) = .init(npub, &key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         chacha20Avx512(ciphertext, plaintext, npub, &key, 1);
@@ -393,7 +393,7 @@ pub fn decryptKernel(
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
     if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
-        var poly = Poly1305Avx512(kernel == .avx512_ifma).init(npub, &key);
+        var poly: Poly1305Avx512(kernel == .avx512_ifma) = .init(npub, &key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         // Authenticate before decrypting so exact in-place operation cannot

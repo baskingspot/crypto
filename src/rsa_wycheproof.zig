@@ -28,7 +28,7 @@ fn runVectors(
     comptime cases: []const Case,
 ) !void {
     const key_der = fixtures.hex(key_hex);
-    const key = try rsa.PublicKey.fromDer(&key_der);
+    const key: rsa.PublicKey = try .fromDer(&key_der);
     for (cases) |case| {
         var msg_buf: [128]u8 = undefined;
         const msg = try std.fmt.hexToBytes(&msg_buf, case.msg);
@@ -511,7 +511,7 @@ test "Wycheproof pss_sha256 representative vectors" {
 test "Wycheproof RSA-PSS rejects a same-size wrong key" {
     const key_der = fixtures.hex(pss_sha384_key);
     const signature = fixtures.hex(pss_sha256_cases[0].sig);
-    const key = try rsa.PublicKey.fromDer(&key_der);
+    const key: rsa.PublicKey = try .fromDer(&key_der);
     try testing.expectError(
         error.SignatureVerificationFailed,
         key.verifyPss(std.crypto.hash.sha2.Sha256, "", &signature),

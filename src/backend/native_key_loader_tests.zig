@@ -192,7 +192,7 @@ test "native RSA bounds a composite-factor key to signing failure" {
 }
 
 test "native RSA rejects equal factors and an inconsistent private exponent" {
-    var reader = try der_codec.Reader.sequenceBody(&fixtures.native_rsa_pkcs1_der);
+    var reader: der_codec.Reader = try .sequenceBody(&fixtures.native_rsa_pkcs1_der);
     try reader.readVersion(0);
     const modulus = try reader.readPositiveInteger();
     const exponent = try reader.readPositiveInteger();
@@ -212,7 +212,7 @@ test "native RSA rejects equal factors and an inconsistent private exponent" {
     const d_offset = invalid_d.len - private_exponent.len;
     @memcpy(invalid_d[d_offset..], private_exponent);
     invalid_d[invalid_d.len - 1] ^= 1;
-    var wrong_key = try rsa.PrivateKey.fromBytes(
+    var wrong_key: rsa.PrivateKey = try .fromBytes(
         modulus,
         exponent,
         invalid_d[d_offset..],
@@ -416,7 +416,7 @@ test "DER INTEGER parser accepts DER sign padding and rejects negatives" {
         .{ .bytes = "\x02\x02\x00\xc8", .value = 200 },
     };
     for (cases) |case| {
-        var reader = try der_codec.Reader.init(case.bytes);
+        var reader: der_codec.Reader = try .init(case.bytes);
         const element = try reader.read(.integer);
         const result = reader.parseU32(element);
         if (case.value) |value| {

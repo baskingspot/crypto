@@ -10,7 +10,7 @@ test "hash with SHA-256 and prekeyed HMAC" {
 
     const Hmac = crypto.hmac.HmacSha256;
     const key: [20]u8 = @splat(0x0b);
-    var keyed = Hmac.init(&key);
+    var keyed: Hmac = .init(&key);
     defer keyed.secureZero();
     var mac: [Hmac.mac_length]u8 = undefined;
     keyed.mac(&mac, .{ "Hi ", "There" });

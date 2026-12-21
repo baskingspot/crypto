@@ -132,7 +132,7 @@ test "scrypt parameter bounds fail before allocation" {
 
     if (backend.active == .native) {
         var no_space: [0]u8 = .{};
-        var fixed = std.heap.FixedBufferAllocator.init(&no_space);
+        var fixed: std.heap.FixedBufferAllocator = .init(&no_space);
         try testing.expectError(
             error.OutOfMemory,
             scrypt.kdf(

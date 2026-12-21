@@ -475,7 +475,7 @@ fn FieldElement(comptime bits: comptime_int) type {
         ) (OverflowError || FieldElementError)!Self {
             // Primitive type is larger than the modulus type.
             comptime assert(@bitSizeOf(T) <= bits);
-            const v = try FeUint.fromPrimitive(T, x);
+            const v: FeUint = try .fromPrimitive(T, x);
             var fe = Self{ .v = v };
             try m.shrink(&fe);
             try m.rejectNonCanonical(fe);
@@ -498,7 +498,7 @@ fn FieldElement(comptime bits: comptime_int) type {
             bytes: []const u8,
             comptime endian: Endian,
         ) (OverflowError || FieldElementError)!Self {
-            const v = try FeUint.fromBytes(bytes, endian);
+            const v: FeUint = try .fromBytes(bytes, endian);
             var fe = Self{ .v = v };
             try m.shrink(&fe);
             try m.rejectNonCanonical(fe);
@@ -728,7 +728,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         pub fn fromPrimitive(comptime T: type, x: T) (InvalidModulusError || OverflowError)!Self {
             // Primitive type is larger than the modulus type.
             comptime assert(@bitSizeOf(T) <= max_bits);
-            const v = try FeUint.fromPrimitive(T, x);
+            const v: FeUint = try .fromPrimitive(T, x);
             return try Self.fromUint(v);
         }
 
@@ -737,7 +737,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
             bytes: []const u8,
             comptime endian: Endian,
         ) (InvalidModulusError || OverflowError)!Self {
-            const v = try FeUint.fromBytes(bytes, endian);
+            const v: FeUint = try .fromBytes(bytes, endian);
             return try Self.fromUint(v);
         }
 
@@ -1250,13 +1250,16 @@ const ct = struct {
 
 test "finite field arithmetic" {
     const M = Modulus(256);
-    const m = try M.fromPrimitive(u256, 3429938563481314093726330772853735541133072814650493833233);
-    var x = try M.Fe.fromPrimitive(
+    const m: M = try .fromPrimitive(
+        u256,
+        3429938563481314093726330772853735541133072814650493833233,
+    );
+    var x: M.Fe = try .fromPrimitive(
         u256,
         m,
         80169837251094269539116136208111827396136208141182357733,
     );
-    const y = try M.Fe.fromPrimitive(u256, m, 24620149608466364616251608466389896540098571);
+    const y: M.Fe = try .fromPrimitive(u256, m, 24620149608466364616251608466389896540098571);
 
     const x_ = try x.toPrimitive(u256);
     try testing.expect((try M.Fe.fromPrimitive(@TypeOf(x_), m, x_)).eql(x));
@@ -1295,7 +1298,7 @@ test "finite field arithmetic" {
     const big_val: u495 =
         (@as(u495, 0x60b51410f2dc2f7dcf429602075a8f10c6784c5e288e7e93327f70a2b17b) << 256) |
         0x764a44b75458b31c6368602cb5ac14647f26429f0169602099251d66a7351011;
-    const big = try Uint(512).fromPrimitive(u495, big_val);
+    const big: Uint(512) = try .fromPrimitive(u495, big_val);
     const reduced = m.reduce(big);
     try testing.expectEqual(
         reduced.toPrimitive(u495),
@@ -1385,13 +1388,16 @@ test "ff ct helpers" {
     try testing.expectEqual(true, ct.eql(l1, l1));
 
     const M = Modulus(256);
-    const m = try M.fromPrimitive(u256, 3429938563481314093726330772853735541133072814650493833233);
-    const x = try M.Fe.fromPrimitive(
+    const m: M = try .fromPrimitive(
+        u256,
+        3429938563481314093726330772853735541133072814650493833233,
+    );
+    const x: M.Fe = try .fromPrimitive(
         u256,
         m,
         80169837251094269539116136208111827396136208141182357733,
     );
-    const y = try M.Fe.fromPrimitive(u256, m, 24620149608466364616251608466389896540098571);
+    const y: M.Fe = try .fromPrimitive(u256, m, 24620149608466364616251608466389896540098571);
     try testing.expectEqual(@as(Limb, 0), ct.limbsCmpLtMask(x.v, y.v));
     try testing.expectEqual(~@as(Limb, 0), ct.limbsCmpGeqMask(x.v, y.v));
 
@@ -1422,7 +1428,7 @@ test "modulus creation" {
     try testing.expectError(error.ModulusTooSmall, M.fromPrimitive(u8, 1));
     try testing.expectError(error.EvenModulus, M.fromPrimitive(u8, 2));
     for ([_]u65{ 3, 255, (1 << 64) + 1 }) |v| {
-        const m = try M.fromPrimitive(u65, v);
+        const m: M = try .fromPrimitive(u65, v);
         try testing.expectEqual(v, try m.toUint().toPrimitive(u65));
         try testing.expectEqual(@divCeil(65 - @clz(v), 8), m.encodedLen());
         try testing.expect((try M.fromUint(m.toUint())).v.eql(m.v));
@@ -1435,15 +1441,15 @@ test "Uint serialization" {
     if (builtin.zig_backend == .stage2_c) return error.SkipZigTest;
 
     const U = Uint(256);
-    const x = try U.fromPrimitive(u128, (1 << t_bits) + 5);
+    const x: U = try .fromPrimitive(u128, (1 << t_bits) + 5);
     try testing.expectError(error.Overflow, Uint(64).fromPrimitive(u256, 1 << 200));
     try testing.expectError(error.Overflow, x.toPrimitive(u8));
     try testing.expectError(error.Overflow, x.toPrimitive(@Int(.unsigned, t_bits)));
     try testing.expectEqual((1 << t_bits) + 5, try x.toPrimitive(@Int(.unsigned, t_bits + 1)));
-    const max = try U.fromPrimitive(u128, (1 << t_bits) - 1);
+    const max: U = try .fromPrimitive(u128, (1 << t_bits) - 1);
     try testing.expectEqual((1 << t_bits) - 1, try max.toPrimitive(@Int(.unsigned, t_bits)));
     try testing.expectError(error.Overflow, max.toPrimitive(@Int(.unsigned, t_bits - 1)));
-    const signed_max = try U.fromPrimitive(u128, math.maxInt(i128));
+    const signed_max: U = try .fromPrimitive(u128, math.maxInt(i128));
     try testing.expectEqual(math.maxInt(i128), try signed_max.toPrimitive(i128));
     try testing.expectError(
         error.Overflow,
@@ -1451,7 +1457,7 @@ test "Uint serialization" {
     );
 
     inline for (.{ .big, .little }) |endian| {
-        const zero = try U.fromBytes(&.{}, endian);
+        const zero: U = try .fromBytes(&.{}, endian);
         var empty: [0]u8 = .{};
         try zero.toBytes(&empty, endian);
         try testing.expectError(error.Overflow, x.toBytes(&empty, endian));
@@ -1465,7 +1471,7 @@ test "Uint serialization" {
 
         var cap = maxUintBytes(U);
         if (endian == .little) mem.reverse(u8, &cap);
-        const full = try U.fromBytes(&cap, endian);
+        const full: U = try .fromBytes(&cap, endian);
         try expectWellFormedLimbs(full);
         var out: [cap.len]u8 = undefined;
         try full.toBytes(&out, endian);
@@ -1484,7 +1490,7 @@ test "field element decoding" {
 
     const M = Modulus(256);
     const mv: u256 = (1 << 190) + 33;
-    const m = try M.fromPrimitive(u256, mv);
+    const m: M = try .fromPrimitive(u256, mv);
     try testing.expectError(error.NonCanonical, M.Fe.fromPrimitive(u256, m, mv));
     try testing.expectError(error.Overflow, M.Fe.fromPrimitive(u256, m, 1 << 255));
 
@@ -1492,7 +1498,7 @@ test "field element decoding" {
         var buf: [32]u8 = undefined;
         try m.toBytes(&buf, endian);
         try testing.expectError(error.NonCanonical, M.Fe.fromBytes(m, &buf, endian));
-        const x = try M.Fe.fromPrimitive(u256, m, mv - 1);
+        const x: M.Fe = try .fromPrimitive(u256, m, mv - 1);
         try x.toBytes(&buf, endian);
         try testing.expect(x.eql(try M.Fe.fromBytes(m, &buf, endian)));
     }
@@ -1506,7 +1512,7 @@ test "Uint bit measurement and shifts" {
     try testing.expectEqual(U.max_limbs_count * t_bits, U.zero.trailingZeroBitsPublic());
     try testing.expectEqual(t_bits, U.zero.normalize().trailingZeroBitsPublic());
     for ([_]usize{ 0, t_bits - 1, t_bits, t_bits + 1, 255 }) |offset| {
-        const x = try U.fromPrimitive(u256, math.shl(u256, 1, offset));
+        const x: U = try .fromPrimitive(u256, math.shl(u256, 1, offset));
         try testing.expectEqual(offset + 1, x.bitLenPublic());
         try testing.expectEqual(offset, x.trailingZeroBitsPublic());
     }
@@ -1521,14 +1527,14 @@ test "Uint bit measurement and shifts" {
         U.max_limbs_count * t_bits,
         10_000,
     }) |shift| {
-        var x = try U.fromPrimitive(u256, v);
+        var x: U = try .fromPrimitive(u256, v);
         x.shiftRightPublic(shift);
         try testing.expectEqual(math.shr(u256, v, shift), try x.toPrimitive(u256));
         try testing.expectEqual(U.max_limbs_count, x.limbs_len);
         try expectWellFormedLimbs(x);
     }
     for ([_]usize{ 0, 1, t_bits - 1, t_bits, t_bits + 1 }) |shift| {
-        var x = try U.fromPrimitive(u256, (1 << t_bits) + 3);
+        var x: U = try .fromPrimitive(u256, (1 << t_bits) + 3);
         x.shiftLeft(shift);
         try testing.expectEqual(math.shl(u256, (1 << t_bits) + 3, shift), try x.toPrimitive(u256));
     }
@@ -1548,7 +1554,7 @@ test "Uint division and gcd" {
     const U = Uint(256);
     const v: u256 = (1 << 255) + (1 << t_bits) + 13;
     for ([_]usize{ 1, 7, math.maxInt(TLimb), (1 << t_bits) + 5, math.maxInt(usize) }) |divisor| {
-        var x = try U.fromPrimitive(u256, v);
+        var x: U = try .fromPrimitive(u256, v);
         try testing.expectEqual(v % divisor, try x.divRemPublic(divisor));
         try testing.expectEqual(v / divisor, try x.toPrimitive(u256));
         try expectWellFormedLimbs(x);
@@ -1568,7 +1574,7 @@ test "Uint division and gcd" {
         .{ 15 << 200, 21 << 100, 3 << 100 },
     }) |c| {
         const a = (try U.fromPrimitive(u256, c[0])).normalize();
-        const b = try U.fromPrimitive(u256, c[1]);
+        const b: U = try .fromPrimitive(u256, c[1]);
         try testing.expectEqual(c[2], try (try a.gcdPublic(b)).toPrimitive(u256));
         try testing.expectEqual(c[2], try (try b.gcdPublic(a)).toPrimitive(u256));
     }
@@ -1579,8 +1585,8 @@ test "Uint addition and multiply-add" {
     if (builtin.zig_backend == .stage2_c) return error.SkipZigTest;
 
     const U = Uint(256);
-    const full = try U.fromBytes(&maxUintBytes(U), .big);
-    const one = try U.fromPrimitive(u8, 1);
+    const full: U = try .fromBytes(&maxUintBytes(U), .big);
+    const one: U = try .fromPrimitive(u8, 1);
     var carry = (try U.fromPrimitive(u64, math.maxInt(TLimb))).normalize();
     try testing.expectEqual(0, carry.addWithOverflow(one));
     try testing.expectEqual(one.limbs_len, carry.limbs_len);
@@ -1607,7 +1613,7 @@ test "Uint addition and multiply-add" {
     }
     const a: u256 = (1 << 100) + 3;
     const b: u256 = (1 << 80) + 7;
-    var acc = try U.fromPrimitive(u256, a);
+    var acc: U = try .fromPrimitive(u256, a);
     try testing.expectEqual(
         0,
         acc.mulAddWithOverflow(try U.fromPrimitive(u256, a), try U.fromPrimitive(u256, b)),

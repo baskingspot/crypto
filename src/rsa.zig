@@ -715,7 +715,7 @@ fn verifyPssEncoded(
 
 test "RSA public key DER requires positive minimal integers and exact length" {
     const valid = "\x30\x07\x02\x02\x00\x80\x02\x01\x03";
-    var components = try der_codec.Reader.sequenceBody(valid);
+    var components: der_codec.Reader = try .sequenceBody(valid);
     try testing.expectEqualSlices(u8, "\x80", try components.readPositiveInteger());
     try testing.expectEqualSlices(u8, "\x03", try components.readPositiveInteger());
     try testing.expect(components.done());

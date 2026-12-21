@@ -138,7 +138,7 @@ fn expectSec1Point(
 fn sec1PrivateKeyFromDer(der: []const u8, outer_curve: ?EcCurve) KeyLoadError!pkey {
     // RFC 5915 §3 — version 1, the scalar, optional named-curve parameters,
     // and an optional public key. PKCS#8 supplies the curve when [0] is absent.
-    var reader = try DerReader.sequenceBody(der);
+    var reader: DerReader = try .sequenceBody(der);
     try reader.readVersion(1);
     const secret = reader.content(try reader.read(.octetstring));
     var curve = outer_curve;
@@ -174,7 +174,7 @@ fn sec1PrivateKeyFromDer(der: []const u8, outer_curve: ?EcCurve) KeyLoadError!pk
 fn rsaPrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
     // RFC 8017 §A.1.2 — two-prime RSAPrivateKey. CRT values are validated
     // as positive DER integers but the constant-time signer uses n, e, d.
-    var reader = try DerReader.sequenceBody(der);
+    var reader: DerReader = try .sequenceBody(der);
     const version = reader.content(try reader.read(.integer));
     if (version.len != 1) return error.InvalidDer;
     if (version[0] == 1) return error.RsaMultiPrimeUnsupported;
@@ -206,7 +206,7 @@ fn rsaPrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
 fn pkcs8PrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
     // RFC 5208 §5 — PrivateKeyInfo version 0, AlgorithmIdentifier, and an
     // OCTET STRING containing the algorithm-specific private-key structure.
-    var reader = try DerReader.sequenceBody(der);
+    var reader: DerReader = try .sequenceBody(der);
     try reader.readVersion(0);
     const algorithm = try parsePrivateKeyAlgorithm(
         reader.content(try reader.read(.sequence)),
@@ -223,7 +223,7 @@ fn pkcs8PrivateKeyFromDer(der: []const u8) KeyLoadError!pkey {
 }
 
 pub fn privateKeyFromDer(der: []const u8) KeyLoadError!pkey {
-    var reader = try DerReader.sequenceBody(der);
+    var reader: DerReader = try .sequenceBody(der);
     const version = reader.content(try reader.read(.integer));
     if (reader.done()) return error.InvalidDer;
     const second = try reader.next();
@@ -327,7 +327,7 @@ pub fn decryptCbc(
 }
 
 fn encryptedPkcs8PrivateKeyFromDer(der: []const u8, password: []const u8) KeyLoadError!pkey {
-    var reader = try DerReader.sequenceBody(der);
+    var reader: DerReader = try .sequenceBody(der);
     const algorithm = try reader.read(.sequence);
     const ciphertext = reader.content(try reader.read(.octetstring));
     if (!reader.done()) return error.InvalidDer;
@@ -432,7 +432,7 @@ fn parseSpkiParts(spki: *DerReader) KeyLoadError!SpkiParts {
 }
 
 pub fn publicKeyFromSpkiDer(der: []const u8) KeyLoadError!pkey {
-    var spki = try DerReader.sequenceBody(der);
+    var spki: DerReader = try .sequenceBody(der);
     const parts = try parseSpkiParts(&spki);
     return switch (parts.algorithm) {
         .ec => |curve| switch (curve) {
@@ -488,7 +488,7 @@ fn certificatePublicKey(leaf_cert_der: []const u8) error{InvalidEncoding}!Certif
 
 fn certificatePublicKeyInner(leaf_cert_der: []const u8) KeyLoadError!CertificatePublicKey {
     // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
-    var certificate = try DerReader.sequenceBody(leaf_cert_der);
+    var certificate: DerReader = try .sequenceBody(leaf_cert_der);
     const tbs_element = try certificate.read(.sequence);
     _ = try certificate.read(.sequence);
     const signature = certificate.content(try certificate.read(.bitstring));

@@ -429,7 +429,7 @@ fn digestWith(
 ) !void {
     if (hmac_key) |key| {
         const Hmac = std.crypto.auth.hmac.Hmac(Hash);
-        var mac = Hmac.init(key);
+        var mac: Hmac = .init(key);
         while (true) {
             const n = try reader.readSliceShort(chunk);
             if (n == 0) break;
