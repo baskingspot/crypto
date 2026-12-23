@@ -70,6 +70,11 @@ extern fn fastp_verify(
     length: usize,
     signature: [*]const u8,
 ) c_int;
+extern fn fastp_check_point(
+    curve: *const Curve,
+    work: *Work,
+    point: [*]const u8,
+) c_int;
 
 const work_slots = 8;
 const WorkSlot = struct {
@@ -77,7 +82,6 @@ const WorkSlot = struct {
     in_use: std.atomic.Value(u8) = .init(0),
 };
 var work_pool: [work_slots]WorkSlot = @splat(.{});
-var init_work: Work align(64) = undefined;
 
 const WorkLease = struct {
     index: ?u8,
@@ -105,6 +109,7 @@ fn acquireWork() ?WorkLease {
 const CurveState = struct {
     state: std.atomic.Value(u8) = .init(0),
     curve: Curve align(64) = undefined,
+    init_work: Work align(64) = undefined,
 
     fn get(self: *CurveState, bits: c_int) ?*const Curve {
         while (true) {
@@ -118,7 +123,7 @@ const CurveState = struct {
                     }
                     const rc = fastp_init(
                         &self.curve,
-                        &init_work,
+                        &self.init_work,
                         bits,
                         @intCast(cpuBits()),
                     );
@@ -132,9 +137,14 @@ const CurveState = struct {
 };
 
 var p384_state: CurveState = .{};
+var p521_state: CurveState = .{};
 
 fn ensureP384() ?*const Curve {
     return p384_state.get(384);
+}
+
+fn ensureP521() ?*const Curve {
+    return p521_state.get(521);
 }
 
 fn cpuBits() u32 {
@@ -270,4 +280,81 @@ pub fn verify(
         digest.len,
         signature,
     ) == 0;
+}
+
+/// Whether the P-521 curve structure initialized successfully.
+pub fn p521Available() bool {
+    return ensureP521() != null;
+}
+
+/// P-521 fixed-base public key. `point` receives x followed by y.
+pub fn p521PublicKey(
+    secret: *const [66]u8,
+    point: *[132]u8,
+) error{LibcryptoFailed}!bool {
+    const curve = ensureP521() orelse return error.LibcryptoFailed;
+    const lease = acquireWork() orelse return error.LibcryptoFailed;
+    defer lease.release();
+    return fastp_public_key(curve, lease.work, point, secret) == 0;
+}
+
+/// P-521 ECDH shared x-coordinate. `point` is x followed by y.
+pub fn p521Ecdh(
+    secret: *const [66]u8,
+    point: *const [132]u8,
+    seed: *const [32]u8,
+    shared: *[66]u8,
+) error{LibcryptoFailed}!bool {
+    const curve = ensureP521() orelse return error.LibcryptoFailed;
+    const lease = acquireWork() orelse return error.LibcryptoFailed;
+    defer lease.release();
+    return fastp_ecdh(curve, lease.work, shared, secret, point, seed) == 0;
+}
+
+/// P-521 ECDSA signing with a caller-supplied nonce. `signature` receives r || s.
+pub fn p521Sign(
+    secret: *const [66]u8,
+    nonce: *const [66]u8,
+    digest: []const u8,
+    signature: *[132]u8,
+) error{LibcryptoFailed}!bool {
+    const curve = ensureP521() orelse return error.LibcryptoFailed;
+    const lease = acquireWork() orelse return error.LibcryptoFailed;
+    defer lease.release();
+    return fastp_sign(
+        curve,
+        lease.work,
+        signature,
+        secret,
+        nonce,
+        digest.ptr,
+        digest.len,
+    ) == 0;
+}
+
+/// P-521 ECDSA verification. `point` is x followed by y; `signature` is r || s.
+pub fn p521Verify(
+    point: *const [132]u8,
+    digest: []const u8,
+    signature: *const [132]u8,
+) error{LibcryptoFailed}!bool {
+    const curve = ensureP521() orelse return error.LibcryptoFailed;
+    const lease = acquireWork() orelse return error.LibcryptoFailed;
+    defer lease.release();
+    return fastp_verify(
+        curve,
+        lease.work,
+        point,
+        digest.ptr,
+        digest.len,
+        signature,
+    ) == 0;
+}
+
+/// Whether `point` is a valid affine P-521 point (x followed by y).
+pub fn p521CheckPoint(point: *const [132]u8) error{LibcryptoFailed}!bool {
+    const curve = ensureP521() orelse return error.LibcryptoFailed;
+    const lease = acquireWork() orelse return error.LibcryptoFailed;
+    defer lease.release();
+    return fastp_check_point(curve, lease.work, point) == 0;
 }

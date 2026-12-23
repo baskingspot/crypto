@@ -136,9 +136,9 @@ fn printTopUsage() void {
         \\  kdf           derive key material with HKDF-SHA256/384/512
         \\  seal          encrypt and authenticate data with AEAD
         \\  open          decrypt and verify AEAD ciphertext
-        \\  keygen        generate raw keypair (x25519, p256, p384, ed25519, ml-dsa-*)
-        \\  key-encode    convert raw P-256/P-384/Ed25519 keys to PKCS#8/SPKI PEM or DER
-        \\  dh            compute raw ECDH shared secret (x25519, p256, p384)
+        \\  keygen        generate raw keypair (x25519, p256, p384, p521, ed25519, ml-dsa-*)
+        \\  key-encode    convert raw P-256/P-384/P-521/Ed25519 keys to PKCS#8/SPKI PEM or DER
+        \\  dh            compute raw ECDH shared secret (x25519, p256, p384, p521)
         \\  sign          sign data with a PEM/DER or raw private key
         \\  verify        verify a signature with a PEM/DER or raw public key
         \\  key-inspect   inspect a private or public key and optional leaf certificate
@@ -188,6 +188,7 @@ fn cmdInfo(args: *cli.Args) u8 {
         .{ "x25519", crypto.CurveId.x25519 },
         .{ "p256", crypto.CurveId.p256 },
         .{ "p384", crypto.CurveId.p384 },
+        .{ "p521", crypto.CurveId.p521 },
     }) |item| {
         out.print("  {s:<24} {s}\n", .{ item[0], yesNo(crypto.supportsCurve(item[1])) });
     }
@@ -196,6 +197,7 @@ fn cmdInfo(args: *cli.Args) u8 {
     inline for (.{
         .{ "ecdsa-p256-sha256", crypto.SignatureAlgorithm.ecdsa_p256_sha256 },
         .{ "ecdsa-p384-sha384", crypto.SignatureAlgorithm.ecdsa_p384_sha384 },
+        .{ "ecdsa-p521-sha512", crypto.SignatureAlgorithm.ecdsa_p521_sha512 },
         .{ "rsa-pss-sha256", crypto.SignatureAlgorithm.rsa_pss_sha256 },
         .{ "rsa-pss-sha384", crypto.SignatureAlgorithm.rsa_pss_sha384 },
         .{ "rsa-pss-sha512", crypto.SignatureAlgorithm.rsa_pss_sha512 },
@@ -775,6 +777,7 @@ const KeyAlg = enum {
     x25519,
     p256,
     p384,
+    p521,
     ed25519,
     @"ml-dsa-44",
     @"ml-dsa-65",
@@ -798,12 +801,12 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute keygen [--alg x25519|p256|p384|ed25519|ml-dsa-44]
+                    \\usage: scute keygen [--alg x25519|p256|p384|p521|ed25519|ml-dsa-44]
                     \\                    [--ml-dsa-65|ml-dsa-87] [--pem] [--out <prefix>]
                     \\                    [--seed <hex> | --seed-file <file>]
                     \\
                     \\Prints hex secret and public keys (or PKCS#8/SPKI PEM with --pem for
-                    \\p256, p384, and ed25519), or writes <prefix>.key and <prefix>.pub.
+                    \\p256, p384, p521, and ed25519), or writes <prefix>.key and <prefix>.pub.
                     \\A seed makes generation deterministic.
                     \\
                 );
@@ -836,7 +839,10 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     switch (alg) {
         .x25519 => {
             if (pem_out) {
-                err.print("scute keygen: --pem is supported for p256, p384, and ed25519\n", .{});
+                err.print(
+                    "scute keygen: --pem is supported for p256, p384, p521, and ed25519\n",
+                    .{},
+                );
                 return 2;
             }
             var secret: crypto.x25519.SecretKey = undefined;
@@ -897,6 +903,32 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 try emitKeypair(io, "p384", &secret, &pub_bytes, prefix);
             }
         },
+        .p521 => {
+            var secret: crypto.p521.Scalar = undefined;
+            defer std.crypto.secureZero(u8, &secret);
+            var key = if (try resolveFixedBytes(gpa, io, seed_source, &secret, "seed"))
+                crypto.p521.privateKeyFromSecret(&secret) catch {
+                    err.print("scute keygen: invalid p521 secret scalar\n", .{});
+                    return 2;
+                }
+            else while (true) {
+                crypto.entropy.fill(&secret);
+                secret[0] &= 0x01;
+                break crypto.p521.privateKeyFromSecret(&secret) catch continue;
+            };
+            defer crypto.p521.freeKey(&key);
+            const pub_bytes = try crypto.p521.rawPublicKeyFromPrivate(key);
+            if (pem_out) {
+                var priv_buf: crypto.key_encode.Pkcs8PemBuffer = undefined;
+                defer std.crypto.secureZero(u8, &priv_buf);
+                var pub_buf: crypto.key_encode.SpkiPemBuffer = undefined;
+                const priv_pem = try crypto.key_encode.p521Pkcs8Pem(&secret, &priv_buf);
+                const pub_pem = try crypto.key_encode.p521SpkiPem(&pub_bytes, &pub_buf);
+                try emitPemKeypair(io, priv_pem, pub_pem, prefix);
+            } else {
+                try emitKeypair(io, "p521", &secret, &pub_bytes, prefix);
+            }
+        },
         .ed25519 => {
             var seed: crypto.sign.Ed25519Seed = undefined;
             defer std.crypto.secureZero(u8, &seed);
@@ -919,7 +951,10 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         },
         .@"ml-dsa-44", .@"ml-dsa-65", .@"ml-dsa-87" => {
             if (pem_out) {
-                err.print("scute keygen: --pem is supported for p256, p384, and ed25519\n", .{});
+                err.print(
+                    "scute keygen: --pem is supported for p256, p384, p521, and ed25519\n",
+                    .{},
+                );
                 return 2;
             }
             const set: crypto.mldsa.ParameterSet = switch (alg) {
@@ -996,7 +1031,7 @@ fn cmdDh(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute dh --alg <x25519|p256|p384>
+                    \\usage: scute dh --alg <x25519|p256|p384|p521>
                     \\                (--secret <hex> | --secret-file <file>)
                     \\                (--peer <hex> | --peer-file <file>)
                     \\                [--out <file>]
@@ -1094,6 +1129,26 @@ fn cmdDh(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 out.writeByte('\n');
             }
         },
+        .p521 => {
+            var secret: crypto.p521.Scalar = undefined;
+            defer std.crypto.secureZero(u8, &secret);
+            var peer_raw: crypto.p521.PublicKey = undefined;
+            _ = try resolveFixedBytes(gpa, io, secret_source, &secret, "secret key");
+            _ = try resolveFixedBytes(gpa, io, peer_source, &peer_raw, "peer public key");
+            var ours = try crypto.p521.privateKeyFromSecret(&secret);
+            defer crypto.p521.freeKey(&ours);
+            var peer = try crypto.p521.publicKeyFromRaw(&peer_raw);
+            defer crypto.p521.freeKey(&peer);
+            var shared: crypto.p521.SharedSecret = undefined;
+            defer std.crypto.secureZero(u8, &shared);
+            try crypto.p521.sharedSecretDerive(ours, peer, &shared);
+            if (out_path) |p| {
+                try writeOutput(io, p, &shared);
+            } else {
+                writeHex(&shared);
+                out.writeByte('\n');
+            }
+        },
     }
     return 0;
 }
@@ -1102,6 +1157,7 @@ const SignAlg = enum {
     ed25519,
     p256,
     p384,
+    p521,
     @"rsa-pss-sha256",
     @"rsa-pss-sha384",
     @"rsa-pss-sha512",
@@ -1140,7 +1196,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute sign [--alg ed25519|p256|p384|rsa-pss-sha256|rsa-pss-sha384|
+                    \\usage: scute sign [--alg ed25519|p256|p384|p521|rsa-pss-sha256|rsa-pss-sha384|
                     \\                         rsa-pss-sha512|ml-dsa-44|ml-dsa-65|ml-dsa-87]
                     \\                  (--key <hex> | --key-file <file>
                     \\                   | --key-pem <file> [--pass <pw>] | --key-der <file>)
@@ -1222,6 +1278,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             .ed25519 => .ed25519,
             .p256 => .ecdsa_p256_sha256,
             .p384 => .ecdsa_p384_sha384,
+            .p521 => .ecdsa_p521_sha512,
             .@"rsa-pss-sha256" => .rsa_pss_sha256,
             .@"rsa-pss-sha384" => .rsa_pss_sha384,
             .@"rsa-pss-sha512" => .rsa_pss_sha512,
@@ -1283,6 +1340,16 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             const sig = try crypto.sign.sign(key, .ecdsa_p384_sha384, msg, &sig_buf, nonce_mode);
             try emitSig(io, out_path, sig);
         },
+        .p521 => {
+            var scalar: crypto.p521.Scalar = undefined;
+            defer std.crypto.secureZero(u8, &scalar);
+            _ = try resolveFixedBytes(gpa, io, key_source, &scalar, "private key");
+            var key = try crypto.sign.privateKeyFromP521Scalar(&scalar);
+            defer crypto.sign.freeKey(&key);
+            var sig_buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
+            const sig = try crypto.sign.sign(key, .ecdsa_p521_sha512, msg, &sig_buf, nonce_mode);
+            try emitSig(io, out_path, sig);
+        },
         .@"ml-dsa-44", .@"ml-dsa-65", .@"ml-dsa-87" => {
             const set: crypto.mldsa.ParameterSet = switch (chosen) {
                 .@"ml-dsa-44" => .mldsa44,
@@ -1339,7 +1406,8 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute verify [--alg ed25519|p256|p384|rsa-pss-sha256|rsa-pss-sha384|
+                    \\usage: scute verify [--alg ed25519|p256|p384|p521|rsa-pss-sha256|
+                    \\                           rsa-pss-sha384|
                     \\                           rsa-pss-sha512|rsa-pkcs1-sha256|rsa-pkcs1-sha384|
                     \\                           rsa-pkcs1-sha512|ml-dsa-44|ml-dsa-65|ml-dsa-87]
                     \\                    (--pub <hex> | --pub-file <file>
@@ -1427,6 +1495,7 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             .ed25519 => .ed25519,
             .p256 => .ecdsa_p256_sha256,
             .p384 => .ecdsa_p384_sha384,
+            .p521 => .ecdsa_p521_sha512,
             .@"rsa-pss-sha256" => .rsa_pss_sha256,
             .@"rsa-pss-sha384" => .rsa_pss_sha384,
             .@"rsa-pss-sha512" => .rsa_pss_sha512,
@@ -1471,6 +1540,14 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             var key = try crypto.p384.publicKeyFromRaw(&pub_raw);
             defer crypto.p384.freeKey(&key);
             crypto.sign.verify(key, .ecdsa_p384_sha384, msg, sig) catch break :blk false;
+            break :blk true;
+        },
+        .p521 => blk: {
+            var pub_raw: crypto.p521.PublicKey = undefined;
+            _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
+            var key = try crypto.p521.publicKeyFromRaw(&pub_raw);
+            defer crypto.p521.freeKey(&key);
+            crypto.sign.verify(key, .ecdsa_p521_sha512, msg, sig) catch break :blk false;
             break :blk true;
         },
         .@"ml-dsa-44", .@"ml-dsa-65", .@"ml-dsa-87" => blk: {
@@ -1602,7 +1679,7 @@ fn verifyPkcs1(
     return 1;
 }
 
-const EncodeAlg = enum { p256, p384, ed25519 };
+const EncodeAlg = enum { p256, p384, p521, ed25519 };
 
 fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     var alg: ?EncodeAlg = null;
@@ -1618,7 +1695,7 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         .option => |opt| {
             if (opt.isSwitch("help", 'h')) {
                 out.writeAll(
-                    \\usage: scute key-encode --alg p256|p384|ed25519
+                    \\usage: scute key-encode --alg p256|p384|p521|ed25519
                     \\                       (--secret <hex> | --secret-file <file>
                     \\                        | --pub <hex> | --pub-file <file>)
                     \\                       [--der|--pem] [--out <prefix>]
@@ -1657,14 +1734,15 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
     };
 
     const chosen = alg orelse {
-        err.print("scute key-encode: --alg p256|p384|ed25519 is required\n", .{});
+        err.print("scute key-encode: --alg p256|p384|p521|ed25519 is required\n", .{});
         return 2;
     };
-    var secret_buf: [48]u8 = undefined;
+    var secret_buf: [66]u8 = undefined;
     defer std.crypto.secureZero(u8, &secret_buf);
     const secret_len: usize = switch (chosen) {
         .p256, .ed25519 => 32,
         .p384 => 48,
+        .p521 => 66,
     };
     const have_secret = try resolveFixedBytes(
         gpa,
@@ -1673,10 +1751,11 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         secret_buf[0..secret_len],
         "secret key",
     );
-    var pub_buf: [97]u8 = undefined;
+    var pub_buf: [133]u8 = undefined;
     var pub_len: usize = switch (chosen) {
         .p256 => 65,
         .p384 => 97,
+        .p521 => 133,
         .ed25519 => 32,
     };
     var have_pub = try resolveFixedBytes(
@@ -1720,6 +1799,21 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 pub_len = 97;
                 have_pub = true;
             },
+            .p521 => {
+                const scalar: *const [66]u8 = @ptrCast(&secret_buf);
+                var key = crypto.p521.privateKeyFromSecret(scalar) catch {
+                    err.print("scute key-encode: invalid p521 secret scalar\n", .{});
+                    return 2;
+                };
+                defer crypto.p521.freeKey(&key);
+                const derived = crypto.p521.rawPublicKeyFromPrivate(key) catch {
+                    err.print("scute key-encode: invalid p521 secret scalar\n", .{});
+                    return 2;
+                };
+                pub_buf[0..133].* = derived;
+                pub_len = 133;
+                have_pub = true;
+            },
             .ed25519 => {
                 const seed: *const [32]u8 = @ptrCast(&secret_buf);
                 var key = try crypto.sign.privateKeyFromEd25519Seed(seed);
@@ -1751,6 +1845,13 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 else
                     try crypto.key_encode.p384Pkcs8Pem(scalar, &priv_out);
             },
+            .p521 => blk: {
+                const scalar: *const [66]u8 = @ptrCast(&secret_buf);
+                break :blk if (der)
+                    try crypto.key_encode.p521Pkcs8Der(scalar, &priv_out)
+                else
+                    try crypto.key_encode.p521Pkcs8Pem(scalar, &priv_out);
+            },
             .ed25519 => blk: {
                 const seed: *const [32]u8 = @ptrCast(&secret_buf);
                 break :blk if (der)
@@ -1778,6 +1879,13 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                     try crypto.key_encode.p384SpkiDer(pub_key, &pub_out)
                 else
                     try crypto.key_encode.p384SpkiPem(pub_key, &pub_out);
+            },
+            .p521 => blk: {
+                const pub_key: *const [133]u8 = @ptrCast(&pub_buf);
+                break :blk if (der)
+                    try crypto.key_encode.p521SpkiDer(pub_key, &pub_out)
+                else
+                    try crypto.key_encode.p521SpkiPem(pub_key, &pub_out);
             },
             .ed25519 => blk: {
                 const pub_key: *const [32]u8 = @ptrCast(&pub_buf);
@@ -1907,6 +2015,12 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 },
                 .ecdsa_p384_sha384 => {
                     const pub_raw = try crypto.p384.rawPublicKeyFromPrivate(key);
+                    out.writeAll("public: ");
+                    writeHex(&pub_raw);
+                    out.writeByte('\n');
+                },
+                .ecdsa_p521_sha512 => {
+                    const pub_raw = try crypto.p521.rawPublicKeyFromPrivate(key);
                     out.writeAll("public: ");
                     writeHex(&pub_raw);
                     out.writeByte('\n');

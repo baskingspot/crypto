@@ -1111,3 +1111,190 @@ test "backend.native: P-384 ECDSA interoperates with std" {
         std_der,
     );
 }
+
+// RFC 6979 A.2.7 / Wycheproof ecdh_secp521r1_test.json — P-521 ECDH through
+// the native backend.
+test "backend.native: P-521 Wycheproof ECDH vector" {
+    if (!backend_native.supportsCurve(.p521)) return error.SkipZigTest;
+    const scalar: [66]u8 = hex(
+        "01939982b529596ce77a94bc6efd03e92c21a849eb4f87b8f619d506efc9bb22" ++
+            "e7c61640c90d598f795b64566dc6df43992ae34a1341d458574440a7371f611c7dcd",
+    );
+    const peer_pub: [133]u8 = hex(
+        "040064da3e94733db536a74a0d8a5cb2265a31c54a1da6529a198377fbd38575d9" ++
+            "d79769ca2bdf2d4c972642926d444891a652e7f492337251adf1613cf3077999b5" ++
+            "ce00e04ad19cf9fd4722b0c824c069f70c3c0e7ebc5288940dfa92422152ae4a4f" ++
+            "79183ced375afb54db1409ddf338b85bb6dbfc5950163346bb63a90a70c5aba098f7",
+    );
+    const want: [66]u8 = hex(
+        "01f1e410f2c6262bce6879a3f46dfb7dd11d30eeee9ab49852102e1892201dd10f" ++
+            "27266c2cf7cbccc7f6885099043dad80ff57f0df96acf283fb090de53df95f7d87",
+    );
+    var priv = try backend_native.p521PrivateKeyFromSecret(&scalar);
+    defer backend_native.freeEcKey(&priv);
+    var peer = try backend_native.p521PublicKeyFromRaw(&peer_pub);
+    defer backend_native.freeEcKey(&peer);
+    var shared: [66]u8 = undefined;
+    try backend_native.p521SharedSecretDerive(priv, peer, &shared);
+    try testing.expectEqualSlices(u8, &want, &shared);
+}
+
+fn expectEcdsaP521FacadeRoundTrip(scalar: *const [66]u8) !void {
+    var private_key = try backend.sign.privateKeyFromP521Scalar(scalar);
+    defer backend.sign.freeKey(&private_key);
+    const public_bytes = try backend.p521.rawPublicKeyFromPrivate(private_key);
+    var public_key = try backend.p521.publicKeyFromRaw(&public_bytes);
+    defer backend.sign.freeKey(&public_key);
+
+    var other_scalar: [66]u8 = @splat(0);
+    other_scalar[65] = 0x42;
+    var other_private = try backend.sign.privateKeyFromP521Scalar(&other_scalar);
+    defer backend.sign.freeKey(&other_private);
+    const other_bytes = try backend.p521.rawPublicKeyFromPrivate(other_private);
+    var other_public = try backend.p521.publicKeyFromRaw(&other_bytes);
+    defer backend.sign.freeKey(&other_public);
+
+    const message = "ECDSA P-521 facade round-trip";
+    var signature_buf: backend.sign.EcdsaP521SignatureBuffer = undefined;
+    const signature = try backend.sign.sign(
+        private_key,
+        .ecdsa_p521_sha512,
+        message,
+        &signature_buf,
+        .deterministic,
+    );
+    try backend.sign.verify(public_key, .ecdsa_p521_sha512, message, signature);
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(public_key, .ecdsa_p521_sha512, "wrong message", signature),
+    );
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.sign.verify(other_public, .ecdsa_p521_sha512, message, signature),
+    );
+    try testing.expectError(
+        error.InvalidEncoding,
+        backend.sign.verify(public_key, .ecdsa_p521_sha512, message, "not DER"),
+    );
+}
+
+test "backend.sign: ECDSA P-521 facade round-trip and rejection" {
+    const scalar: [66]u8 = hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" ++
+            "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f" ++
+            "4041",
+    );
+    if (!backend.supportsScheme(.ecdsa_p521_sha512)) return error.SkipZigTest;
+    try expectEcdsaP521FacadeRoundTrip(&scalar);
+
+    const zero: [66]u8 = @splat(0);
+    if (backend.sign.privateKeyFromP521Scalar(&zero)) |_| {
+        return error.AcceptedZeroScalar;
+    } else |_| {}
+}
+
+test "backend.sign: P-521 privateKeyFromP521Scalar signs and verifies" {
+    if (!backend.supportsScheme(.ecdsa_p521_sha512)) return error.SkipZigTest;
+    var scalar: [66]u8 = @splat(0);
+    scalar[65] = 0x2a;
+    var key = try backend.sign.privateKeyFromP521Scalar(&scalar);
+    defer backend.sign.freeKey(&key);
+    try testing.expectEqual(
+        backend.SignatureAlgorithm.ecdsa_p521_sha512,
+        try backend.sign.keyScheme(key),
+    );
+}
+
+// Native/libcrypto differential for P-521: both implementations derive the
+// same public key and shared secret, and each verifies the other's ECDSA
+// signature.
+test "backend.native differential: P-521 ECDH and ECDSA match libcrypto" {
+    if (comptime backend.native_selected) return error.SkipZigTest;
+    if (!backend_native.supportsCurve(.p521)) return error.SkipZigTest;
+
+    var a: [66]u8 = @splat(0);
+    var b: [66]u8 = @splat(0);
+    a[65] = 0x11;
+    b[65] = 0x22;
+
+    var linked_a = try backend.p521.privateKeyFromSecret(&a);
+    defer backend.p521.freeKey(&linked_a);
+    var linked_b = try backend.p521.privateKeyFromSecret(&b);
+    defer backend.p521.freeKey(&linked_b);
+    const linked_a_pub = try backend.p521.rawPublicKeyFromPrivate(linked_a);
+    const linked_b_pub = try backend.p521.rawPublicKeyFromPrivate(linked_b);
+
+    var native_a = try backend_native.p521PrivateKeyFromSecret(&a);
+    defer backend_native.freeEcKey(&native_a);
+    var native_b = try backend_native.p521PrivateKeyFromSecret(&b);
+    defer backend_native.freeEcKey(&native_b);
+    const native_a_pub = try backend_native.p521RawPublicKeyFromPrivate(native_a);
+    const native_b_pub = try backend_native.p521RawPublicKeyFromPrivate(native_b);
+    try testing.expectEqualSlices(u8, &linked_a_pub, &native_a_pub);
+    try testing.expectEqualSlices(u8, &linked_b_pub, &native_b_pub);
+
+    var linked_a_peer = try backend.p521.publicKeyFromRaw(&linked_b_pub);
+    defer backend.p521.freeKey(&linked_a_peer);
+    var native_b_peer = try backend_native.p521PublicKeyFromRaw(&native_a_pub);
+    defer backend_native.freeEcKey(&native_b_peer);
+    var linked_shared: [66]u8 = undefined;
+    var native_shared: [66]u8 = undefined;
+    try backend.p521.sharedSecretDerive(linked_a, linked_a_peer, &linked_shared);
+    try backend_native.p521SharedSecretDerive(native_b, native_b_peer, &native_shared);
+    try testing.expectEqualSlices(u8, &linked_shared, &native_shared);
+
+    const message = "P-521 native/libcrypto differential";
+    var native_buf: [160]u8 = undefined;
+    const native_sig = try backend_native.signatureSign(
+        native_a,
+        .ecdsa_p521_sha512,
+        message,
+        &native_buf,
+        .deterministic,
+    );
+    var linked_pub = try backend.p521.publicKeyFromRaw(&linked_a_pub);
+    defer backend.p521.freeKey(&linked_pub);
+    try backend.sign.verify(linked_pub, .ecdsa_p521_sha512, message, native_sig);
+
+    var linked_buf: [160]u8 = undefined;
+    const linked_sig = try backend.sign.sign(
+        linked_a,
+        .ecdsa_p521_sha512,
+        message,
+        &linked_buf,
+        .deterministic,
+    );
+    var native_pub = try backend_native.p521PublicKeyFromRaw(&native_a_pub);
+    defer backend_native.freeEcKey(&native_pub);
+    try backend_native.signatureVerify(
+        native_pub,
+        .ecdsa_p521_sha512,
+        message,
+        linked_sig,
+    );
+}
+
+// SEC 1 §2.3.3/§2.3.4 — P-521 rejects malformed and non-canonical public points.
+test "backend.native: P-521 rejects malformed public points" {
+    if (!backend_native.supportsCurve(.p521)) return error.SkipZigTest;
+    var scalar: [66]u8 = @splat(0);
+    scalar[65] = 0x42;
+    var valid = try backend_native.p521PrivateKeyFromSecret(&scalar);
+    defer backend_native.freeEcKey(&valid);
+    const valid_public = try backend_native.p521RawPublicKeyFromPrivate(valid);
+
+    var off_curve: [133]u8 = @splat(0);
+    off_curve[0] = 0x04;
+    off_curve[66] = 1; // x = 1, y = 0
+    const zero_point: [133]u8 = @splat(0);
+    var non_canonical: [133]u8 = @splat(0xff);
+    non_canonical[0] = 0x04;
+
+    for ([_]*const [133]u8{ &off_curve, &zero_point, &non_canonical }) |invalid| {
+        try testing.expectError(
+            error.IdentityElement,
+            backend_native.p521PublicKeyFromRaw(invalid),
+        );
+    }
+    try testing.expectEqual(@as(u8, 0x04), valid_public[0]);
+}

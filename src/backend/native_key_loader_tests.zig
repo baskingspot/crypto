@@ -67,7 +67,7 @@ test "native Ed25519 matches RFC 8032 TEST 1" {
 
 // RFC 5208 §5 and RFC 5915 §3 — existing OpenSSL fixtures load through both
 // public input forms, and each DER load constructs the same native key as PEM.
-test "native PKCS#8 loads P-256 and P-384 from PEM and DER" {
+test "native PKCS#8 loads P-256, P-384, and P-521 from PEM and DER" {
     var p256_pem = try native.privateKeyFromPem(fixtures.ec_p256_key_pem);
     defer native.freeEcKey(&p256_pem);
     var p256_der = try native.privateKeyFromDer(&fixtures.native_p256_pkcs8_der);
@@ -89,6 +89,24 @@ test "native PKCS#8 loads P-256 and P-384 from PEM and DER" {
     const p384_pem_public = try native.p384RawPublicKeyFromPrivate(p384_pem);
     const p384_der_public = try native.p384RawPublicKeyFromPrivate(p384_der);
     try testing.expectEqualSlices(u8, &p384_pem_public, &p384_der_public);
+
+    if (native.supportsCurve(.p521)) {
+        var p521_pem = try native.privateKeyFromPem(fixtures.ec_p521_key_pem);
+        defer native.freeEcKey(&p521_pem);
+        try testing.expectEqual(
+            SignatureAlgorithm.ecdsa_p521_sha512,
+            try native.keyScheme(p521_pem),
+        );
+        const p521_public = try native.p521RawPublicKeyFromPrivate(p521_pem);
+        try testing.expectEqual(@as(u8, 0x04), p521_public[0]);
+
+        var p521_compressed = try native.privateKeyFromPem(
+            fixtures.ec_p521_key_compressed_pem,
+        );
+        defer native.freeEcKey(&p521_compressed);
+        const compressed_public = try native.p521RawPublicKeyFromPrivate(p521_compressed);
+        try testing.expectEqualSlices(u8, &p521_public, &compressed_public);
+    }
 }
 
 // RFC 7468 §2 and RFC 5915 §3 — SEC1 armor accepts CRLF, carries its own
@@ -261,7 +279,6 @@ test "native RSA-PSS signs and verifies with a 3072-bit key" {
 // Unsupported curves are capability failures, not malformed DER.
 test "native private-key loading names unsupported algorithms" {
     for ([_][]const u8{
-        fixtures.ec_p521_key_pem,
         fixtures.ec_secp224r1_key_pem,
     }) |pem| {
         try testing.expectError(error.UnsupportedCurve, native.privateKeyFromPem(pem));

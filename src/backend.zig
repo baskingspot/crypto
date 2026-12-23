@@ -11,6 +11,7 @@ const build_options = @import("build_options");
 
 const encrypted_key = @import("backend/encrypted_key.zig");
 const backend_native = @import("backend/native.zig");
+const fastp = @import("fastp.zig");
 const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
 const rsa = @import("rsa.zig");
 const scrypt_params = @import("scrypt_params.zig");
@@ -168,6 +169,7 @@ pub fn supportsCurve(curve: CurveId) bool {
         .x25519 => Impl.supportsCurve(curve),
         .p256 => Impl.supportsCurve(curve),
         .p384 => Impl.supportsCurve(curve),
+        .p521 => Impl.supportsCurve(curve),
     };
 }
 
@@ -279,6 +281,38 @@ pub const p384 = struct {
 
     pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
         return Impl.p384SharedSecretDerive(ours, peer, out);
+    }
+
+    pub inline fn freeKey(key: *pkey) void {
+        Impl.freeEcKey(key);
+    }
+};
+
+pub const p521 = struct {
+    pub const Error = Impl.Error;
+    /// A libcrypto pointer or an inline native key, depending on the backend.
+    pub const pkey = Impl.EcKey;
+    pub const scalar_len = 66;
+    pub const public_key_len = 133;
+    pub const shared_secret_len = 66;
+    pub const Scalar = [scalar_len]u8;
+    pub const PublicKey = [public_key_len]u8;
+    pub const SharedSecret = [shared_secret_len]u8;
+
+    pub inline fn privateKeyFromSecret(secret: *const Scalar) Error!pkey {
+        return Impl.p521PrivateKeyFromSecret(secret);
+    }
+
+    pub inline fn publicKeyFromRaw(public_key: *const PublicKey) Error!pkey {
+        return Impl.p521PublicKeyFromRaw(public_key);
+    }
+
+    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
+        return Impl.p521RawPublicKeyFromPrivate(key);
+    }
+
+    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
+        return Impl.p521SharedSecretDerive(ours, peer, out);
     }
 
     pub inline fn freeKey(key: *pkey) void {
@@ -480,12 +514,17 @@ pub const sign = struct {
         std.crypto.sign.ecdsa.EcdsaP256Sha256.Signature.der_encoded_length_max;
     pub const max_ecdsa_p384_signature_len =
         std.crypto.sign.ecdsa.EcdsaP384Sha384.Signature.der_encoded_length_max;
+    pub const max_ecdsa_p521_signature_len = 141;
     pub const ed25519_seed_len = 32;
     pub const ed25519_public_key_len = 32;
     pub const ed25519_signature_len = 64;
-    pub const max_signature_len = @max(max_ecdsa_p384_signature_len, rsa.max_modulus_len);
+    pub const max_signature_len = @max(
+        @max(max_ecdsa_p384_signature_len, max_ecdsa_p521_signature_len),
+        rsa.max_modulus_len,
+    );
     pub const EcdsaP256SignatureBuffer = [max_ecdsa_p256_signature_len]u8;
     pub const EcdsaP384SignatureBuffer = [max_ecdsa_p384_signature_len]u8;
+    pub const EcdsaP521SignatureBuffer = [max_ecdsa_p521_signature_len]u8;
     pub const Ed25519Seed = [ed25519_seed_len]u8;
     pub const Ed25519PublicKey = [ed25519_public_key_len]u8;
     pub const Ed25519SignatureBuffer = [ed25519_signature_len]u8;
@@ -576,6 +615,10 @@ pub const sign = struct {
 
     pub inline fn privateKeyFromP384Scalar(scalar: *const p384.Scalar) ScalarKeyError!pkey {
         return Impl.privateKeyFromP384Scalar(scalar);
+    }
+
+    pub inline fn privateKeyFromP521Scalar(scalar: *const p521.Scalar) ScalarKeyError!pkey {
+        return Impl.privateKeyFromP521Scalar(scalar);
     }
 
     /// RFC 8410 §7 — construct an Ed25519 key directly from its 32-byte seed.
@@ -858,14 +901,18 @@ test "primitive availability follows the active provider" {
         }
     }
     for (std.enums.values(CurveId)) |curve| {
-        try testing.expectEqual(!approved_only or curve != .x25519, supportsCurve(curve));
+        const expected = if (curve == .p521)
+            if (native_selected) backend_native.supportsCurve(curve) else true
+        else
+            !approved_only or curve != .x25519;
+        try testing.expectEqual(expected, supportsCurve(curve));
     }
     for (std.enums.values(SignatureAlgorithm)) |scheme| {
         const expected = switch (scheme) {
             .ecdsa_p256_sha256, .ecdsa_p384_sha384 => true,
+            .ecdsa_p521_sha512 => fastp.compiled,
             .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => true,
             .ed25519 => !approved_only,
-            else => false,
         };
         try testing.expectEqual(expected, supportsScheme(scheme));
     }

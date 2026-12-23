@@ -33,6 +33,7 @@ pub const CurveId = enum {
     x25519,
     p256,
     p384,
+    p521,
 };
 
 pub const SignatureAlgorithm = enum {

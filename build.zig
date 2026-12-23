@@ -16,7 +16,6 @@ const aarch64_asm = [_][]const u8{
     "src/asm/x25519_s2n_bignum_armv8_alt.S",
     "src/asm/x25519_s2n_bignum_armv8_base.S",
     "src/asm/x25519_s2n_bignum_armv8_base_alt.S",
-    "src/asm/fastp_aarch64.S",
 };
 
 const x86_64_asm = [_][]const u8{
@@ -36,7 +35,6 @@ const x86_64_asm = [_][]const u8{
     "src/asm/chacha20_avx512_x86_64.S",
     "src/asm/poly1305_avx512_x86_64.S",
     "src/asm/poly1305_ifma_avx512_x86_64.S",
-    "src/asm/fastp_x86_64.S",
 };
 
 const ModuleWiring = struct {
@@ -50,7 +48,14 @@ const ModuleWiring = struct {
     openssl_c: ?*Build.Module,
 };
 
-fn addFastpSources(b: *Build, mod: *Build.Module) void {
+fn addFastpSources(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) void {
+    const aarch64 = target.result.cpu.arch == .aarch64 and
+        (target.result.os.tag == .linux or target.result.os.tag == .macos);
+    const x86_64_linux = target.result.cpu.arch == .x86_64 and
+        target.result.os.tag == .linux;
+    if (!aarch64 and !x86_64_linux) return;
+    if (aarch64) mod.addAssemblyFile(b.path("src/asm/fastp_aarch64.S"));
+    if (x86_64_linux) mod.addAssemblyFile(b.path("src/asm/fastp_x86_64.S"));
     mod.addIncludePath(b.path("src/fastp"));
     mod.addCSourceFiles(.{
         .files = &.{
@@ -94,7 +99,6 @@ fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget
     if (x86_64_linux) {
         for (x86_64_asm) |path| mod.addAssemblyFile(b.path(path));
     }
-    if (aarch64_supported or x86_64_linux) addFastpSources(b, mod);
 }
 
 fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {
@@ -102,6 +106,7 @@ fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {
     mod.addImport("stdx", wiring.stdx_mod);
     mod.addImport("arch", wiring.arch_mod);
     if (wiring.include_native_asm) addNativeAssembly(b, mod, wiring.target);
+    addFastpSources(b, mod, wiring.target);
     if (wiring.crypto_lib) |lib| {
         mod.link_libc = true;
         mod.linkSystemLibrary(lib, .{});
@@ -129,8 +134,8 @@ pub fn build(b: *Build) void {
     const approved_only = b.option(
         bool,
         "crypto-approved-only",
-        "Negotiate only approved algorithms: AES-GCM cipher suites, P-256/P-384 " ++
-            "groups, and the corresponding signature schemes. This is an " ++
+        "Negotiate only approved algorithms: AES-GCM cipher suites, P-256, " ++
+            "P-384, and P-521 groups, and the corresponding signature schemes. This is an " ++
             "algorithm policy, not a FIPS 140-3 validation claim.",
     ) orelse false;
 

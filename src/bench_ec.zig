@@ -8,6 +8,16 @@ const alice_secret: crypto.x25519.SecretKey = @splat(0x11);
 const bob_secret: crypto.x25519.SecretKey = @splat(0x22);
 const alice_p384_secret: crypto.p384.Scalar = @splat(0x11);
 const bob_p384_secret: crypto.p384.Scalar = @splat(0x22);
+const alice_p521_secret: crypto.p521.Scalar = blk: {
+    var scalar: crypto.p521.Scalar = @splat(0);
+    scalar[65] = 0x11;
+    break :blk scalar;
+};
+const bob_p521_secret: crypto.p521.Scalar = blk: {
+    var scalar: crypto.p521.Scalar = @splat(0);
+    scalar[65] = 0x22;
+    break :blk scalar;
+};
 const message = "crypto bench ECDSA";
 
 pub fn benchmarkX25519SharedSecret(b: *testingx.B) !void {
@@ -167,6 +177,71 @@ pub fn benchmarkEcdsaP384Verify(b: *testingx.B) !void {
     defer b.keepAlive(sink);
     while (try b.loop()) {
         try crypto.sign.verify(key, .ecdsa_p384_sha384, message, signature);
+        sink +%= signature[0];
+    }
+}
+
+pub fn benchmarkP521Ecdh(b: *testingx.B) !void {
+    var alice = try crypto.p521.privateKeyFromSecret(&alice_p521_secret);
+    defer crypto.p521.freeKey(&alice);
+
+    var bob = try crypto.p521.privateKeyFromSecret(&bob_p521_secret);
+    defer crypto.p521.freeKey(&bob);
+    const bob_public_bytes = try crypto.p521.rawPublicKeyFromPrivate(bob);
+    var bob_public = try crypto.p521.publicKeyFromRaw(&bob_public_bytes);
+    defer crypto.p521.freeKey(&bob_public);
+
+    var out: crypto.p521.SharedSecret = undefined;
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    while (try b.loop()) {
+        try crypto.p521.sharedSecretDerive(alice, bob_public, &out);
+        sink +%= out[0];
+    }
+}
+
+pub fn benchmarkEcdsaP521Sign(b: *testingx.B) !void {
+    var scalar: crypto.p521.Scalar = @splat(0);
+    scalar[65] = 1;
+    var key = try crypto.sign.privateKeyFromP521Scalar(&scalar);
+    defer crypto.sign.freeKey(&key);
+
+    var out: crypto.sign.EcdsaP521SignatureBuffer = undefined;
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    while (try b.loop()) {
+        const signature = try crypto.sign.sign(
+            key,
+            .ecdsa_p521_sha512,
+            message,
+            &out,
+            .deterministic,
+        );
+        sink +%= signature[0];
+    }
+}
+
+pub fn benchmarkEcdsaP521Verify(b: *testingx.B) !void {
+    var scalar: crypto.p521.Scalar = @splat(0);
+    scalar[65] = 1;
+    var private_key = try crypto.sign.privateKeyFromP521Scalar(&scalar);
+    defer crypto.sign.freeKey(&private_key);
+    const public_bytes = try crypto.p521.rawPublicKeyFromPrivate(private_key);
+    var key = try crypto.p521.publicKeyFromRaw(&public_bytes);
+    defer crypto.p521.freeKey(&key);
+
+    var signature_buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
+    const signature = try crypto.sign.sign(
+        private_key,
+        .ecdsa_p521_sha512,
+        message,
+        &signature_buf,
+        .deterministic,
+    );
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    while (try b.loop()) {
+        try crypto.sign.verify(key, .ecdsa_p521_sha512, message, signature);
         sink +%= signature[0];
     }
 }

@@ -29,6 +29,7 @@ const mlkem_keccak = @import("../mlkem_keccak.zig");
 const mlkem_native = @import("../mlkem_native.zig");
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const p256_nistz = @import("../p256_nistz.zig");
+const p521 = @import("../p521.zig");
 const rsa = @import("../rsa.zig");
 const scrypt_params = @import("../scrypt_params.zig");
 const sha2_native = @import("../sha2_native.zig");
@@ -55,8 +56,10 @@ pub fn supportsAlg(algorithm: AeadAlgorithm) bool {
 }
 
 pub fn supportsCurve(curve: CurveId) bool {
-    _ = curve;
-    return true;
+    return switch (curve) {
+        .p521 => fastp.compiled,
+        else => true,
+    };
 }
 
 pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
@@ -68,7 +71,7 @@ pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
         .rsa_pss_sha512,
         .ed25519,
         => true,
-        else => false,
+        .ecdsa_p521_sha512 => fastp.compiled,
     };
 }
 
@@ -766,6 +769,8 @@ pub const pkey = union(enum) {
     p256_public: [65]u8,
     p384_private: [48]u8,
     p384_public: [97]u8,
+    p521_private: [66]u8,
+    p521_public: [133]u8,
     ed25519_private: ed25519.KeyPair,
     ed25519_public: [ed25519.public_length]u8,
     rsa_private: rsa.PrivateKey,
@@ -922,6 +927,58 @@ pub fn p384SharedSecretDerive(ours: pkey, peer: pkey, out: *[48]u8) Error!void {
     switch (ours) {
         .p384_private => |*secret| switch (peer) {
             .p384_public => |*public_key| return deriveShared(P384, secret, public_key, out),
+            else => return error.LibcryptoFailed,
+        },
+        else => return error.LibcryptoFailed,
+    }
+}
+
+fn validateP521Secret(secret: *const [66]u8) Error!void {
+    if (!ct.declassifyValue(p521.isValidScalarBe(secret))) return error.IdentityElement;
+}
+
+pub fn p521PrivateKeyFromSecret(secret: *const [66]u8) Error!pkey {
+    try validateP521Secret(secret);
+    return .{ .p521_private = secret.* };
+}
+
+pub fn p521PublicKeyFromRaw(public_key: *const [133]u8) Error!pkey {
+    if (public_key[0] != 0x04) return error.IdentityElement;
+    if (comptime !fastp.compiled) return error.LibcryptoFailed;
+    const xy: *const [132]u8 = @ptrCast(public_key.ptr + 1);
+    const ok = p521.checkPoint(xy) catch return error.LibcryptoFailed;
+    if (!ok) return error.IdentityElement;
+    return .{ .p521_public = public_key.* };
+}
+
+pub fn p521RawPublicKeyFromPrivate(key: pkey) Error![133]u8 {
+    return switch (key) {
+        .p521_private => |*secret| blk: {
+            if (comptime !fastp.compiled) return error.LibcryptoFailed;
+            var point: [133]u8 = undefined;
+            point[0] = 0x04;
+            const ok = fastp.p521PublicKey(secret, point[1..133]) catch
+                return error.LibcryptoFailed;
+            if (!ok) return error.LibcryptoFailed;
+            break :blk point;
+        },
+        else => error.LibcryptoFailed,
+    };
+}
+
+pub fn p521SharedSecretDerive(ours: pkey, peer: pkey, out: *[66]u8) Error!void {
+    switch (ours) {
+        .p521_private => |*secret| switch (peer) {
+            .p521_public => |*public_key| {
+                if (comptime !fastp.compiled) return error.LibcryptoFailed;
+                var seed: [32]u8 = undefined;
+                entropy.fill(&seed);
+                defer crypto.secureZero(u8, &seed);
+                const xy: *const [132]u8 = @ptrCast(public_key.ptr + 1);
+                const ok = fastp.p521Ecdh(secret, xy, &seed, out) catch
+                    return error.LibcryptoFailed;
+                if (!ok) return error.LibcryptoFailed;
+            },
             else => return error.LibcryptoFailed,
         },
         else => return error.LibcryptoFailed,
@@ -1175,6 +1232,7 @@ pub fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
     return switch (key) {
         .p256_private, .p256_public => .ecdsa_p256_sha256,
         .p384_private, .p384_public => .ecdsa_p384_sha384,
+        .p521_private, .p521_public => .ecdsa_p521_sha512,
         .ed25519_private, .ed25519_public => .ed25519,
         .rsa_private, .rsa_public => .rsa_pss_sha256,
     };
@@ -1191,6 +1249,13 @@ pub fn privateKeyFromP256Scalar(scalar: *const [32]u8) ScalarKeyError!pkey {
 
 pub fn privateKeyFromP384Scalar(scalar: *const [48]u8) ScalarKeyError!pkey {
     return p384PrivateKeyFromSecret(scalar) catch |err| switch (err) {
+        error.IdentityElement => error.InvalidPrivateKey,
+        error.LibcryptoFailed => error.LibcryptoFailed,
+    };
+}
+
+pub fn privateKeyFromP521Scalar(scalar: *const [66]u8) ScalarKeyError!pkey {
+    return p521PrivateKeyFromSecret(scalar) catch |err| switch (err) {
         error.IdentityElement => error.InvalidPrivateKey,
         error.LibcryptoFailed => error.LibcryptoFailed,
     };
@@ -1233,6 +1298,18 @@ fn signatureSignEcdsa(
     };
 }
 
+fn signatureSignEcdsaP521(
+    secret: *const [66]u8,
+    msg: []const u8,
+    out: []u8,
+    nonce_mode: NonceMode,
+) SignError![]const u8 {
+    return p521.sign(secret, msg, out, nonce_mode) catch |err| switch (err) {
+        error.BufferTooShort => error.BufferTooShort,
+        error.InvalidPrivateKey, error.LibcryptoFailed => error.LibcryptoFailed,
+    };
+}
+
 fn signatureSignRsaPss(
     key: *const rsa.PrivateKey,
     scheme: SignatureAlgorithm,
@@ -1270,6 +1347,15 @@ pub fn signatureSign(
             .ecdsa_p384_sha384 => signatureSignEcdsa(
                 P384,
                 Sha384,
+                secret,
+                msg,
+                out,
+                nonce_mode,
+            ),
+            else => error.LibcryptoFailed,
+        },
+        .p521_private => |*secret| switch (scheme) {
+            .ecdsa_p521_sha512 => signatureSignEcdsaP521(
                 secret,
                 msg,
                 out,
@@ -1322,6 +1408,14 @@ pub fn signatureVerify(
                 msg,
                 signature,
             ),
+            else => error.LibcryptoFailed,
+        },
+        .p521_public => |*public_key| switch (scheme) {
+            .ecdsa_p521_sha512 => p521.verify(public_key, msg, signature) catch |err| switch (err) {
+                error.InvalidEncoding => error.InvalidEncoding,
+                error.LibcryptoFailed => error.LibcryptoFailed,
+                error.SignatureVerificationFailed => error.SignatureVerificationFailed,
+            },
             else => error.LibcryptoFailed,
         },
         .ed25519_private => |*pair| switch (scheme) {

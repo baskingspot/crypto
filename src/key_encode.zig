@@ -21,13 +21,15 @@ pub const Error = error{BufferTooShort};
 pub const ed25519_pkcs8_der_len = 48;
 pub const p256_pkcs8_der_len = 67;
 pub const p384_pkcs8_der_len = 80;
+pub const p521_pkcs8_der_len = 98;
 
 pub const ed25519_spki_der_len = 44;
 pub const p256_spki_der_len = 91;
 pub const p384_spki_der_len = 120;
+pub const p521_spki_der_len = 158;
 
-pub const max_pkcs8_der_len = p384_pkcs8_der_len;
-pub const max_spki_der_len = p384_spki_der_len;
+pub const max_pkcs8_der_len = p521_pkcs8_der_len;
+pub const max_spki_der_len = p521_spki_der_len;
 pub const max_pkcs8_pem_len = pemEncodedLen("PRIVATE KEY", max_pkcs8_der_len);
 pub const max_spki_pem_len = pemEncodedLen("PUBLIC KEY", max_spki_der_len);
 
@@ -87,6 +89,25 @@ const p384_pkcs8_prefix = [_]u8{
     0x04, 0x30,
 };
 
+const p521_pkcs8_prefix = [_]u8{
+    0x30, 0x60,
+    0x02, 0x01,
+    0x00, 0x30,
+    0x10, 0x06,
+    0x07, 0x2a,
+    0x86, 0x48,
+    0xce, 0x3d,
+    0x02, 0x01,
+    0x06, 0x05,
+    0x2b, 0x81,
+    0x04, 0x00,
+    0x23, 0x04,
+    0x49, 0x30,
+    0x47, 0x02,
+    0x01, 0x01,
+    0x04, 0x42,
+};
+
 const ed25519_spki_prefix = [_]u8{
     0x30, 0x2a,
     0x30, 0x05,
@@ -127,13 +148,31 @@ const p384_spki_prefix = [_]u8{
     0x00,
 };
 
+const p521_spki_prefix = [_]u8{
+    0x30, 0x81,
+    0x9b, 0x30,
+    0x10, 0x06,
+    0x07, 0x2a,
+    0x86, 0x48,
+    0xce, 0x3d,
+    0x02, 0x01,
+    0x06, 0x05,
+    0x2b, 0x81,
+    0x04, 0x00,
+    0x23, 0x03,
+    0x81, 0x86,
+    0x00,
+};
+
 comptime {
     assert(ed25519_pkcs8_prefix.len + 32 == ed25519_pkcs8_der_len);
     assert(p256_pkcs8_prefix.len + 32 == p256_pkcs8_der_len);
     assert(p384_pkcs8_prefix.len + 48 == p384_pkcs8_der_len);
+    assert(p521_pkcs8_prefix.len + 66 == p521_pkcs8_der_len);
     assert(ed25519_spki_prefix.len + 32 == ed25519_spki_der_len);
     assert(p256_spki_prefix.len + 65 == p256_spki_der_len);
     assert(p384_spki_prefix.len + 97 == p384_spki_der_len);
+    assert(p521_spki_prefix.len + 133 == p521_spki_der_len);
 }
 
 fn concatFixed(prefix: []const u8, payload: []const u8, out: []u8) Error![]u8 {
@@ -156,6 +195,10 @@ pub fn p384Pkcs8Der(scalar: *const [48]u8, out: []u8) Error![]u8 {
     return concatFixed(&p384_pkcs8_prefix, scalar, out);
 }
 
+pub fn p521Pkcs8Der(scalar: *const [66]u8, out: []u8) Error![]u8 {
+    return concatFixed(&p521_pkcs8_prefix, scalar, out);
+}
+
 pub fn ed25519SpkiDer(public_key: *const [32]u8, out: []u8) Error![]u8 {
     return concatFixed(&ed25519_spki_prefix, public_key, out);
 }
@@ -166,6 +209,10 @@ pub fn p256SpkiDer(public_key: *const [65]u8, out: []u8) Error![]u8 {
 
 pub fn p384SpkiDer(public_key: *const [97]u8, out: []u8) Error![]u8 {
     return concatFixed(&p384_spki_prefix, public_key, out);
+}
+
+pub fn p521SpkiDer(public_key: *const [133]u8, out: []u8) Error![]u8 {
+    return concatFixed(&p521_spki_prefix, public_key, out);
 }
 
 /// Exact output length in bytes for RFC 7468 PEM encoding with 64-character
@@ -241,6 +288,13 @@ pub fn p384Pkcs8Pem(scalar: *const [48]u8, out: []u8) Error![]u8 {
     return encodePem("PRIVATE KEY", der, out);
 }
 
+pub fn p521Pkcs8Pem(scalar: *const [66]u8, out: []u8) Error![]u8 {
+    var der_buf: [p521_pkcs8_der_len]u8 = undefined;
+    defer crypto.secureZero(u8, &der_buf);
+    const der = try p521Pkcs8Der(scalar, &der_buf);
+    return encodePem("PRIVATE KEY", der, out);
+}
+
 pub fn ed25519SpkiPem(public_key: *const [32]u8, out: []u8) Error![]u8 {
     var der_buf: [ed25519_spki_der_len]u8 = undefined;
     const der = try ed25519SpkiDer(public_key, &der_buf);
@@ -256,6 +310,12 @@ pub fn p256SpkiPem(public_key: *const [65]u8, out: []u8) Error![]u8 {
 pub fn p384SpkiPem(public_key: *const [97]u8, out: []u8) Error![]u8 {
     var der_buf: [p384_spki_der_len]u8 = undefined;
     const der = try p384SpkiDer(public_key, &der_buf);
+    return encodePem("PUBLIC KEY", der, out);
+}
+
+pub fn p521SpkiPem(public_key: *const [133]u8, out: []u8) Error![]u8 {
+    var der_buf: [p521_spki_der_len]u8 = undefined;
+    const der = try p521SpkiDer(public_key, &der_buf);
     return encodePem("PUBLIC KEY", der, out);
 }
 
@@ -339,6 +399,38 @@ test "key_encode: P-256, P-384, and Ed25519 PKCS#8 and SPKI round-trip through a
         var sig_buf: backend.sign.EcdsaP384SignatureBuffer = undefined;
         const sig = try backend.sign.sign(priv, .ecdsa_p384_sha384, msg, &sig_buf, .random);
         try backend.sign.verify(pub_key, .ecdsa_p384_sha384, msg, sig);
+    }
+
+    // P-521
+    if (backend.supportsScheme(.ecdsa_p521_sha512)) {
+        var scalar: backend.p521.Scalar = @splat(0);
+        scalar[65] = 0x46;
+        var tmp = try backend.p521.privateKeyFromSecret(&scalar);
+        defer backend.p521.freeKey(&tmp);
+        const pub_raw = try backend.p521.rawPublicKeyFromPrivate(tmp);
+
+        var priv_pem_buf: Pkcs8PemBuffer = undefined;
+        const priv_pem = try p521Pkcs8Pem(&scalar, &priv_pem_buf);
+        var pub_pem_buf: SpkiPemBuffer = undefined;
+        const pub_pem = try p521SpkiPem(&pub_raw, &pub_pem_buf);
+
+        var priv = try backend.sign.privateKeyFromPem(priv_pem);
+        defer backend.sign.freeKey(&priv);
+        var pub_key = try backend.sign.publicKeyFromPem(pub_pem);
+        defer backend.sign.freeKey(&pub_key);
+
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ecdsa_p521_sha512,
+            try backend.sign.keyScheme(priv),
+        );
+        try testing.expectEqual(
+            backend.SignatureAlgorithm.ecdsa_p521_sha512,
+            try backend.sign.keyScheme(pub_key),
+        );
+
+        var sig_buf: backend.sign.EcdsaP521SignatureBuffer = undefined;
+        const sig = try backend.sign.sign(priv, .ecdsa_p521_sha512, msg, &sig_buf, .random);
+        try backend.sign.verify(pub_key, .ecdsa_p521_sha512, msg, sig);
     }
 
     // Ed25519

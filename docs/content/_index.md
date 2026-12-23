@@ -18,8 +18,8 @@ The API is pre-1.0: pin a commit, and expect it to move.
 - [AEAD](#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
 - [Hashing](#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, `hmac` provides prekeyed `Hmac(Hash)` with `HmacSha256` and `HmacSha384`, and `std.crypto.kdf.hkdf.Hkdf` instantiates over the hash types.
 - [scrypt](#scrypt): `scrypt.kdf` derives keys with RFC 7914 scrypt over the active backend, with a caller-set upper bound on log2(N).
-- [Key agreement](#key-agreement): `x25519`, `p256`, and `p384` build keys from raw bytes and derive a shared secret; `ed25519` converts Ed25519 keys to X25519; a low-order or off-curve peer is rejected with `IdentityElement`.
-- [Signatures](#signatures): `sign` loads keys, signs, and verifies ECDSA P-256 and P-384, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly, including RSA-OAEP encryption.
+- [Key agreement](#key-agreement): `x25519`, `p256`, `p384`, and `p521` build keys from raw bytes and derive a shared secret; `ed25519` converts Ed25519 keys to X25519; a low-order or off-curve peer is rejected with `IdentityElement`.
+- [Signatures](#signatures): `sign` loads keys, signs, and verifies ECDSA P-256, P-384, and P-521, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly, including RSA-OAEP encryption.
 - [Key formats](#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
 - [ML-KEM](#ml-kem): `kem` runs FIPS 203 ML-KEM-768 and ML-KEM-1024 key generation, deterministic seeds, encapsulation, and implicit-rejection decapsulation.
 - [HPKE](#hpke): `hpke` runs RFC 9180 base mode with HKDF-SHA256 and ChaCha20-Poly1305 for the age recipient KEMs `mlkem768x25519`, `p256`, and `mlkem768p256`.
@@ -238,17 +238,21 @@ low-order points map to their Montgomery value, matching Go's
 `filippo.io/edwards25519`; a caller deriving a shared secret must reject the
 resulting X25519 identity, which `crypto.x25519` does.
 
-## P-256 and P-384
+## P-256, P-384, and P-521
 
 `p256` uses a 32-byte scalar, a 65-byte SEC1 uncompressed public key, and a
 32-byte shared secret. `p384` uses a 48-byte scalar, a 97-byte SEC1
-uncompressed public key, and a 48-byte shared secret. `publicFromSecret` is a
-P-256 helper for fixed-base public-key derivation. P-384 derives the public
-key through a handle with `rawPublicKeyFromPrivate`.
+uncompressed public key, and a 48-byte shared secret. `p521` uses a 66-byte
+scalar, a 133-byte SEC1 uncompressed public key, and a 66-byte shared secret.
+`publicFromSecret` is a P-256 helper for fixed-base public-key derivation.
+P-384 and P-521 derive the public key through a handle with
+`rawPublicKeyFromPrivate`.
 
-Both curves reject zero and out-of-range scalars, off-curve points, and the
-identity encoding. `ecdhKeyFromSecret` is the P-256 ECDH constructor;
-`privateKeyFromSecret` works on both curves.
+All three curves reject zero and out-of-range scalars, off-curve points, and
+the identity encoding. `ecdhKeyFromSecret` is the P-256 ECDH constructor;
+`privateKeyFromSecret` works on P-256, P-384, and P-521. On the native backend,
+P-521 requires the fastp engine and is unavailable on targets where it is not
+compiled.
 
 # Signatures
 
@@ -263,7 +267,8 @@ backend.
 ```
 
 The supported schemes are `ecdsa_p256_sha256`, `ecdsa_p384_sha384`,
-`rsa_pss_sha256`, `rsa_pss_sha384`, `rsa_pss_sha512`, and `ed25519`.
+`ecdsa_p521_sha512`, `rsa_pss_sha256`, `rsa_pss_sha384`, `rsa_pss_sha512`, and
+`ed25519`.
 `sign` returns the signature slice. `verify` takes a public key handle; RSA
 and Ed25519 also accept a private key handle. It returns
 `SignatureVerificationFailed` on a bad signature. `InvalidEncoding` means the signature or key bytes could
@@ -307,7 +312,7 @@ must hold the modulus length, and `msg` must fit in `k - 66` bytes.
 ## Load private keys
 
 `sign.privateKeyFromPem` and `sign.privateKeyFromDer` load P-256, P-384,
-Ed25519, and RSA keys from PKCS#8, SEC1 (`EC PRIVATE KEY`), and PKCS#1
+P-521, Ed25519, and RSA keys from PKCS#8, SEC1 (`EC PRIVATE KEY`), and PKCS#1
 (`RSA PRIVATE KEY`) encodings. `sign.privateKeyFromPemWithPassword` loads a
 PBES2/PBKDF2 encrypted PKCS#8 PEM. It accepts HMAC-SHA1/224/256/384/512 and
 AES-128-CBC/AES-256-CBC, and rejects zero or greater-than-1,000,000 PBKDF2
@@ -315,8 +320,8 @@ iterations, malformed PBES2 parameters, and every non-PBKDF2 KDF with
 `InvalidDer` before deriving a key. A wrong password is `InvalidPassword` on
 native and `LibcryptoFailed` on libcrypto.
 
-The loaders accept P-256, P-384, Ed25519, and two-prime RSA keys from 2048 to
-4096 bits. `sign.privateKeyFromDer` does not accept an encrypted PKCS#8 DER
+The loaders accept P-256, P-384, P-521, Ed25519, and two-prime RSA keys from
+2048 to 4096 bits. `sign.privateKeyFromDer` does not accept an encrypted PKCS#8 DER
 container because it has no password argument. Legacy OpenSSL encrypted PEM
 returns `EncryptedPrivateKeyUnsupported` on native.
 
@@ -334,7 +339,7 @@ private key matches the public key in an X.509 leaf certificate. It returns
 {{ load_data(path="examples/key_encode.zig", format="plain") | trim_end }}
 ```
 
-`crypto.key_encode` has allocation-free encoders for P-256, P-384, and Ed25519
+`crypto.key_encode` has allocation-free encoders for P-256, P-384, P-521, and Ed25519
 PKCS#8 private keys and SPKI public keys. The DER functions write into a
 caller buffer and return the encoded slice. The `*Pem` helpers compose the
 DER function with `encodePem` and wipe their temporary private-key DER.
@@ -452,8 +457,9 @@ Most commands take hex values or files with options such as `--key-file`,
 
 # Performance
 
-Native AEAD, SHA-2, X25519, P-256 ECDH and ECDSA, Ed25519, and ML-KEM dispatch
-to runtime-selected hardware kernels on aarch64 Linux and x86_64 Linux.
+Native AEAD, SHA-2, X25519, P-256, P-384, and P-521 ECDH and ECDSA, Ed25519,
+and ML-KEM dispatch to runtime-selected hardware kernels on aarch64 Linux and
+x86_64 Linux.
 Performance is measured against OpenSSL in the same job on the same host. On
 Neoverse-V3, AES-128-GCM at 4 KiB seals in 541 ns against OpenSSL's 747 ns.
 ECDSA P-256 verification is 0.3-8.4% behind OpenSSL across the measured hosts.

@@ -9,6 +9,7 @@ const std = @import("std");
 
 const c = @import("../c_openssl.zig").openssl;
 const ecdsa = @import("../ecdsa.zig");
+const p521 = @import("../p521.zig");
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
 const compat = @import("openssl.zig");
 const errqEnter = compat.errqEnter;
@@ -38,7 +39,7 @@ fn signatureDigest(scheme: SignatureAlgorithm) SignatureError!*const c.EVP_MD {
     return switch (scheme) {
         .ecdsa_p256_sha256, .rsa_pss_sha256 => c.EVP_sha256(),
         .ecdsa_p384_sha384, .rsa_pss_sha384 => c.EVP_sha384(),
-        .rsa_pss_sha512 => c.EVP_sha512(),
+        .ecdsa_p521_sha512, .rsa_pss_sha512 => c.EVP_sha512(),
         else => return error.UnsupportedSignatureAlgorithm,
     } orelse return error.LibcryptoFailed;
 }
@@ -172,7 +173,7 @@ fn validateLoadedKey(key: *pkey) SignatureError!*pkey {
         },
         c.EVP_PKEY_ED25519 => return key,
         c.EVP_PKEY_EC => switch (ecCurveNid(key) orelse return error.InvalidEncoding) {
-            c.NID_X9_62_prime256v1, c.NID_secp384r1 => return key,
+            c.NID_X9_62_prime256v1, c.NID_secp384r1, c.NID_secp521r1 => return key,
             else => return error.InvalidEncoding,
         },
         else => return error.InvalidEncoding,
@@ -273,6 +274,14 @@ pub fn privateKeyFromP384Scalar(scalar: *const [48]u8) SignatureError!*pkey {
     };
 }
 
+pub fn privateKeyFromP521Scalar(scalar: *const [66]u8) SignatureError!*pkey {
+    errqEnter();
+    defer errqExit();
+    return compat.p521PrivateKeyFromSecretUnguarded(scalar) catch |err| switch (err) {
+        error.LibcryptoFailed, error.IdentityElement => error.LibcryptoFailed,
+    };
+}
+
 /// RFC 8410 §7 — Ed25519 private keys carry the 32-byte seed, not an expanded
 /// secret scalar. The provider derives and stores the corresponding public key.
 pub fn privateKeyFromEd25519Seed(seed: *const [32]u8) SignatureError!*pkey {
@@ -337,6 +346,26 @@ fn signatureSignEcdsa(
     };
 }
 
+fn signatureSignP521(
+    key: *pkey,
+    msg: []const u8,
+    out: []u8,
+    nonce_mode: NonceMode,
+) SignError![]const u8 {
+    const ec = c.EVP_PKEY_get0_EC_KEY(key) orelse return error.LibcryptoFailed;
+    const group = c.EC_KEY_get0_group(ec) orelse return error.LibcryptoFailed;
+    if (c.EC_GROUP_get_curve_name(group) != c.NID_secp521r1) return error.LibcryptoFailed;
+    const private = c.EC_KEY_get0_private_key(ec) orelse return error.LibcryptoFailed;
+    var scalar: [66]u8 = undefined;
+    defer std.crypto.secureZero(u8, &scalar);
+    if (c.BN_bn2binpad(private, &scalar, @intCast(scalar.len)) != scalar.len)
+        return error.LibcryptoFailed;
+    return p521.sign(&scalar, msg, out, nonce_mode) catch |err| switch (err) {
+        error.BufferTooShort => error.BufferTooShort,
+        error.InvalidPrivateKey, error.LibcryptoFailed => error.LibcryptoFailed,
+    };
+}
+
 pub fn signatureSign(
     key: *pkey,
     scheme: SignatureAlgorithm,
@@ -360,6 +389,12 @@ pub fn signatureSign(
             std.crypto.ecc.P384,
             std.crypto.hash.sha2.Sha384,
             c.NID_secp384r1,
+            key,
+            msg,
+            out,
+            nonce_mode,
+        ),
+        .ecdsa_p521_sha512 => return signatureSignP521(
             key,
             msg,
             out,
@@ -444,6 +479,12 @@ pub fn signatureVerify(
             );
             _ = Scheme.Signature.fromDer(signature) catch return error.InvalidEncoding;
         },
+        .ecdsa_p521_sha512 => {
+            if (c.EVP_PKEY_id(key) != c.EVP_PKEY_EC or
+                (ecCurveNid(key) orelse return error.LibcryptoFailed) != c.NID_secp521r1)
+                return error.LibcryptoFailed;
+            if (!p521.isCanonicalDer(signature)) return error.InvalidEncoding;
+        },
         .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => {
             if (c.EVP_PKEY_id(key) != c.EVP_PKEY_RSA) return error.LibcryptoFailed;
             const key_size = if (@hasDecl(c, "EVP_PKEY_get_size"))
@@ -453,7 +494,6 @@ pub fn signatureVerify(
             if (key_size <= 0) return error.LibcryptoFailed;
             if (signature.len != @as(usize, @intCast(key_size))) return error.InvalidEncoding;
         },
-        else => return error.UnsupportedSignatureAlgorithm,
     }
 
     const md = try signatureDigest(scheme);

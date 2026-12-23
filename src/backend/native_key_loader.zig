@@ -18,24 +18,31 @@ const der_codec = @import("../der.zig");
 const DerElement = der_codec.Element;
 const isContext = der_codec.isContext;
 const DerReader = der_codec.Reader;
+const fastp = @import("../fastp.zig");
+const p521 = @import("../p521.zig");
 const rsa = @import("../rsa.zig");
 const encrypted_key = @import("encrypted_key.zig");
 const native = @import("native.zig");
 const KeyLoadError = native.KeyLoadError;
 const pkey = native.pkey;
 
-const EcCurve = enum { p256, p384 };
+const EcCurve = enum { p256, p384, p521 };
 
 const oid_rsa_encryption = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01 };
 const oid_rsassa_pss = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a };
 const oid_ec_public_key = [_]u8{ 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01 };
 const oid_p256 = [_]u8{ 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07 };
 const oid_p384 = [_]u8{ 0x2b, 0x81, 0x04, 0x00, 0x22 };
+const oid_p521 = [_]u8{ 0x2b, 0x81, 0x04, 0x00, 0x23 };
 const oid_ed25519 = [_]u8{ 0x2b, 0x65, 0x70 };
 
 fn curveFromOid(oid: []const u8) KeyLoadError!EcCurve {
     if (mem.eql(u8, oid, &oid_p256)) return .p256;
     if (mem.eql(u8, oid, &oid_p384)) return .p384;
+    if (mem.eql(u8, oid, &oid_p521)) {
+        if (comptime !fastp.compiled) return error.UnsupportedCurve;
+        return .p521;
+    }
     return error.UnsupportedCurve;
 }
 
@@ -97,7 +104,36 @@ fn ecKeyFromSecret(curve: EcCurve, secret: []const u8) KeyLoadError!pkey {
                 error.IdentityElement => error.InvalidPrivateKey,
                 error.LibcryptoFailed => error.LibcryptoFailed,
             },
+        .p521 => if (secret.len != 66)
+            error.InvalidDer
+        else
+            native.p521PrivateKeyFromSecret(secret[0..66]) catch |err| switch (err) {
+                error.IdentityElement => error.InvalidPrivateKey,
+                error.LibcryptoFailed => error.LibcryptoFailed,
+            },
     };
+}
+
+fn expectP521Sec1Point(actual: []const u8, secret: *const [66]u8) KeyLoadError!void {
+    const expected = p521.publicFromSecret(secret) catch |err| switch (err) {
+        error.InvalidPrivateKey => return error.InvalidPrivateKey,
+        error.LibcryptoFailed => return error.LibcryptoFailed,
+        error.BufferTooShort => unreachable,
+    };
+    switch (actual[0]) {
+        0x04 => {
+            if (actual.len != 133) return error.PublicKeyMismatch;
+            if (!mem.eql(u8, actual, &expected)) return error.PublicKeyMismatch;
+        },
+        0x02, 0x03 => {
+            if (actual.len != 1 + 66) return error.PublicKeyMismatch;
+            const y_last = expected[132];
+            if (actual[0] != (0x02 | (y_last & 0x01))) return error.PublicKeyMismatch;
+            if (!mem.eql(u8, actual[1..67], expected[1..67])) return error.PublicKeyMismatch;
+        },
+        0x06, 0x07 => return error.UnsupportedPointFormat,
+        else => return error.InvalidDer,
+    }
 }
 
 fn validateSec1PublicKey(
@@ -113,6 +149,7 @@ fn validateSec1PublicKey(
     switch (key) {
         .p256_private => |*secret| try expectSec1Point(P256, actual, secret),
         .p384_private => |*secret| try expectSec1Point(P384, actual, secret),
+        .p521_private => |*secret| try expectP521Sec1Point(actual, secret),
         else => unreachable,
     }
 }
@@ -450,6 +487,13 @@ pub fn publicKeyFromSpkiDer(der: []const u8) KeyLoadError!pkey {
                     error.LibcryptoFailed => error.LibcryptoFailed,
                 };
             },
+            .p521 => {
+                if (parts.bytes.len != 133) return error.InvalidDer;
+                return native.p521PublicKeyFromRaw(parts.bytes[0..133]) catch |err| switch (err) {
+                    error.IdentityElement => error.InvalidDer,
+                    error.LibcryptoFailed => error.LibcryptoFailed,
+                };
+            },
         },
         .ed25519 => {
             if (parts.bytes.len != 32) return error.InvalidDer;
@@ -546,6 +590,15 @@ pub fn privateKeyPairsWithCertificate(
             };
             if (curve != .p384) return false;
             const public_key = native.publicFromSecret(P384, secret) catch return false;
+            return mem.eql(u8, &public_key, leaf.bytes);
+        },
+        .p521_private => |*secret| {
+            const curve = switch (leaf.algorithm) {
+                .ec => |curve| curve,
+                else => return false,
+            };
+            if (curve != .p521) return false;
+            const public_key = p521.publicFromSecret(secret) catch return false;
             return mem.eql(u8, &public_key, leaf.bytes);
         },
         .ed25519_private => |*keypair| {

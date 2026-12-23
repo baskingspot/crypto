@@ -542,6 +542,83 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         }
     }
 
+    // P-521 ECDH & ECDSA
+    if (crypto.supportsCurve(.p521)) {
+        var our_scalar: crypto.p521.Scalar = @splat(0);
+        our_scalar[65] = 0x11;
+        var peer_scalar: crypto.p521.Scalar = @splat(0);
+        peer_scalar[65] = 0x22;
+        var ours = try crypto.p521.privateKeyFromSecret(&our_scalar);
+        defer crypto.p521.freeKey(&ours);
+        var peer_priv = try crypto.p521.privateKeyFromSecret(&peer_scalar);
+        defer crypto.p521.freeKey(&peer_priv);
+        const peer_pub_raw = try crypto.p521.rawPublicKeyFromPrivate(peer_priv);
+        var peer = try crypto.p521.publicKeyFromRaw(&peer_pub_raw);
+        defer crypto.p521.freeKey(&peer);
+
+        if (matchesFilter("p521 ecdh", filters)) {
+            const State = struct { ours: crypto.p521.pkey, peer: crypto.p521.pkey };
+            var state: State = .{ .ours = ours, .peer = peer };
+            const t = measure(struct {
+                fn f(s: *State) u8 {
+                    var shared: crypto.p521.SharedSecret = undefined;
+                    crypto.p521.sharedSecretDerive(s.ours, s.peer, &shared) catch unreachable;
+                    return shared[0];
+                }
+            }.f, io, duration_ns, &state);
+            printAsymRow(&printed_header, "p521 ecdh", t);
+        }
+
+        if (crypto.supportsScheme(.ecdsa_p521_sha512)) {
+            var sig_buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
+            const sample_sig = try crypto.sign.sign(
+                ours,
+                .ecdsa_p521_sha512,
+                msg,
+                &sig_buf,
+                .random,
+            );
+            const our_pub_raw = try crypto.p521.rawPublicKeyFromPrivate(ours);
+            var verify_key = try crypto.p521.publicKeyFromRaw(&our_pub_raw);
+            defer crypto.p521.freeKey(&verify_key);
+
+            if (matchesFilter("ecdsa-p521 sign", filters)) {
+                const State = struct { key: crypto.sign.pkey, msg: []const u8 };
+                var state: State = .{ .key = ours, .msg = msg };
+                const t = measure(struct {
+                    fn f(s: *State) u8 {
+                        var buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
+                        const sig = crypto.sign.sign(
+                            s.key,
+                            .ecdsa_p521_sha512,
+                            s.msg,
+                            &buf,
+                            .random,
+                        ) catch unreachable;
+                        return sig[0];
+                    }
+                }.f, io, duration_ns, &state);
+                printAsymRow(&printed_header, "ecdsa-p521 sign", t);
+            }
+            if (matchesFilter("ecdsa-p521 verify", filters)) {
+                const State = struct { key: crypto.sign.pkey, msg: []const u8, sig: []const u8 };
+                var state: State = .{ .key = verify_key, .msg = msg, .sig = sample_sig };
+                const t = measure(struct {
+                    fn f(s: *State) u8 {
+                        crypto.sign.verify(
+                            s.key,
+                            .ecdsa_p521_sha512,
+                            s.msg,
+                            s.sig,
+                        ) catch unreachable;
+                        return s.sig[0];
+                    }
+                }.f, io, duration_ns, &state);
+                printAsymRow(&printed_header, "ecdsa-p521 verify", t);
+            }
+        }
+    }
+
     // Ed25519
     if (crypto.supportsScheme(.ed25519)) {
         const seed: crypto.sign.Ed25519Seed = @splat(0x42);

@@ -9,6 +9,7 @@ const ct = stdx.ct;
 
 const c_openssl = @import("../c_openssl.zig");
 const c = c_openssl.openssl;
+const fastp = @import("../fastp.zig");
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const scrypt_params = @import("../scrypt_params.zig");
@@ -36,7 +37,7 @@ pub fn supportsScheme(scheme: SignatureAlgorithm) bool {
         .rsa_pss_sha512,
         => true,
         .ed25519 => !build_options.crypto_approved_only,
-        else => false,
+        .ecdsa_p521_sha512 => fastp.compiled,
     };
 }
 
@@ -610,6 +611,12 @@ const p384_spec: EcCurveSpec = .{
     .public_len = 97,
 };
 
+const p521_spec: EcCurveSpec = .{
+    .nid = c.NID_secp521r1,
+    .scalar_len = 66,
+    .public_len = 133,
+};
+
 /// The scalar as a BIGNUM, range-checked to [1, n-1] (SEC 1 §3.2.1) before
 /// any point math. `IdentityElement` can only mean an invalid scalar; a
 /// library failure is `LibcryptoFailed` and not retryable. The caller frees it
@@ -826,6 +833,35 @@ pub fn p384SharedSecretDerive(ours: *pkey, peer: *pkey, out: *[48]u8) Error!void
     errqEnter();
     defer errqExit();
     return ecSharedSecretDeriveImpl(p384_spec, ours, peer, out);
+}
+
+/// Unguarded P-521 private-key builder for outermost wrappers in `openssl_sign`.
+pub fn p521PrivateKeyFromSecretUnguarded(secret: *const [66]u8) Error!*pkey {
+    return ecPrivateKeyFromSecretImpl(p521_spec, secret);
+}
+
+pub fn p521PrivateKeyFromSecret(secret: *const [66]u8) Error!*pkey {
+    errqEnter();
+    defer errqExit();
+    return ecPrivateKeyFromSecretImpl(p521_spec, secret);
+}
+
+pub fn p521PublicKeyFromRaw(public_key: *const [133]u8) Error!*pkey {
+    errqEnter();
+    defer errqExit();
+    return ecPublicKeyFromRawImpl(p521_spec, public_key);
+}
+
+pub fn p521RawPublicKeyFromPrivate(key: *pkey) Error![133]u8 {
+    errqEnter();
+    defer errqExit();
+    return ecRawPublicKeyFromPrivateImpl(p521_spec, key);
+}
+
+pub fn p521SharedSecretDerive(ours: *pkey, peer: *pkey, out: *[66]u8) Error!void {
+    errqEnter();
+    defer errqExit();
+    return ecSharedSecretDeriveImpl(p521_spec, ours, peer, out);
 }
 
 pub fn x25519FreeKey(key: *x25519_pkey) void {
@@ -1201,6 +1237,7 @@ pub const keyScheme = sign_impl.keyScheme;
 pub const privateKeyPairsWithCertificate = sign_impl.privateKeyPairsWithCertificate;
 pub const privateKeyFromP256Scalar = sign_impl.privateKeyFromP256Scalar;
 pub const privateKeyFromP384Scalar = sign_impl.privateKeyFromP384Scalar;
+pub const privateKeyFromP521Scalar = sign_impl.privateKeyFromP521Scalar;
 pub const privateKeyFromEd25519Seed = sign_impl.privateKeyFromEd25519Seed;
 pub const publicKeyFromEd25519Raw = sign_impl.publicKeyFromEd25519Raw;
 pub const ed25519RawPublicKeyFromPrivate = sign_impl.ed25519RawPublicKeyFromPrivate;

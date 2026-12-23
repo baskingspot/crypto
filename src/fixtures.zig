@@ -17,6 +17,7 @@ pub const ec_p256_key_encrypted_malformed_params_pem =
     @embedFile("fixtures/ec_p256_key_encrypted_malformed_params_pem");
 pub const ec_p384_key_pem = @embedFile("fixtures/ec_p384_key_pem");
 pub const ec_p521_key_pem = @embedFile("fixtures/ec_p521_key_pem");
+pub const ec_p521_key_compressed_pem = @embedFile("fixtures/ec_p521_key_compressed_pem");
 pub const ec_secp224r1_key_pem = @embedFile("fixtures/ec_secp224r1_key_pem");
 pub const ed25519_key_pem = @embedFile("fixtures/ed25519_key_pem");
 pub const native_ec_parameters_pem = @embedFile("fixtures/native_ec_parameters_pem");
