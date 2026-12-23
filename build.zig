@@ -16,6 +16,7 @@ const aarch64_asm = [_][]const u8{
     "src/asm/x25519_s2n_bignum_armv8_alt.S",
     "src/asm/x25519_s2n_bignum_armv8_base.S",
     "src/asm/x25519_s2n_bignum_armv8_base_alt.S",
+    "src/asm/fastp_aarch64.S",
 };
 
 const x86_64_asm = [_][]const u8{
@@ -35,6 +36,7 @@ const x86_64_asm = [_][]const u8{
     "src/asm/chacha20_avx512_x86_64.S",
     "src/asm/poly1305_avx512_x86_64.S",
     "src/asm/poly1305_ifma_avx512_x86_64.S",
+    "src/asm/fastp_x86_64.S",
 };
 
 const ModuleWiring = struct {
@@ -47,6 +49,34 @@ const ModuleWiring = struct {
     crypto_lib: ?[]const u8,
     openssl_c: ?*Build.Module,
 };
+
+fn addFastpSources(b: *Build, mod: *Build.Module) void {
+    mod.addIncludePath(b.path("src/fastp"));
+    mod.addCSourceFiles(.{
+        .files = &.{
+            "src/fastp/avx2.c",
+            "src/fastp/comb.c",
+            "src/fastp/curve.c",
+            "src/fastp/formulas.c",
+            "src/fastp/ifma.c",
+            "src/fastp/layouts.c",
+            "src/fastp/machine.c",
+            "src/fastp/modulus.c",
+            "src/fastp/neon.c",
+            "src/fastp/p384.c",
+            "src/fastp/p521.c",
+            "src/fastp/windows.c",
+        },
+        .flags = &.{
+            "-std=c99",
+            "-fno-jump-tables",
+            "-fno-stack-protector",
+            "-fvisibility=hidden",
+            "-U_FORTIFY_SOURCE",
+            "-D_FORTIFY_SOURCE=0",
+        },
+    });
+}
 
 fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) void {
     const aarch64_asm_os = target.result.os.tag == .linux or target.result.os.tag == .macos;
@@ -64,6 +94,7 @@ fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget
     if (x86_64_linux) {
         for (x86_64_asm) |path| mod.addAssemblyFile(b.path(path));
     }
+    if (aarch64_supported or x86_64_linux) addFastpSources(b, mod);
 }
 
 fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {

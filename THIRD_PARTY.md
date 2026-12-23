@@ -580,3 +580,51 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+## crypto-notes fastp P-384 and P-521 engine
+
+`src/fastp/` and `src/asm/fastp_*` are derived from
+**anthropics/crypto-notes**, commit
+**a9d52cd52f439085d5bcb306a8c318cd258878e9**, note
+`notes/000002-fast-p521-p384`, dual-licensed MIT or CC0-1.0. The C files under
+`src/fastp/` are the note's `code/small/c/` implementation minus `cpu.c`.
+`src/asm/fastp_aarch64.S` joins the note's two AArch64 assembly parts, and
+`src/asm/fastp_x86_64.S` is the x86-64 assembly.
+
+Changes for this repository:
+
+- the note's `cpu.c` detection is replaced by the Zig mapping in `src/fastp.zig`
+  over `baskingspot/arch`;
+- assembly symbols are prefixed `baskingspot_fastp_` and hidden;
+- the one `strlen` call is replaced with a loop, and a freestanding
+  `fastp_string.h` declares the compiler-rt memory functions;
+- the assembly provenance audit permits the generated INT3 padding, the BRK
+  trap on an unknown bytecode instruction, and the AArch64 DIT and barrier
+  instructions;
+- the arithmetic, generated code, tables, and formulas are otherwise unchanged.
+
+The upstream note's Lean proofs cover its C and Rust implementations, Go
+implementation, and shared assembly relative to the note's processor model.
+Those proofs are not replayed by this repository.
+
+### MIT License
+
+Copyright (c) 2026 Anthropic PBC
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

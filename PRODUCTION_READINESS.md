@@ -49,10 +49,13 @@ SHA-256 uses SHA-NI on x86_64 Linux. SHA-384 and SHA-512 use ARMv8.2
 compression on aarch64 Linux and macOS, and AVX2+BMI1+BMI2 compression on
 x86_64 Linux. P-256 ECDH, public-key derivation, signing, and verification use
 AWS-LC's nistz assembly on aarch64 Linux and macOS and x86_64 Linux; x86_64
-selects AVX2 table scans and BMI2/ADX arithmetic at runtime. X25519 uses
-AWS-LC's s2n-bignum kernels with the same platform split and the
-high-multiplier-throughput variant on Apple Silicon and Neoverse V1/V2/V3.
-Other targets keep the std implementations.
+selects AVX2 table scans and BMI2/ADX arithmetic at runtime. P-384 ECDH,
+public-key derivation, signing, and verification use the vendored
+crypto-notes fastp engine (C plus generated shared assembly) on aarch64 Linux
+and macOS and x86_64 Linux, with the backend selected from CPU features at
+runtime. P-521 is not yet exposed. X25519 uses AWS-LC's s2n-bignum kernels
+with the same platform split and the high-multiplier-throughput variant on
+Apple Silicon and Neoverse V1/V2/V3. Other targets keep the std implementations.
 
 `-Dcrypto-approved-only=true` is an algorithm policy on OpenSSL and AWS-LC,
 not a FIPS 140-3 validation claim. It hides ChaCha20-Poly1305, X25519, and
@@ -94,15 +97,19 @@ They pass on aarch64 and qemu-x86_64 with `-cpu max`; the generic x86 dispatch
 passes with `-cpu qemu64`.
 
 P-256 and P-384 ECDH pass Wycheproof tcId 1 on the libcrypto lanes. Native
-P-256 runs tcId 1 and 3-6, rejects off-curve and identity points, and checks a
-native/libcrypto differential. The nistz variable-point path matches std over
-128 random scalar/point pairs, and the fixed-base table driver matches over 64
-random scalars. Both pass on aarch64 and qemu-x86_64.
+P-256 runs tcId 1 and 3-6, and native P-384 runs tcId 1; both reject off-curve
+and identity points and check a native/libcrypto differential. Native P-384
+public-key derivation also matches std's base-point multiplication on the
+fixed test scalar. The nistz variable-point path matches std over 128 random
+scalar/point pairs, and the fixed-base table driver matches over 64 random
+scalars. Both pass on aarch64 and qemu-x86_64.
 
 Deterministic and random ECDSA signing round-trip and verify through the
 facade. P-256/SHA-256 matches RFC 6979 A.2.5, and native P-256 uses
 `p256_nistz.baseMulX` for signing and `p256_nistz.doubleScalarMulX` for
-verification on aarch64 and x86_64 Linux. Ed25519 constructs keys from raw
+verification on aarch64 and x86_64 Linux. Native P-384 signing and verification
+use the vendored fastp engine; RFC 6979 nonce generation remains in
+`src/ecdsa.zig`. Ed25519 constructs keys from raw
 seeds and public keys, loads PKCS#8 PEM/DER, and advertises the scheme on every
 lane; native signing uses the in-tree fixed-base comb in `src/ed25519.zig`,
 while verification uses the strict std verifier on every lane. Approved-only
@@ -224,8 +231,11 @@ PKCS#7 unpadding. Runs report 0 errors and 0 leaks. Valgrind clears HWCAP2, so
 the SVE2 ChaCha core and two-pass composition are not memcheck-covered. The
 classified suite covers variable-point P-256 ECDH; one narrow suppression
 names the exceptional-case equality/infinity branch inherited from AWS-LC's
-`point_add`. A source audit of P-384 found no secret branches in the loop
-apart from public `rejectIdentity` checks that lack `declassify` in std.
+`point_add`. The vendored fastp P-384 engine is not covered by the Valgrind
+suite. Its upstream Lean proofs cover the C and Rust sources and the shared
+assembly in the note's processor model; this repository does not replay those
+proofs. The assembly sets MXCSR and PSTATE.DIT around work on keys and nonces,
+and P-384 ECDH draws a fresh 32-byte blinding seed from `entropy` per call.
 
 Entropy uses `arc4random_buf` where libc provides it and Linux `getrandom`
 otherwise; unsupported targets fail at compile time. Short reads and `EINTR`
@@ -334,6 +344,11 @@ P-256 ECDH, ECDSA P-256 signing, Ed25519 signing, ML-KEM-768/1024, and
 ML-DSA-65 are at parity or ahead on all three hosts. ECDSA P-256 verification
 is 0.3-8.4% behind. ML-DSA-44 and ML-DSA-87 are not in the benchmark suite.
 
+On the aarch64 V3 host, the vendored P-384 engine takes 52.4 µs for ECDH,
+16.0 µs for ECDSA signing, and 58.6 µs for verification (250 ms medians). The
+same host's OpenSSL 3.5.9 lane takes 558, 314 and 482 µs. P-384 is not measured
+on the other two hosts yet.
+
 ## Running the evidence
 
 `just check` runs the native suite in default, baseline CPU, and safe modes,
@@ -357,6 +372,12 @@ No open GitHub issues. The known limits and evidence gaps are:
   the other non-hardware fallbacks are tested but not benchmarked.
 - ECDSA P-256 verification is 0.3-8.4% behind OpenSSL on the three measured
   hosts.
+- P-384 uses the vendored crypto-notes fastp engine on aarch64 Linux and macOS
+  and x86_64 Linux. No independent review of the integrated build ran, and the
+  upstream Lean proofs are not replayed here. On Granite Rapids, Emerald Rapids
+  and client cores with the same prefetcher, callers must disable speculative
+  store bypass process-wide; this crate does not provide that call. P-521 is in
+  the vendored C but has no native or public facade yet.
 - The independent review covers ref `3527720`. Later changes are the
   confirmed-finding fixes, the arch detection switch (#52, reviewed in its PR),
   and scute. No independent review of the current revision ran.

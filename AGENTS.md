@@ -27,7 +27,7 @@ A repo that must also build on the previous release follows the dual-version pat
 ## Rules
 
 - `scute` is the native CLI in `src/main.zig`; `zig build` installs it to `zig-out/bin/scute`. It always links the native backend regardless of `-Dcrypto`, and on Linux it is static and libc-free. `nix/package.nix` builds the same binary; `just package` runs that build in the sandbox, and `just zon2nix` regenerates `build.zig.zon.nix` after a dependency bump.
-- `src/asm/` is mostly vendored from OpenSSL, AWS-LC, and s2n-bignum. `tools/asm_sources.toml` is the provenance inventory; `just check-asm` checks coverage, headers, hidden symbols, ELF sections, and forbidden instructions. Update vendored kernels with the `upstream-asm` skill; the two scrub probes and `armv8_platform.h` are local files.
+- `src/asm/` is mostly vendored from OpenSSL, AWS-LC, s2n-bignum, and crypto-notes. `tools/asm_sources.toml` is the provenance inventory; `just check-asm` checks coverage, headers, hidden symbols, ELF sections, and forbidden instructions. Update vendored kernels with the `upstream-asm` skill; the two scrub probes and `armv8_platform.h` are local files.
 - Commit messages are one line, `area: summary`, and every commit is signed. Do not rewrite pushed history.
 - Gate commands on their exit codes, and claim only what you ran.
 - Format with `ziglint fmt` and lint with `ziglint`. `just fmt` and `just lint` run both.

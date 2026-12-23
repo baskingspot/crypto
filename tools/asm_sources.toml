@@ -12,6 +12,22 @@ files = [
 ]
 
 [[upstream]]
+name = "crypto-notes-fastp"
+project = "crypto-notes"
+version = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
+reference = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
+# The generator emits INT3 padding after its code and the AArch64 entry sets
+# PSTATE.DIT and the speculation barrier. Both are part of the proven layout.
+allowed_instructions = ["int3", "brk", "mrs", "msr", "dsb", "isb"]
+files = [
+  "src/asm/fastp_aarch64.S",
+  "src/asm/fastp_abi.h",
+  "src/asm/fastp_elf.inc",
+  "src/asm/fastp_macho.inc",
+  "src/asm/fastp_x86_64.S",
+]
+
+[[upstream]]
 name = "aws-lc-x25519"
 project = "AWS-LC"
 version = "v5.18.0"

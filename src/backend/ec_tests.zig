@@ -1029,3 +1029,85 @@ test "backend.sign: publicKeyFromSpkiDer and publicKeyFromPem verify P-384, Ed25
         return error.AcceptedPrivateKeyAsPublic;
     } else |_| {}
 }
+
+// SEC 1 §3.2.2 — P-384 public key derivation must match std's scalar
+// multiplication on the fastp path and the std fallback.
+test "backend.native: P-384 public key matches std" {
+    const scalar: [48]u8 = hex(
+        "000102030405060708090a0b0c0d0e0f" ++
+            "101112131415161718191a1b1c1d1e1f" ++
+            "202122232425262728292a2b2c2d2e2f",
+    );
+    const expected = (P384.basePoint.mul(scalar, .big) catch unreachable).toUncompressedSec1();
+    var key = try backend_native.p384PrivateKeyFromSecret(&scalar);
+    defer backend_native.freeEcKey(&key);
+    const actual = try backend_native.p384RawPublicKeyFromPrivate(key);
+    try testing.expectEqualSlices(u8, &expected, &actual);
+}
+
+// Wycheproof ecdh_secp384r1_test.json tcId 1, on the native backend directly.
+test "backend.native: P-384 Wycheproof tcId 1 shared secret" {
+    const scalar: [48]u8 = hex(
+        "766e61425b2da9f846c09fc3564b93a6f8603b7392c785165bf20da948c49fd1" ++
+            "fb1dee4edd64356b9f21c588b75dfd81",
+    );
+    const peer_pub: [97]u8 = hex(
+        "04790a6e059ef9a5940163183d4a7809135d29791643fc43a2f17ee8bf677ab84f" ++
+            "791b64a6be15969ffa012dd9185d8796d9b954baa8a75e82df711b3b56eadff6b" ++
+            "0f668c3b26b4b1aeb308a1fcc1c680d329a6705025f1c98a0b5e5bfcb163caa",
+    );
+    const want: [48]u8 = hex(
+        "6461defb95d996b24296f5a1832b34db05ed031114fbe7d98d098f93859866e4" ++
+            "de1e229da71fef0c77fe49b249190135",
+    );
+    var priv = try backend_native.p384PrivateKeyFromSecret(&scalar);
+    defer backend_native.freeEcKey(&priv);
+    var peer = try backend_native.p384PublicKeyFromRaw(&peer_pub);
+    defer backend_native.freeEcKey(&peer);
+    var shared: [48]u8 = undefined;
+    try backend_native.p384SharedSecretDerive(priv, peer, &shared);
+    try testing.expectEqualSlices(u8, &want, &shared);
+}
+
+// RFC 8446 §4.4.3 — native P-384 signing and verification interoperate with
+// std's independent ECDSA implementation in both directions.
+test "backend.native: P-384 ECDSA interoperates with std" {
+    const Scheme = std.crypto.sign.ecdsa.EcdsaP384Sha384;
+    const scalar: [48]u8 = hex(
+        "000102030405060708090a0b0c0d0e0f" ++
+            "101112131415161718191a1b1c1d1e1f" ++
+            "202122232425262728292a2b2c2d2e2f",
+    );
+    const message = "P-384 native/std interop";
+
+    var private_key = try backend_native.p384PrivateKeyFromSecret(&scalar);
+    defer backend_native.freeEcKey(&private_key);
+    const public_bytes = try backend_native.p384RawPublicKeyFromPrivate(private_key);
+    var public_key = try backend_native.p384PublicKeyFromRaw(&public_bytes);
+    defer backend_native.freeEcKey(&public_key);
+
+    var native_buf: [160]u8 = undefined;
+    const native_sig = try backend_native.signatureSign(
+        private_key,
+        .ecdsa_p384_sha384,
+        message,
+        &native_buf,
+        .deterministic,
+    );
+    const std_public = try Scheme.PublicKey.fromSec1(&public_bytes);
+    const std_native_sig = try Scheme.Signature.fromDer(native_sig);
+    try std_native_sig.verify(message, std_public);
+
+    const key_pair = try Scheme.KeyPair.fromSecretKey(
+        try Scheme.SecretKey.fromBytes(scalar),
+    );
+    const std_sig = try key_pair.sign(message, null);
+    var std_der_buf: [Scheme.Signature.der_encoded_length_max]u8 = undefined;
+    const std_der = std_sig.toDer(&std_der_buf);
+    try backend_native.signatureVerify(
+        public_key,
+        .ecdsa_p384_sha384,
+        message,
+        std_der,
+    );
+}

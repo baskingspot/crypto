@@ -100,6 +100,7 @@ class UpstreamGroup:
     version: str
     reference: str
     files: list[str]
+    allowed_instructions: frozenset[str] = frozenset()
 
 
 def tool(name: str) -> str:
@@ -122,6 +123,10 @@ def load_manifest() -> tuple[list[str], list[UpstreamGroup]]:
                 version=str(raw["version"]),
                 reference=str(raw["reference"]),
                 files=[str(item) for item in cast(list[object], raw["files"])],
+                allowed_instructions=frozenset(
+                    str(item)
+                    for item in cast(list[object], raw.get("allowed_instructions", []))
+                ),
             )
         )
     return in_tree, groups
@@ -131,7 +136,7 @@ def target_for(path: Path) -> str:
     name = path.name
     if "x86_64" in name:
         return "x86_64-linux-musl"
-    if "armv8" in name or "sve2" in name:
+    if "armv8" in name or "sve2" in name or "aarch64" in name:
         return "aarch64-linux-musl"
     raise ValueError(f"unknown assembly architecture: {path}")
 
@@ -216,11 +221,11 @@ def check_source_provenance(
     return errors
 
 
-def check_object(path: Path, obj: Path) -> list[str]:
+def check_object(path: Path, obj: Path, allowed: frozenset[str]) -> list[str]:
     errors: list[str] = []
     rel = path.relative_to(ROOT).as_posix()
     arch = "x86_64" if "x86_64" in path.name else "aarch64"
-    forbidden = FORBIDDEN_X86 if arch == "x86_64" else FORBIDDEN_ARM
+    forbidden = (FORBIDDEN_X86 if arch == "x86_64" else FORBIDDEN_ARM) - allowed
 
     sections = parse_sections(
         subprocess.check_output([tool("llvm-readelf"), "-SW", str(obj)], text=True)
@@ -301,6 +306,8 @@ def main() -> int:
         path = ROOT / rel
         if path.suffix != ".S":
             continue
+        group = upstream.get(rel)
+        allowed = group.allowed_instructions if group is not None else frozenset()
         target = target_for(path)
         with tempfile.TemporaryDirectory(prefix="crypto-check-asm-") as tmp:
             obj = Path(tmp) / f"{path.name}.o"
@@ -324,7 +331,7 @@ def main() -> int:
                     f"{rel}: failed to assemble for {target}: {result.stderr.strip()}"
                 )
                 continue
-            errors.extend(check_object(path, obj))
+            errors.extend(check_object(path, obj, allowed))
     if errors:
         for error in errors:
             print(f"check-asm: {error}", file=sys.stderr)

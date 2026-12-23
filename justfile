@@ -128,7 +128,7 @@ check-macos-asm:
     set -euo pipefail
     tmpdir="$(mktemp -d)"
     trap 'rm -rf "$tmpdir"' EXIT
-    for f in src/asm/*armv8*.S; do
+    for f in src/asm/*armv8*.S src/asm/fastp_aarch64.S; do
         zig cc -target aarch64-macos -c "$f" -o "$tmpdir/$(basename "$f").o"
     done
 

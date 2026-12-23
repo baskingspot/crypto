@@ -15,6 +15,7 @@ const stdx = @import("stdx");
 const ct = stdx.ct;
 
 const entropy = @import("entropy.zig");
+const fastp = @import("fastp.zig");
 const p256_nistz = @import("p256_nistz.zig");
 
 pub const NonceMode = enum {
@@ -203,6 +204,20 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 defer wipe(&k);
                 var k_bytes = k.toBytes(.big);
                 defer wipe(&k_bytes);
+                if (comptime build_options.crypto == .native and
+                    Curve == crypto.ecc.P384 and fastp.compiled)
+                {
+                    if (!@inComptime()) {
+                        var raw: [96]u8 = undefined;
+                        if (fastp.sign(secret_key, &k_bytes, &digest, &raw)) {
+                            const signature: Scheme.Signature = .{
+                                .r = raw[0..48].*,
+                                .s = raw[48..96].*,
+                            };
+                            return writeDer(signature, out);
+                        }
+                    }
+                }
                 var xs = blk: {
                     if (comptime build_options.crypto == .native and
                         Curve == crypto.ecc.P256 and p256_nistz.compiled)
@@ -316,6 +331,26 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                         return error.SignatureVerificationFailed;
                     const v = reduce(x).toBytes(.big);
                     if (!mem.eql(u8, &v, &signature.r))
+                        return error.SignatureVerificationFailed;
+                    return;
+                }
+            }
+            if (comptime build_options.crypto == .native and
+                Curve == crypto.ecc.P384 and fastp.compiled)
+            {
+                if (!@inComptime()) {
+                    if (public_key.len != 97) return error.InvalidEncoding;
+                    if (!isValidScalarBe(&signature.r) or !isValidScalarBe(&signature.s))
+                        return error.SignatureVerificationFailed;
+                    var digest: [Hash.digest_length]u8 = undefined;
+                    Hash.hash(msg, &digest, .{});
+                    const z = reduce(digest);
+                    if (z.isZero()) return error.SignatureVerificationFailed;
+                    var raw_sig: [96]u8 = undefined;
+                    @memcpy(raw_sig[0..48], &signature.r);
+                    @memcpy(raw_sig[48..96], &signature.s);
+                    const xy: *const [96]u8 = @ptrCast(public_key.ptr + 1);
+                    if (!fastp.verify(xy, &digest, &raw_sig))
                         return error.SignatureVerificationFailed;
                     return;
                 }

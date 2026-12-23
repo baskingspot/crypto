@@ -22,6 +22,7 @@ const chacha20_poly1305 = @import("../chacha20_poly1305_native.zig");
 const ecdsa = @import("../ecdsa.zig");
 const ed25519_native = @import("../ed25519.zig");
 const entropy = @import("../entropy.zig");
+const fastp = @import("../fastp.zig");
 const mldsa_native = @import("../mldsa_native.zig");
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const mlkem_keccak = @import("../mlkem_keccak.zig");
@@ -820,6 +821,13 @@ pub fn publicFromSecret(
             return p256_nistz.publicFromSecret(secret);
         }
     }
+    if (comptime Curve == P384 and fastp.compiled) {
+        if (!@inComptime()) {
+            var point: [97]u8 = undefined;
+            point[0] = 0x04;
+            if (fastp.publicKey(secret, point[1..97])) return point;
+        }
+    }
     const point = Curve.basePoint.mul(secret.*, .big) catch return error.IdentityElement;
     return point.toUncompressedSec1();
 }
@@ -842,6 +850,16 @@ fn deriveShared(
     if (comptime Curve == P256 and p256_nistz.compiled) {
         if (!@inComptime() and p256_nistz.available()) {
             return p256_nistz.sharedSecret(point, secret, out);
+        }
+    }
+    if (comptime Curve == P384 and fastp.compiled) {
+        if (!@inComptime()) {
+            var seed: [32]u8 = undefined;
+            entropy.fill(&seed);
+            defer crypto.secureZero(u8, &seed);
+            var xy: [96]u8 = undefined;
+            @memcpy(&xy, public_key[1..97]);
+            if (fastp.ecdh(secret, &xy, &seed, out)) return;
         }
     }
     const shared = point.mul(secret.*, .big) catch return error.IdentityElement;
