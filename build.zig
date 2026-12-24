@@ -79,6 +79,8 @@ fn addFastpSources(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) 
             "-fvisibility=hidden",
             "-U_FORTIFY_SOURCE",
             "-D_FORTIFY_SOURCE=0",
+            "-fno-sanitize-coverage=" ++
+                "trace-cmp,trace-pc-guard,8bit-counters,pc-table,inline-8bit-counters",
         },
     });
 }
@@ -99,6 +101,8 @@ fn addFastpqSources(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget)
         "-fstack-clash-protection",
         "-U_FORTIFY_SOURCE",
         "-D_FORTIFY_SOURCE=0",
+        "-fno-sanitize-coverage=" ++
+            "trace-cmp,trace-pc-guard,8bit-counters,pc-table,inline-8bit-counters",
     };
     const arm_flags = [_][]const u8{"-ffixed-x18"};
     mod.addCSourceFiles(.{

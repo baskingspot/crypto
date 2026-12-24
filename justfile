@@ -121,6 +121,11 @@ memcheck:
 fuzz LIMIT="10M":
     zig build fuzz -Doptimize=safe --fuzz={{ uppercase(LIMIT) }}
 
+[doc("Compile and run the fuzz target once in safe mode, without a campaign")]
+[group("test")]
+fuzz-smoke:
+    zig build fuzz -Doptimize=safe --fuzz=1
+
 [doc("Cross-assemble every aarch64 kernel against Mach-O")]
 [group("test")]
 check-macos-asm:
@@ -162,7 +167,7 @@ zon2nix:
 
 [doc("Every backend's unit suite (including safe and approved-only), scute build, and lint, without benchmarks")]
 [group("ci")]
-check: test-native test-baseline test-safe test-entropy-unsupported check-macos-asm check-asm test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-scute lint
+check: test-native test-baseline test-safe fuzz-smoke test-entropy-unsupported check-macos-asm check-asm test-openssl test-openssl-approved test-openssl-4 test-aws-lc test-aws-lc-approved test-boringssl check-scute lint
 
 [doc("Every backend's unit suite, lint, bounded parser fuzzing, and same-host benchmark comparison")]
 [group("ci")]
