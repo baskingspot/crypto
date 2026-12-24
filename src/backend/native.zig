@@ -23,6 +23,7 @@ const ecdsa = @import("../ecdsa.zig");
 const ed25519_native = @import("../ed25519.zig");
 const entropy = @import("../entropy.zig");
 const fastp = @import("../fastp.zig");
+const fastpq = @import("../fastpq.zig");
 const mldsa_native = @import("../mldsa_native.zig");
 const MldsaParameterSet = @import("../mldsa_parameters.zig").ParameterSet;
 const mlkem_keccak = @import("../mlkem_keccak.zig");
@@ -656,8 +657,8 @@ pub const MldsaError = error{
     LibcryptoFailed,
 };
 
-/// FIPS 204 is in Zig 0.17.0's standard library for all three sets, so the
-/// native backend claims no capability gap here.
+/// FIPS 204 ML-DSA is available for all three sets. Supported targets use the
+/// fastpq engine; other targets use the in-tree implementation.
 pub fn mldsaSupports(parameter_set: MldsaParameterSet) bool {
     _ = parameter_set;
     return true;
@@ -683,6 +684,11 @@ pub fn mldsaVerify(
             if (public_key.len != M.public_key_length or
                 signature.len != M.signature_length)
                 return error.InvalidEncoding;
+            if (comptime fastpq.compiled) {
+                if (!fastpq.mldsaVerify(set, public_key, signature, message, context))
+                    return error.SignatureVerificationFailed;
+                return;
+            }
 
             // FIPS 204 §5.5 — a signature whose encoded z or hint is invalid
             // is a verification failure, not a backend fault.
@@ -701,7 +707,7 @@ pub const MldsaSignError = error{
     LibcryptoFailed,
 };
 
-/// In-tree constant-time FIPS 204 covers all three sets on native.
+/// Supported targets sign with fastpq; other targets use the in-tree signer.
 pub fn mldsaSignSupports(parameter_set: MldsaParameterSet) bool {
     _ = parameter_set;
     return true;
@@ -720,6 +726,15 @@ pub fn mldsaPublicFromSeed(
                 .mldsa87 => mldsa_native.MLDSA87,
             };
             if (out.len < M.public_key_length) return error.BufferTooShort;
+            if (comptime fastpq.compiled) {
+                var pk: [M.public_key_length]u8 = undefined;
+                var sk: [fastpq.mldsaSecretKeyLength(set)]u8 = undefined;
+                defer crypto.secureZero(u8, &sk);
+                if (!fastpq.mldsaKeygen(set, seed, &pk, &sk))
+                    return error.LibcryptoFailed;
+                @memcpy(out[0..M.public_key_length], &pk);
+                return out[0..M.public_key_length];
+            }
             M.publicKeyFromSeedInto(seed, out[0..M.public_key_length]);
             return out[0..M.public_key_length];
         },
@@ -746,6 +761,20 @@ pub fn mldsaSign(
                 .mldsa87 => mldsa_native.MLDSA87,
             };
             if (out.len < M.signature_length) return error.BufferTooShort;
+            if (comptime fastpq.compiled) {
+                var pk: [M.public_key_length]u8 = undefined;
+                var sk: [fastpq.mldsaSecretKeyLength(set)]u8 = undefined;
+                defer crypto.secureZero(u8, &sk);
+                defer crypto.secureZero(u8, &pk);
+                if (!fastpq.mldsaKeygen(set, seed, &pk, &sk))
+                    return error.LibcryptoFailed;
+                var rnd: [32]u8 = undefined;
+                defer crypto.secureZero(u8, &rnd);
+                entropy.fill(&rnd);
+                if (!fastpq.mldsaSign(set, &sk, message, context, &rnd, out[0..M.signature_length]))
+                    return error.LibcryptoFailed;
+                return out[0..M.signature_length];
+            }
 
             var noise: [M.noise_length]u8 = undefined;
             defer crypto.secureZero(u8, &noise);
@@ -1057,6 +1086,14 @@ fn kemPublicSet(
 ) KemError![]u8 {
     const Kem = MlKem(set);
     if (out.len < Kem.PublicKey.encoded_length) return error.LibcryptoFailed;
+    if (comptime fastpq.compiled) {
+        var ek: [Kem.PublicKey.encoded_length]u8 = undefined;
+        var dk: [Kem.SecretKey.encoded_length]u8 = undefined;
+        defer crypto.secureZero(u8, &dk);
+        fastpq.mlkemKeygen(set, seed, &ek, &dk);
+        @memcpy(out[0..Kem.PublicKey.encoded_length], &ek);
+        return out[0..Kem.PublicKey.encoded_length];
+    }
     var pair: Kem.KeyPair = undefined;
     defer crypto.secureZero(u8, mem.asBytes(&pair));
     try kemDeriveKeyPair(set, seed, &pair);
@@ -1110,6 +1147,24 @@ fn kemEncapsulateSet(
     var seed: [Kem.encaps_seed_length]u8 = undefined;
     defer crypto.secureZero(u8, &seed);
     entropy.fill(&seed);
+    if (comptime fastpq.compiled) {
+        const ek_bytes = public_key.toBytes();
+        var encapsulated: Kem.EncapsulatedSecret = undefined;
+        defer crypto.secureZero(u8, mem.asBytes(&encapsulated));
+        if (!fastpq.mlkemEncaps(
+            set,
+            &encapsulated.ciphertext,
+            &encapsulated.shared_secret,
+            &ek_bytes,
+            &seed,
+        )) return error.LibcryptoFailed;
+        @memcpy(ciphertext_out[0..Kem.ciphertext_length], &encapsulated.ciphertext);
+        @memcpy(secret_out[0..Kem.shared_length], &encapsulated.shared_secret);
+        return .{
+            .ciphertext = ciphertext_out[0..Kem.ciphertext_length],
+            .secret = secret_out[0..Kem.shared_length],
+        };
+    }
     var encapsulated: Kem.EncapsulatedSecret = undefined;
     defer crypto.secureZero(u8, mem.asBytes(&encapsulated));
     if (comptime mlkem_keccak.compiled) {
@@ -1152,6 +1207,18 @@ fn kemDecapsulateSet(
     const Kem = MlKem(set);
     if (ciphertext.len != Kem.ciphertext_length or
         secret_out.len < Kem.shared_length) return error.LibcryptoFailed;
+    if (comptime fastpq.compiled) {
+        var ek: [Kem.PublicKey.encoded_length]u8 = undefined;
+        var dk: [Kem.SecretKey.encoded_length]u8 = undefined;
+        defer crypto.secureZero(u8, &dk);
+        fastpq.mlkemKeygen(set, seed, &ek, &dk);
+        var secret: [Kem.shared_length]u8 = undefined;
+        defer crypto.secureZero(u8, &secret);
+        if (!fastpq.mlkemDecaps(set, &secret, ciphertext, &dk))
+            return error.LibcryptoFailed;
+        @memcpy(secret_out[0..Kem.shared_length], &secret);
+        return secret_out[0..Kem.shared_length];
+    }
     var pair: Kem.KeyPair = undefined;
     defer crypto.secureZero(u8, mem.asBytes(&pair));
     try kemDeriveKeyPair(set, seed, &pair);

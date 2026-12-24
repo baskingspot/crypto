@@ -12,6 +12,47 @@ files = [
 ]
 
 [[upstream]]
+name = "crypto-notes-fastpq"
+project = "crypto-notes"
+version = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
+reference = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
+allowed_instructions = ["int3", "brk", "mrs", "msr", "dsb", "isb"]
+files = [
+  "src/asm/fastpq_a64_elf.inc",
+  "src/asm/fastpq_a64_macho.inc",
+  "src/asm/fastpq_aarch64_dsa_neon.S",
+  "src/asm/fastpq_aarch64_dsa_sample_neon.S",
+  "src/asm/fastpq_aarch64_dsa_wide.S",
+  "src/asm/fastpq_aarch64_dsa_windows.S",
+  "src/asm/fastpq_aarch64_edge_a64.S",
+  "src/asm/fastpq_aarch64_keccak_apple.S",
+  "src/asm/fastpq_aarch64_keccak_neon.S",
+  "src/asm/fastpq_aarch64_keccak_sha3.S",
+  "src/asm/fastpq_aarch64_keccak_v2.S",
+  "src/asm/fastpq_aarch64_kem_neon.S",
+  "src/asm/fastpq_asm.h",
+  "src/asm/fastpq_asm_a64.h",
+  "src/asm/fastpq_elf.inc",
+  "src/asm/fastpq_macho.inc",
+  "src/asm/fastpq_x86_64_dsa_avx2.S",
+  "src/asm/fastpq_x86_64_dsa_avx512.S",
+  "src/asm/fastpq_x86_64_dsa_avx512y.S",
+  "src/asm/fastpq_x86_64_edge_avx512.S",
+  "src/asm/fastpq_x86_64_edge_x86.S",
+  "src/asm/fastpq_x86_64_keccak_avx2.S",
+  "src/asm/fastpq_x86_64_keccak_avx512.S",
+  "src/asm/fastpq_x86_64_keccak_avx512y.S",
+  "src/asm/fastpq_x86_64_keccak_zen.S",
+  "src/asm/fastpq_x86_64_kem_avx2.S",
+  "src/asm/fastpq_x86_64_kem_avx512.S",
+  "src/asm/fastpq_x86_64_kem_avx512y.S",
+  "src/asm/fastpq_x86_64_target_avx2.S",
+  "src/asm/fastpq_x86_64_target_avx512.S",
+  "src/asm/fastpq_x86_64_target_avx512y.S",
+  "src/asm/fastpq_x86_64_target_zen.S",
+]
+
+[[upstream]]
 name = "crypto-notes-fastp"
 project = "crypto-notes"
 version = "a9d52cd52f439085d5bcb306a8c318cd258878e9"

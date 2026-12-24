@@ -75,6 +75,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Changed
 
+- Native ML-KEM-768/1024 and ML-DSA-44/65/87 now use the vendored crypto-notes fastpq engine (C plus generated assembly) on aarch64 Linux and macOS and x86_64 Linux, with the previous Zig implementations as fallback on other targets; ML-DSA-65 signing and verification are about 4x and 3x faster on aarch64.
 - Native P-384 ECDH, public-key derivation, ECDSA signing and verification now use the vendored crypto-notes fastp engine on aarch64 Linux and macOS and x86_64 Linux; P-384 ECDH also draws a fresh 32-byte blinding seed from the OS CSPRNG per call.
 - Native aarch64 AES-GCM reduces per-packet overhead on cached contexts: `CachedKey` stores `xi` immediately before the native unroll8 GHASH table (496-byte native context, within the 512-byte bound) so unroll8 runs in place from 16 bytes upward without copying or shuffling the 192-byte table per packet, unrolls fused `aese`/`aesmc` block encryption, inlines PMULL single-block GHASH for AAD/tail/length blocks, uses 128-bit volatile stack scrubbing and constant-time tag comparison, and outlines cold fallback paths (cutting Neoverse-V3 AES-128-GCM 1,424-byte seal/open from 241/247 ns to 189/194 ns).
 - Native AEAD contexts are now a tagged union and aarch64 caches one GHASH table instead of two, shrinking the native context from 720 to 464 bytes per direction (#59).

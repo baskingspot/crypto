@@ -581,6 +581,54 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
+## crypto-notes fastpq ML-KEM, ML-DSA and SHA-3 engine
+
+`src/fastpq/` and `src/asm/fastpq_*` are derived from
+**anthropics/crypto-notes**, commit
+**a9d52cd52f439085d5bcb306a8c318cd258878e9**, note
+`notes/000003-fast-mlkem-mldsa`, dual-licensed MIT or CC0-1.0. The C files
+under `src/fastpq/` are the note's `code/c/` sources minus `cpu.c` and the four
+x86 target C files. The shared assembly under `src/asm/fastpq_aarch64_*.S` and
+`src/asm/fastpq_x86_64_*.S` is the note's generated output, with symbols
+prefixed `baskingspot_fastpq_` and include headers renamed. The four x86 target
+files are compiled with Zig's clang at `-O2` and passed through the note's
+`tools/loads.awk`, then checked in as `src/asm/fastpq_x86_64_target_*.S`.
+
+Changes for this repository:
+
+- the note's `cpu.c` detection is replaced by the Zig mapping in
+  `src/fastpq.zig` over `baskingspot/arch`;
+- symbols are prefixed and hidden, and a small freestanding `fastpq_string.h`
+  plus `fastpq_bridge.c` supplies the compiler-rt memory entry points;
+- the assembly provenance audit permits the generated INT3/BRK padding and
+  the AArch64 DIT and barrier instructions;
+- the code and generated assembly are otherwise unchanged.
+
+The upstream note's Lean proofs cover its C and assembly; those proofs are not
+replayed by this repository.
+
+### MIT License
+
+Copyright (c) 2026 Anthropic PBC
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## crypto-notes fastp P-384 and P-521 engine
 
 `src/fastp/` and `src/asm/fastp_*` are derived from

@@ -83,6 +83,77 @@ fn addFastpSources(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) 
     });
 }
 
+fn addFastpqSources(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) void {
+    const aarch64 = target.result.cpu.arch == .aarch64 and
+        (target.result.os.tag == .linux or target.result.os.tag == .macos);
+    const x86_64_linux = target.result.cpu.arch == .x86_64 and
+        target.result.os.tag == .linux;
+    if (!aarch64 and !x86_64_linux) return;
+
+    mod.addIncludePath(b.path("src/fastpq"));
+    const common_flags = [_][]const u8{
+        "-std=c11",
+        "-fwrapv",
+        "-fno-stack-protector",
+        "-fvisibility=hidden",
+        "-fstack-clash-protection",
+        "-U_FORTIFY_SOURCE",
+        "-D_FORTIFY_SOURCE=0",
+    };
+    const arm_flags = [_][]const u8{"-ffixed-x18"};
+    mod.addCSourceFiles(.{
+        .files = &.{
+            "src/fastpq/api.c",
+            "src/fastpq/dsa_portable.c",
+            "src/fastpq/dsa_sample_portable.c",
+            "src/fastpq/fastpq_bridge.c",
+            "src/fastpq/keccak_portable.c",
+            "src/fastpq/kem_portable.c",
+            "src/fastpq/sha3.c",
+            "src/fastpq/target_apple.c",
+            "src/fastpq/target_neon.c",
+            "src/fastpq/target_portable.c",
+            "src/fastpq/target_sha3.c",
+            "src/fastpq/target_v2.c",
+        },
+        .flags = if (aarch64) &(common_flags ++ arm_flags) else &common_flags,
+    });
+
+    const x86_asm = [_][]const u8{
+        "src/asm/fastpq_x86_64_dsa_avx2.S",
+        "src/asm/fastpq_x86_64_dsa_avx512.S",
+        "src/asm/fastpq_x86_64_dsa_avx512y.S",
+        "src/asm/fastpq_x86_64_edge_avx512.S",
+        "src/asm/fastpq_x86_64_edge_x86.S",
+        "src/asm/fastpq_x86_64_keccak_avx2.S",
+        "src/asm/fastpq_x86_64_keccak_avx512.S",
+        "src/asm/fastpq_x86_64_keccak_avx512y.S",
+        "src/asm/fastpq_x86_64_keccak_zen.S",
+        "src/asm/fastpq_x86_64_kem_avx2.S",
+        "src/asm/fastpq_x86_64_kem_avx512.S",
+        "src/asm/fastpq_x86_64_kem_avx512y.S",
+        "src/asm/fastpq_x86_64_target_avx2.S",
+        "src/asm/fastpq_x86_64_target_avx512.S",
+        "src/asm/fastpq_x86_64_target_avx512y.S",
+        "src/asm/fastpq_x86_64_target_zen.S",
+    };
+    const arm_asm = [_][]const u8{
+        "src/asm/fastpq_aarch64_dsa_neon.S",
+        "src/asm/fastpq_aarch64_dsa_sample_neon.S",
+        "src/asm/fastpq_aarch64_dsa_wide.S",
+        "src/asm/fastpq_aarch64_dsa_windows.S",
+        "src/asm/fastpq_aarch64_edge_a64.S",
+        "src/asm/fastpq_aarch64_keccak_apple.S",
+        "src/asm/fastpq_aarch64_keccak_neon.S",
+        "src/asm/fastpq_aarch64_keccak_sha3.S",
+        "src/asm/fastpq_aarch64_keccak_v2.S",
+        "src/asm/fastpq_aarch64_kem_neon.S",
+    };
+    for (if (x86_64_linux) &x86_asm else &arm_asm) |path| {
+        mod.addAssemblyFile(b.path(path));
+    }
+}
+
 fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) void {
     const aarch64_asm_os = target.result.os.tag == .linux or target.result.os.tag == .macos;
     const aarch64_supported = target.result.cpu.arch == .aarch64 and aarch64_asm_os;
@@ -99,6 +170,7 @@ fn addNativeAssembly(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget
     if (x86_64_linux) {
         for (x86_64_asm) |path| mod.addAssemblyFile(b.path(path));
     }
+    addFastpqSources(b, mod, target);
 }
 
 fn wireModule(b: *Build, mod: *Build.Module, wiring: ModuleWiring) void {

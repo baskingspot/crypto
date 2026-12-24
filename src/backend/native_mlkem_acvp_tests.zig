@@ -14,6 +14,7 @@ const testing = std.testing;
 const fixtures = @import("fixtures");
 
 const acvp = @import("../acvp.zig");
+const fastpq = @import("../fastpq.zig");
 const ml_kem = @import("../mlkem_native.zig").nist;
 const ParameterSet = @import("../mlkem_parameters.zig").ParameterSet;
 const backend_native = @import("native.zig");
@@ -290,4 +291,82 @@ test "native ML-KEM slices oversized output buffers" {
     );
     try testing.expectEqual(@as(usize, set.sharedSecretLen()), opened.len);
     try testing.expectEqualSlices(u8, encapsulated.secret, opened);
+}
+
+test "fastpq ML-KEM matches ACVP FIPS 203 vectors" {
+    if (comptime !fastpq.compiled) return error.SkipZigTest;
+    const archive = fixtures.mlkem_acvp;
+
+    var keygen_count: usize = 0;
+    var encaps_count: usize = 0;
+    var decaps_count: usize = 0;
+
+    inline for (.{
+        .{ ParameterSet.mlkem768, ml_kem.MLKem768, "mlkem768" },
+        .{ ParameterSet.mlkem1024, ml_kem.MLKem1024, "mlkem1024" },
+    }) |case| {
+        const set, const Kem, const prefix = case;
+        var blocks = mem.splitSequence(
+            u8,
+            archive.get(prefix ++ "-keygen.txt"),
+            "\n\n",
+        );
+        while (blocks.next()) |block| {
+            if (mem.trim(u8, block, " \r\n").len == 0) continue;
+            var d: [32]u8 = undefined;
+            var z: [32]u8 = undefined;
+            var ek: [Kem.PublicKey.encoded_length]u8 = undefined;
+            var dk: [Kem.SecretKey.encoded_length]u8 = undefined;
+            try acvp.decodeField(&d, block, "d");
+            try acvp.decodeField(&z, block, "z");
+            try acvp.decodeField(&ek, block, "ek");
+            try acvp.decodeField(&dk, block, "dk");
+            var seed: [64]u8 = undefined;
+            @memcpy(seed[0..32], &d);
+            @memcpy(seed[32..], &z);
+            var got_ek: [Kem.PublicKey.encoded_length]u8 = undefined;
+            var got_dk: [Kem.SecretKey.encoded_length]u8 = undefined;
+            fastpq.mlkemKeygen(set, &seed, &got_ek, &got_dk);
+            try testing.expectEqualSlices(u8, &ek, &got_ek);
+            try testing.expectEqualSlices(u8, &dk, &got_dk);
+            keygen_count += 1;
+        }
+
+        blocks = mem.splitSequence(u8, archive.get(prefix ++ "-encap.txt"), "\n\n");
+        while (blocks.next()) |block| {
+            if (mem.trim(u8, block, " \r\n").len == 0) continue;
+            var ek: [Kem.PublicKey.encoded_length]u8 = undefined;
+            var m: [32]u8 = undefined;
+            var c: [Kem.ciphertext_length]u8 = undefined;
+            var k: [32]u8 = undefined;
+            try acvp.decodeField(&ek, block, "ek");
+            try acvp.decodeField(&m, block, "m");
+            try acvp.decodeField(&c, block, "c");
+            try acvp.decodeField(&k, block, "k");
+            var got_c: [Kem.ciphertext_length]u8 = undefined;
+            var got_k: [32]u8 = undefined;
+            try testing.expect(fastpq.mlkemEncaps(set, &got_c, &got_k, &ek, &m));
+            try testing.expectEqualSlices(u8, &c, &got_c);
+            try testing.expectEqualSlices(u8, &k, &got_k);
+            encaps_count += 1;
+        }
+
+        blocks = mem.splitSequence(u8, archive.get(prefix ++ "-decap.txt"), "\n\n");
+        while (blocks.next()) |block| {
+            if (mem.trim(u8, block, " \r\n").len == 0) continue;
+            var dk: [Kem.SecretKey.encoded_length]u8 = undefined;
+            var c: [Kem.ciphertext_length]u8 = undefined;
+            var k: [32]u8 = undefined;
+            try acvp.decodeField(&dk, block, "dk");
+            try acvp.decodeField(&c, block, "c");
+            try acvp.decodeField(&k, block, "k");
+            var got_k: [32]u8 = undefined;
+            try testing.expect(fastpq.mlkemDecaps(set, &got_k, &c, &dk));
+            try testing.expectEqualSlices(u8, &k, &got_k);
+            decaps_count += 1;
+        }
+    }
+    try testing.expectEqual(@as(usize, 3), keygen_count);
+    try testing.expectEqual(@as(usize, 3), encaps_count);
+    try testing.expectEqual(@as(usize, 4), decaps_count);
 }

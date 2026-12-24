@@ -55,10 +55,12 @@ crypto-notes fastp engine (C plus generated shared assembly) on aarch64 Linux
 and macOS and x86_64 Linux, with the backend selected from CPU features at
 runtime. P-521 uses the same fastp engine for ECDH, public-key derivation,
 signing, and verification; its ECDSA path has no std fallback, so
-`supportsCurve(.p521)` is false where fastp is not compiled. X25519 uses
-AWS-LC's s2n-bignum kernels
-with the same platform split and the high-multiplier-throughput variant on
-Apple Silicon and Neoverse V1/V2/V3. Other targets keep the std implementations.
+`supportsCurve(.p521)` is false where fastp is not compiled. ML-KEM-768/1024
+and ML-DSA-44/65/87 use the vendored crypto-notes fastpq engine on the same
+platforms, with the in-tree Zig implementations as the fallback on other
+targets. X25519 uses AWS-LC's s2n-bignum kernels with the same platform split
+and the high-multiplier-throughput variant on Apple Silicon and Neoverse
+V1/V2/V3. Other targets keep the std implementations.
 
 `-Dcrypto-approved-only=true` is an algorithm policy on OpenSSL and AWS-LC,
 not a FIPS 140-3 validation claim. It hides ChaCha20-Poly1305, X25519, and
@@ -196,9 +198,10 @@ a panic or out-of-bounds access.
 
 ML-KEM-768 and ML-KEM-1024 pass NIST ACVP key generation, encapsulation, and
 decapsulation, including the FIPS 203 §7.3 implicit-rejection path on the
-native primitive. Eight random seeds per set match std for key generation,
-deterministic encapsulation, valid decapsulation, and implicit rejection. The
-facade has a native/OpenSSL differential and a cross-backend contract test.
+native primitive and on the fastpq engine directly. Eight random seeds per set
+match std for key generation, deterministic encapsulation, valid
+decapsulation, and implicit rejection. The facade has a native/OpenSSL
+differential and a cross-backend contract test.
 `SecretKey.fromBytes` enforces the FIPS 203 section 7.3 canonical `dk_PKE` and
 `H(ek)` checks. The native `KemKey` handle is a 65-byte struct holding the
 parameter set and the 64-byte `d || z` seed; `kemPublic` and `kemDecapsulate`
@@ -217,15 +220,17 @@ the portable permutation.
 
 ML-DSA-44, ML-DSA-65, and ML-DSA-87 run one valid and one invalid ACVP
 verification vector per set, with the vector's context, through
-`crypto.mldsa.verifyWithContext` on every lane. Native uses the in-tree
-constant-time implementation over `src/mlkem_keccak.zig` and `stdx.ct`; it
-matches `std.crypto.sign.mldsa` bit-for-bit on deterministic/fixed-noise
-signing across all three sets and passes memcheck with 0 errors. Context-bound
-signing round-trips and rejects a changed context. Signing hedges, so no
-byte-exact ACVP sigGen vector exists. Painted-stack regressions paint 512 KiB
-below the stack pointer and run noinline `signWithContext` and
-`publicKeyFromSeed` for every set, rejecting the seed, `K`, and every aligned
-64-byte window of raw `s1`, NTT(s1), NTT(s2), and NTT(t0).
+`crypto.mldsa.verifyWithContext` on every lane. Native uses the vendored
+fastpq engine on supported targets and the in-tree implementation over
+`src/mlkem_keccak.zig` and `stdx.ct` on other targets; the fallback matches
+`std.crypto.sign.mldsa` bit-for-bit on deterministic/fixed-noise signing across
+all three sets and passes memcheck with 0 errors. Fastpq public keys match the
+OpenSSL fixture seeds. Context-bound signing round-trips and rejects a changed
+context. Signing hedges, so no byte-exact ACVP sigGen vector exists.
+Painted-stack regressions paint 512 KiB below the stack pointer and run
+noinline `signWithContext` and `publicKeyFromSeed` for every set, rejecting the
+seed, `K`, and every aligned 64-byte window of raw `s1`, NTT(s1), NTT(s2), and
+NTT(t0).
 
 ### Constant time, entropy, and review
 
@@ -239,12 +244,12 @@ PKCS#7 unpadding. Runs report 0 errors and 0 leaks. Valgrind clears HWCAP2, so
 the SVE2 ChaCha core and two-pass composition are not memcheck-covered. The
 classified suite covers variable-point P-256 ECDH; one narrow suppression
 names the exceptional-case equality/infinity branch inherited from AWS-LC's
-`point_add`. The vendored fastp P-384 and P-521 engines are not covered by the
-Valgrind suite. Their upstream Lean proofs cover the C and Rust sources and
-the shared assembly in the note's processor model; this repository does not
-replay those proofs. The assembly sets MXCSR and PSTATE.DIT around work on
-keys and nonces, and P-384 and P-521 ECDH each draw a fresh 32-byte blinding
-seed from `entropy` per call.
+`point_add`. The vendored fastp P-384/P-521 and fastpq ML-KEM/ML-DSA engines
+are not covered by the Valgrind suite. Their upstream Lean proofs cover the C
+and assembly in their processor models; this repository does not replay those
+proofs. The assembly sets MXCSR and PSTATE.DIT around work on keys and nonces,
+and P-384 and P-521 ECDH each draw a fresh 32-byte blinding seed from
+`entropy` per call. Fastpq's signing stack can reach about 150 KiB.
 
 Entropy uses `arc4random_buf` where libc provides it and Linux `getrandom`
 otherwise; unsupported targets fail at compile time. Short reads and `EINTR`
@@ -358,7 +363,10 @@ On the aarch64 V3 host, the vendored P-384 engine takes 52.4 µs for ECDH,
 same host's OpenSSL 3.5.9 lane takes 558, 314 and 482 µs. P-521 takes 78.8 µs
 for ECDH, 27.0 µs for ECDSA signing, and 89.0 µs for verification; the OpenSSL
 lane takes 1382, 27.0 and 1145 µs (ECDSA signing is the in-tree fastp signer
-on every lane). P-384 and P-521 are not measured on the other two hosts yet.
+on every lane). On the same V3 host, fastpq takes 5.9 µs for ML-KEM-768
+keygen, 6.4 µs for encapsulation, 12.9 µs for decapsulation, 72.9 µs for
+ML-DSA-65 signing, and 19.7 µs for verification. P-384, P-521, ML-KEM, and
+ML-DSA are not measured on the other two hosts yet.
 
 ## Running the evidence
 
@@ -384,8 +392,9 @@ No open GitHub issues. The known limits and evidence gaps are:
 - ECDSA P-256 verification is 0.3-8.4% behind OpenSSL on the three measured
   hosts.
 - P-384 and P-521 use the vendored crypto-notes fastp engine on aarch64 Linux
-  and macOS and x86_64 Linux. No independent review of the integrated build
-  ran, and the upstream Lean proofs are not replayed here. On Granite Rapids,
+  and macOS and x86_64 Linux. ML-KEM and ML-DSA use the related fastpq engine
+  on the same targets. No independent review of the integrated builds ran, and
+  the upstream Lean proofs are not replayed here. On Granite Rapids,
   Emerald Rapids and client cores with the same prefetcher, callers must disable
   speculative store bypass process-wide; this crate does not provide that call.
   On native, P-521 has no std fallback where fastp is not compiled, so it is
