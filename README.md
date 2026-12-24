@@ -41,7 +41,7 @@ Not implemented:
 
 - Legacy encrypted PEM on native: `EncryptedPrivateKeyUnsupported`; use PBES2/PBKDF2 PKCS#8 PEM.
 - Key generation for ECDSA, Ed25519, and RSA: pass raw scalars or seeds; `scute keygen` builds test keys above the facade.
-- X.509 parsing beyond key pairing: `privateKeyPairsWithCertificate` checks one leaf certificate; there is no chain validation, CSR, or issuance.
+- X.509 parsing beyond key pairing: `privateKeyPairsWithCertificate` checks one leaf certificate; the library has no chain validation, CSR, or issuance, and `scute cert self-signed` builds a test certificate above the facade.
 - Streaming AEAD: `aead.encrypt` and `aead.decrypt` handle one message per call and do not manage nonces.
 - RSA keys outside 2048-4096 bits or with more than two primes, and RSA key encoding in `key_encode`.
 - HPKE modes and ML-DSA pre-hash mode: `hpke` covers base mode with HKDF-SHA256 and ChaCha20-Poly1305 only, `kem` is pure ML-KEM and the hybrid KEMs are under `hpke.kem`, and `mldsa` is pure mode with an optional context.

@@ -7,6 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Added
 
+- `scute cert self-signed` generates a P-256 key and a self-signed X.509 v3 certificate as `<prefix>.key`, `<prefix>.pub`, `<prefix>.crt`, and `<prefix>.crt.der`, with `--cn` and repeatable `--san dns:<name>`/`--san ip:<address>` options and `CN=localhost`, `dns:localhost`, `ip:127.0.0.1` defaults (#67).
 - `crypto.p521` adds P-521 ECDH and public-key handles with a 66-byte scalar, 133-byte SEC1 public key and 66-byte shared secret, and `crypto.sign` adds `ecdsa_p521_sha512` with RFC 6979 nonces, strict DER, PKCS#8/SPKI loading and `key_encode` support; the native backend uses the vendored fastp engine.
 - `crypto.hpke` implements RFC 9180 base mode with HKDF-SHA256 and ChaCha20-Poly1305 for the age recipient KEMs MLKEM768-X25519, P-256, and MLKEM768-P256, with `hpke.kem` exposing key derivation, encapsulation, and decapsulation (#66).
 - `crypto.scrypt.kdf` derives keys with RFC 7914 scrypt over the active backend, taking a caller-set upper bound on log2(N); native wipes scratch storage and libcrypto calls `EVP_PBE_scrypt` with the exact required memory limit (#64).

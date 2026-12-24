@@ -13,6 +13,7 @@
 //!     scute sign --alg ml-dsa-65 --key <64-hex> --in msg.txt --out sig.bin
 //!     scute verify --alg ml-dsa-65 --pub <hex> --sig sig.bin --in msg.txt
 //!     scute key-encode --alg p256 --secret <hex> --out key
+//!     scute cert self-signed --out /tmp/x
 //!     scute key-inspect --key-pem key.key [--pass secret] [--cert leaf.der] [--raw]
 //!     scute kem --alg ml-kem-768 roundtrip
 //!
@@ -31,6 +32,7 @@ const stdx = @import("stdx");
 const err = stdx.stdio.err;
 const out = stdx.stdio.out;
 
+const cert = @import("scute_cert.zig");
 const speed = @import("scute_speed.zig");
 
 const max_file_bytes: usize = 64 * 1024 * 1024;
@@ -46,6 +48,7 @@ const Command = enum {
     open,
     keygen,
     @"key-encode",
+    cert,
     dh,
     sign,
     verify,
@@ -116,6 +119,7 @@ fn run(init: std.process.Init) !u8 {
         .open => cmdOpen(gpa, io, &args),
         .keygen => cmdKeygen(gpa, io, &args),
         .@"key-encode" => cmdKeyEncode(gpa, io, &args),
+        .cert => cmdCert(arena, io, &args),
         .dh => cmdDh(gpa, io, &args),
         .sign => cmdSign(gpa, io, &args),
         .verify => cmdVerify(gpa, io, &args),
@@ -138,6 +142,7 @@ fn printTopUsage() void {
         \\  open          decrypt and verify AEAD ciphertext
         \\  keygen        generate raw keypair (x25519, p256, p384, p521, ed25519, ml-dsa-*)
         \\  key-encode    convert raw P-256/P-384/P-521/Ed25519 keys to PKCS#8/SPKI PEM or DER
+        \\  cert          generate a self-signed test certificate and its key
         \\  dh            compute raw ECDH shared secret (x25519, p256, p384, p521)
         \\  sign          sign data with a PEM/DER or raw private key
         \\  verify        verify a signature with a PEM/DER or raw public key
@@ -974,6 +979,117 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         },
     }
     return 0;
+}
+
+fn cmdCert(arena: Allocator, io: Io, args: *cli.Args) !u8 {
+    const first = args.next() orelse {
+        err.print("scute cert: expected 'self-signed'\n", .{});
+        return 2;
+    };
+    switch (first) {
+        .positional => |sub| {
+            if (!mem.eql(u8, sub, "self-signed")) {
+                err.print("scute cert: unknown subcommand '{s}'\n", .{sub});
+                return 2;
+            }
+        },
+        .option => |opt| {
+            if (opt.isSwitch("help", 'h')) {
+                printCertUsage();
+                return 0;
+            }
+            err.print("scute cert: unknown option before subcommand\n", .{});
+            return 2;
+        },
+    }
+
+    var alg: []const u8 = "p256";
+    var cn: []const u8 = "localhost";
+    var raw_sans: std.ArrayList([]const u8) = .empty;
+    var prefix: ?[]const u8 = null;
+
+    while (args.next()) |tok| switch (tok) {
+        .positional => |p| {
+            err.print("scute cert self-signed: unexpected argument '{s}'\n", .{p});
+            return 2;
+        },
+        .option => |opt| {
+            if (opt.isSwitch("help", 'h')) {
+                printCertUsage();
+                return 0;
+            } else if (opt.is("alg", 'a')) {
+                alg = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("cn", null)) {
+                cn = args.takeValue(opt) orelse return 2;
+            } else if (opt.is("san", null)) {
+                const value = args.takeValue(opt) orelse return 2;
+                try raw_sans.append(arena, value);
+            } else if (opt.is("out", 'o')) {
+                prefix = args.takeValue(opt) orelse return 2;
+            } else {
+                err.print("scute cert self-signed: unknown option\n", .{});
+                return 2;
+            }
+        },
+    };
+
+    if (!mem.eql(u8, alg, "p256")) {
+        err.print(
+            "scute cert self-signed: unsupported --alg '{s}'; only p256 is supported\n",
+            .{alg},
+        );
+        return 2;
+    }
+    if (cn.len == 0 or !std.unicode.utf8ValidateSlice(cn)) {
+        err.print("scute cert self-signed: --cn must be a non-empty UTF-8 string\n", .{});
+        return 2;
+    }
+    const out_prefix = prefix orelse {
+        err.print("scute cert self-signed: --out <prefix> is required\n", .{});
+        return 2;
+    };
+
+    var sans: std.ArrayList(cert.San) = .empty;
+    if (raw_sans.items.len == 0) {
+        try sans.append(arena, try cert.parseSan("dns:localhost"));
+        try sans.append(arena, try cert.parseSan("ip:127.0.0.1"));
+    } else {
+        for (raw_sans.items) |raw| {
+            const san = cert.parseSan(raw) catch {
+                err.print(
+                    "scute cert self-signed: invalid --san '{s}'; " ++
+                        "expected dns:<name> or ip:<address>\n",
+                    .{raw},
+                );
+                return 2;
+            };
+            try sans.append(arena, san);
+        }
+    }
+
+    cert.generate(arena, io, .{
+        .cn = cn,
+        .sans = sans.items,
+        .prefix = out_prefix,
+    }) catch |e| {
+        err.print("scute cert self-signed: {s}\n", .{@errorName(e)});
+        return 1;
+    };
+    return 0;
+}
+
+fn printCertUsage() void {
+    out.writeAll(
+        \\usage: scute cert self-signed [--alg p256] [--cn <name>]
+        \\                              [--san dns:<name>] [--san ip:<address>]
+        \\                              --out <prefix>
+        \\
+        \\Generate a P-256 key and a self-signed X.509 v3 certificate.
+        \\Writes <prefix>.key (PKCS#8 PEM), <prefix>.pub (SPKI PEM),
+        \\<prefix>.crt (PEM), and <prefix>.crt.der (DER).
+        \\Defaults: --cn localhost, --san dns:localhost, --san ip:127.0.0.1.
+        \\
+    );
 }
 
 fn emitPemKeypair(io: Io, priv_pem: []const u8, pub_pem: []const u8, prefix: ?[]const u8) !void {

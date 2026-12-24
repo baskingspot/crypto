@@ -449,11 +449,15 @@ nix run github:baskingspot/crypto -- info
 ```
 
 Commands are `info`, `speed`, `rand`, `dgst`, `kdf`, `seal`, `open`,
-`keygen`, `key-encode`, `dh`, `sign`, `verify`, `key-inspect`, and `kem`.
-Most commands take hex values or files with options such as `--key-file`,
-`--in`, and `--out`. `scute speed --json` writes benchmark rows as JSON, and
-`scute keygen --seed` produces deterministic test keys. Run
-`scute <command> --help` for the options of one command.
+`keygen`, `key-encode`, `cert`, `dh`, `sign`, `verify`, `key-inspect`, and
+`kem`. Most commands take hex values or files with options such as
+`--key-file`, `--in`, and `--out`. `scute speed --json` writes benchmark rows
+as JSON, and `scute keygen --seed` produces deterministic test keys.
+`scute cert self-signed --out <prefix>` writes a P-256 key and a self-signed
+X.509 v3 certificate as `<prefix>.key`, `<prefix>.pub`, `<prefix>.crt`, and
+`<prefix>.crt.der`; `--cn` sets the common name and repeatable `--san` options
+add `dns:` or `ip:` names. Run `scute <command> --help` for the options of one
+command.
 
 # Performance
 
@@ -485,7 +489,8 @@ library. ML-KEM has `kemKeygen` and ML-DSA has deterministic seed derivation.
 
 `sign.privateKeyPairsWithCertificate` only checks a private key against a
 leaf certificate. The library does not parse a certificate chain, issue
-certificates, build a CSR, or validate a trust path.
+certificates, build a CSR, or validate a trust path. `scute cert self-signed`
+builds a self-signed test certificate above the facade.
 
 ## AEAD streaming
 
