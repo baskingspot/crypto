@@ -9,6 +9,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
+const builtin = @import("builtin");
 
 const fixtures = @import("fixtures");
 const stdx = @import("stdx");
@@ -21,10 +22,12 @@ const native = @import("backend/native.zig");
 const native_key_loader = @import("backend/native_key_loader.zig");
 const chacha20_poly1305 = @import("chacha20_poly1305_native.zig");
 const ecdsa = @import("ecdsa.zig");
+const fastp = @import("fastp.zig");
 const mldsa_native = @import("mldsa_native.zig");
 const mlkem_native = @import("mlkem_native.zig");
 const p256_nistz = @import("p256_nistz.zig");
 const p256_nistz_table = @import("p256_nistz_table.zig");
+const p521 = @import("p521.zig");
 const rsa = @import("rsa.zig");
 const x25519_s2n = @import("x25519_s2n_bignum.zig");
 
@@ -434,6 +437,56 @@ test "ct memcheck: native ECDSA P-256 deterministic signing" {
         .deterministic,
     );
     try testing.expectEqualSlices(u8, expected_sig, actual_sig);
+}
+
+// Fastp's NEON path cannot be translated by Valgrind on aarch64; the x86_64
+// memcheck job runs these fastp-backed P-384/P-521 paths. The assembly uses
+// the same engine and input-independent control flow on both targets.
+test "ct memcheck: native ECDSA P-384 and P-521 deterministic signing" {
+    if (comptime builtin.cpu.arch != .x86_64) return;
+    if (!fastp.compiled) return;
+
+    const EcdsaP384 = ecdsa.Ecdsa(crypto.ecc.P384, crypto.hash.sha2.Sha384);
+    var secret384: [48]u8 = @splat(0x37);
+    secret384[0] = 0x19;
+    var expected384: EcdsaP384.DerSignatureBuffer = undefined;
+    const sig384 = try EcdsaP384.sign(
+        &secret384,
+        "memcheck ecdsa p384",
+        &expected384,
+        .deterministic,
+    );
+    classify(&secret384);
+    var actual384: EcdsaP384.DerSignatureBuffer = undefined;
+    const actual_sig384 = try EcdsaP384.sign(
+        &secret384,
+        "memcheck ecdsa p384",
+        &actual384,
+        .deterministic,
+    );
+    declassify(&secret384);
+    try testing.expectEqualSlices(u8, sig384, actual_sig384);
+
+    if (!fastp.p521Available()) return error.SkipZigTest;
+    var secret521: [p521.scalar_length]u8 = @splat(0);
+    secret521[p521.scalar_length - 1] = 1;
+    var expected521: [p521.der_length_max]u8 = undefined;
+    const sig521 = try p521.sign(
+        &secret521,
+        "memcheck ecdsa p521",
+        &expected521,
+        .deterministic,
+    );
+    classify(&secret521);
+    var actual521: [p521.der_length_max]u8 = undefined;
+    const actual_sig521 = try p521.sign(
+        &secret521,
+        "memcheck ecdsa p521",
+        &actual521,
+        .deterministic,
+    );
+    declassify(&secret521);
+    try testing.expectEqualSlices(u8, sig521, actual_sig521);
 }
 
 test "ct memcheck: native PEM AES-128-CBC and AES-256-CBC decrypt" {
