@@ -5,7 +5,8 @@ const assert = std.debug.assert;
 
 const backend = @import("../backend.zig");
 const backend_native = @import("native.zig");
-const c = @import("../c_openssl.zig").openssl;
+const c_openssl = @import("../c_openssl.zig");
+const c = c_openssl.openssl;
 const types = @import("../types.zig");
 const SignatureAlgorithm = types.SignatureAlgorithm;
 const fixtures = @import("fixtures");
@@ -288,7 +289,7 @@ test "backend.sign: Ed25519 native/libcrypto differential" {
         .random,
     );
     const native_signature = try backend_native.signatureSign(
-        native_private,
+        &native_private,
         .ed25519,
         message,
         &native_buf,
@@ -324,7 +325,7 @@ test "backend.sign: Ed25519 native/libcrypto PKCS8 differential and rejection" {
         .deterministic,
     );
     const native_signature = try backend_native.signatureSign(
-        native_private,
+        &native_private,
         .ed25519,
         message,
         &native_buf,
@@ -391,9 +392,9 @@ fn expectEcdsaCrossVerification(
         try backend_native.p384PrivateKeyFromSecret(scalar);
     defer backend_native.freeEcKey(&native_private);
     const public_bytes = if (comptime Curve == std.crypto.ecc.P256)
-        try backend_native.p256RawPublicKeyFromPrivate(native_private)
+        try backend_native.p256RawPublicKeyFromPrivate(&native_private)
     else
-        try backend_native.p384RawPublicKeyFromPrivate(native_private);
+        try backend_native.p384RawPublicKeyFromPrivate(&native_private);
     var native_public: backend_native.pkey = if (comptime Curve == std.crypto.ecc.P256)
         try backend_native.p256PublicKeyFromRaw(&public_bytes)
     else
@@ -407,7 +408,7 @@ fn expectEcdsaCrossVerification(
 
     var native_buf: [160]u8 = undefined;
     const native_sig = try backend_native.signatureSign(
-        native_private,
+        &native_private,
         scheme,
         content,
         &native_buf,
@@ -500,7 +501,7 @@ test "backend.native differential: RSA-PSS cross-verifies with libcrypto" {
         const msg = "native/libcrypto RSA-PSS differential";
         var native_buf: [512]u8 = undefined;
         const native_sig = try backend_native.signatureSign(
-            native_private,
+            &native_private,
             scheme,
             msg,
             &native_buf,
@@ -567,4 +568,57 @@ test "backend.sign: key/scheme mismatch is a libcrypto failure" {
         error.LibcryptoFailed,
         backend.sign.sign(priv, .rsa_pss_sha256, "test message", &sig_buf, .random),
     );
+}
+
+fn licryptoEncodePrivateKeyPem(der: []const u8, out: []u8) ![]const u8 {
+    var b64: [1024]u8 = undefined;
+    const body = std.base64.standard.Encoder.encode(&b64, der);
+    return std.mem.print(
+        out,
+        "-----BEGIN PRIVATE KEY-----\n{s}\n-----END PRIVATE KEY-----\n",
+        .{body},
+    );
+}
+
+fn expectPrivateKeyRejected(result: anytype) !void {
+    if (result) |key| {
+        var mut = key;
+        backend.sign.freeKey(&mut);
+        return error.AcceptedInconsistentPrivateKey;
+    } else |_| {}
+}
+
+// RFC 5915 §3 / SEC 1 §3.2.1 — OpenSSL's EC decoder accepts a scalar outside
+// [1, n-1] and a scalar that does not match the embedded public point.
+// validateLoadedKey must reject both while valid keys keep loading (F4).
+test "backend.sign: inconsistent or out-of-range EC private scalars are rejected" {
+    const Case = struct { der: []const u8, offset: usize, len: usize };
+    inline for (.{
+        Case{ .der = &fixtures.native_p256_pkcs8_der, .offset = 36, .len = 32 },
+        Case{ .der = &fixtures.native_p384_pkcs8_der, .offset = 33, .len = 48 },
+        Case{ .der = &fixtures.native_p521_pkcs8_der, .offset = 33, .len = 66 },
+    }) |case| {
+        var valid = try backend.sign.privateKeyFromDer(case.der);
+        backend.sign.freeKey(&valid);
+
+        var mismatch: [case.der.len]u8 = @splat(0);
+        @memcpy(&mismatch, case.der);
+        @memset(mismatch[case.offset..][0..case.len], 0);
+        mismatch[case.offset + case.len - 1] = 5;
+        try expectPrivateKeyRejected(backend.sign.privateKeyFromDer(&mismatch));
+        var pem_buf: [512]u8 = undefined;
+        try expectPrivateKeyRejected(backend.sign.privateKeyFromPem(
+            try licryptoEncodePrivateKeyPem(&mismatch, &pem_buf),
+        ));
+
+        var zero: [case.der.len]u8 = @splat(0);
+        @memcpy(&zero, case.der);
+        @memset(zero[case.offset..][0..case.len], 0);
+        try expectPrivateKeyRejected(backend.sign.privateKeyFromDer(&zero));
+
+        var high: [case.der.len]u8 = @splat(0);
+        @memcpy(&high, case.der);
+        @memset(high[case.offset..][0..case.len], 0xff);
+        try expectPrivateKeyRejected(backend.sign.privateKeyFromDer(&high));
+    }
 }

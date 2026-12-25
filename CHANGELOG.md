@@ -128,6 +128,9 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
+- Libcrypto SPKI loads now reject compressed, hybrid, and explicit-parameter EC keys on every lane, matching the native named-curve uncompressed-point policy; policy-rejected RSA-1024, X25519, and P-224 SPKIs return `InvalidEncoding` instead of double-freeing the loaded key.
+- Libcrypto EC private-key loading now rejects scalars outside [1, n-1] and scalars inconsistent with the embedded public point, and crafted ECDSA signatures now return `InvalidEncoding` or `SignatureVerificationFailed` instead of `LibcryptoFailed`.
+- `p521.rawPublicKeyFromPrivate` exports the uncompressed public point for a private key with a compressed embedded point on OpenSSL 4.1, AWS-LC, and BoringSSL, and `crypto.ecdsa` P-384 verification accepts compressed SEC1 keys on native fastp targets.
 - ML-KEM `SecretKey.fromBytes` now enforces the FIPS 203 section 7.3 checks: the dk_PKE encoding must be canonical and the stored H(ek) must hash the stored encapsulation key (#55).
 - AEAD context construction writes the expanded AES key schedule and GHASH table into caller storage instead of returning them by value, and temporary H values are wiped (#54).
 - The constant-time memcheck suite now exercises P-256 ECDH with the scalar classified. A narrow suppression covers only the exceptional-case equality/infinity branch inherited from AWS-LC's `point_add` (#57).

@@ -838,11 +838,30 @@ pub fn freeEcKey(key: *EcKey) void {
     key.* = undefined;
 }
 
-/// SEC 1 §3.2.1 — reject zero and every scalar outside [1, n - 1].
+/// SEC 1 §3.2.1 — reject zero and every scalar outside [1, n - 1]. Reads the
+/// caller's bytes through the pointer without a by-value copy of the scalar.
 fn validateSecret(comptime Curve: type, secret: anytype) Error!void {
-    const scalar = Curve.scalar.Scalar.fromBytes(secret.*, .big) catch
-        return error.IdentityElement;
-    if (scalar.isZero()) return error.IdentityElement;
+    const scalar_length = Curve.scalar.encoded_length;
+    const order_be = comptime blk: {
+        var bytes: [scalar_length]u8 = undefined;
+        mem.writeInt(
+            @Int(.unsigned, scalar_length * 8),
+            &bytes,
+            Curve.scalar.field_order,
+            .big,
+        );
+        break :blk bytes;
+    };
+    var borrow: u8 = 0;
+    var i: usize = scalar_length;
+    while (i > 0) {
+        i -= 1;
+        const diff = @as(i16, secret[i]) - @as(i16, order_be[i]) - @as(i16, borrow);
+        borrow = @intCast(ct.valueBarrier(@as(u16, @bitCast(diff)) >> 15));
+    }
+    const lt_order: u8 = borrow & 1;
+    const non_zero: u8 = ct.isNonZero(secret) & 1;
+    if (!ct.declassifyValue((lt_order & non_zero) != 0)) return error.IdentityElement;
 }
 
 pub fn publicFromSecret(
@@ -910,9 +929,9 @@ pub fn p256PublicKeyFromRaw(public_key: *const [65]u8) Error!pkey {
     return .{ .p256_public = public_key.* };
 }
 
-pub fn p256RawPublicKeyFromPrivate(key: pkey) Error![65]u8 {
-    return switch (key) {
-        .p256_private => |secret| publicFromSecret(P256, &secret),
+pub fn p256RawPublicKeyFromPrivate(key: *const pkey) Error![65]u8 {
+    return switch (key.*) {
+        .p256_private => |*secret| publicFromSecret(P256, secret),
         else => error.LibcryptoFailed,
     };
 }
@@ -925,9 +944,13 @@ pub fn p256EcdhKeyFromSecret(secret: *const [32]u8) Error!pkey {
     return p256PrivateKeyFromSecret(secret);
 }
 
-pub fn p256SharedSecretDerive(ours: pkey, peer: pkey, out: *[32]u8) Error!void {
-    switch (ours) {
-        .p256_private => |*secret| switch (peer) {
+pub fn p256SharedSecretDerive(
+    ours: *const pkey,
+    peer: *const pkey,
+    out: *[32]u8,
+) Error!void {
+    switch (ours.*) {
+        .p256_private => |*secret| switch (peer.*) {
             .p256_public => |*public_key| return deriveShared(P256, secret, public_key, out),
             else => return error.LibcryptoFailed,
         },
@@ -945,16 +968,20 @@ pub fn p384PublicKeyFromRaw(public_key: *const [97]u8) Error!pkey {
     return .{ .p384_public = public_key.* };
 }
 
-pub fn p384RawPublicKeyFromPrivate(key: pkey) Error![97]u8 {
-    return switch (key) {
-        .p384_private => |secret| publicFromSecret(P384, &secret),
+pub fn p384RawPublicKeyFromPrivate(key: *const pkey) Error![97]u8 {
+    return switch (key.*) {
+        .p384_private => |*secret| publicFromSecret(P384, secret),
         else => error.LibcryptoFailed,
     };
 }
 
-pub fn p384SharedSecretDerive(ours: pkey, peer: pkey, out: *[48]u8) Error!void {
-    switch (ours) {
-        .p384_private => |*secret| switch (peer) {
+pub fn p384SharedSecretDerive(
+    ours: *const pkey,
+    peer: *const pkey,
+    out: *[48]u8,
+) Error!void {
+    switch (ours.*) {
+        .p384_private => |*secret| switch (peer.*) {
             .p384_public => |*public_key| return deriveShared(P384, secret, public_key, out),
             else => return error.LibcryptoFailed,
         },
@@ -980,8 +1007,8 @@ pub fn p521PublicKeyFromRaw(public_key: *const [133]u8) Error!pkey {
     return .{ .p521_public = public_key.* };
 }
 
-pub fn p521RawPublicKeyFromPrivate(key: pkey) Error![133]u8 {
-    return switch (key) {
+pub fn p521RawPublicKeyFromPrivate(key: *const pkey) Error![133]u8 {
+    return switch (key.*) {
         .p521_private => |*secret| blk: {
             if (comptime !fastp.compiled) return error.LibcryptoFailed;
             var point: [133]u8 = undefined;
@@ -995,9 +1022,13 @@ pub fn p521RawPublicKeyFromPrivate(key: pkey) Error![133]u8 {
     };
 }
 
-pub fn p521SharedSecretDerive(ours: pkey, peer: pkey, out: *[66]u8) Error!void {
-    switch (ours) {
-        .p521_private => |*secret| switch (peer) {
+pub fn p521SharedSecretDerive(
+    ours: *const pkey,
+    peer: *const pkey,
+    out: *[66]u8,
+) Error!void {
+    switch (ours.*) {
+        .p521_private => |*secret| switch (peer.*) {
             .p521_public => |*public_key| {
                 if (comptime !fastp.compiled) return error.LibcryptoFailed;
                 var seed: [32]u8 = undefined;
@@ -1342,11 +1373,11 @@ pub fn publicKeyFromEd25519Raw(
 }
 
 pub fn ed25519RawPublicKeyFromPrivate(
-    key: pkey,
+    key: *const pkey,
 ) SignatureError![ed25519.public_length]u8 {
-    return switch (key) {
-        .ed25519_private => |pair| pair.public_key.toBytes(),
-        .ed25519_public => |public| public,
+    return switch (key.*) {
+        .ed25519_private => |*pair| pair.public_key.toBytes(),
+        .ed25519_public => |*public| public.*,
         else => error.LibcryptoFailed,
     };
 }
@@ -1392,13 +1423,13 @@ fn signatureSignRsaPss(
 }
 
 pub fn signatureSign(
-    key: pkey,
+    key: *const pkey,
     scheme: SignatureAlgorithm,
     msg: []const u8,
     out: []u8,
     nonce_mode: NonceMode,
 ) SignError![]const u8 {
-    return switch (key) {
+    return switch (key.*) {
         .p256_private => |*secret| switch (scheme) {
             .ecdsa_p256_sha256 => signatureSignEcdsa(
                 P256,
@@ -1590,9 +1621,9 @@ test "native ECDSA P-256 and P-384 sign, verify, and reject invalid inputs" {
         defer freeEcKey(&private);
 
         const public_bytes = if (comptime Curve == P256)
-            try p256RawPublicKeyFromPrivate(private)
+            try p256RawPublicKeyFromPrivate(&private)
         else
-            try p384RawPublicKeyFromPrivate(private);
+            try p384RawPublicKeyFromPrivate(&private);
         var public: pkey = if (comptime Curve == P256)
             try p256PublicKeyFromRaw(&public_bytes)
         else
@@ -1602,7 +1633,7 @@ test "native ECDSA P-256 and P-384 sign, verify, and reject invalid inputs" {
         try testing.expectEqual(scheme, try keyScheme(private));
         const msg = "native ECDSA differential message";
         var signature_buf: ecdsa.Ecdsa(P384, Sha384).DerSignatureBuffer = undefined;
-        const signature = try signatureSign(private, scheme, msg, &signature_buf, .deterministic);
+        const signature = try signatureSign(&private, scheme, msg, &signature_buf, .deterministic);
         try signatureVerify(public, scheme, msg, signature);
         try testing.expectError(
             error.SignatureVerificationFailed,
@@ -1617,7 +1648,7 @@ test "native ECDSA P-256 and P-384 sign, verify, and reject invalid inputs" {
         var short: [1]u8 = undefined;
         try testing.expectError(
             error.BufferTooShort,
-            signatureSign(private, scheme, msg, &short, .deterministic),
+            signatureSign(&private, scheme, msg, &short, .deterministic),
         );
     }
 }

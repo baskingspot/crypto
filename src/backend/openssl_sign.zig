@@ -8,9 +8,11 @@
 const std = @import("std");
 
 const c = @import("../c_openssl.zig").openssl;
+const der_codec = @import("../der.zig");
 const ecdsa = @import("../ecdsa.zig");
 const p521 = @import("../p521.zig");
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
+const encrypted_key = @import("encrypted_key.zig");
 const compat = @import("openssl.zig");
 const errqEnter = compat.errqEnter;
 const errqExit = compat.errqExit;
@@ -156,13 +158,8 @@ fn keyBits(key: *const pkey) c_int {
     return c.EVP_PKEY_bits(key);
 }
 
-/// Same key policy as the native loader: RSA 2048-4096 bits, P-256 or P-384,
-/// or Ed25519. Keeps a peer from getting a weaker answer on one lane.
-fn validateLoadedPublicKey(key: *pkey) SignatureError!*pkey {
-    errdefer c.EVP_PKEY_free(key);
-    return validateLoadedKey(key);
-}
-
+/// Same key policy as the native loader: RSA 2048-4096 bits, P-256, P-384 or
+/// P-521, or Ed25519. Keeps a peer from getting a weaker answer on one lane.
 fn validateLoadedKey(key: *pkey) SignatureError!*pkey {
     errdefer c.EVP_PKEY_free(key);
     switch (c.EVP_PKEY_id(key)) {
@@ -173,14 +170,82 @@ fn validateLoadedKey(key: *pkey) SignatureError!*pkey {
         },
         c.EVP_PKEY_ED25519 => return key,
         c.EVP_PKEY_EC => switch (ecCurveNid(key) orelse return error.InvalidEncoding) {
-            c.NID_X9_62_prime256v1, c.NID_secp384r1, c.NID_secp521r1 => return key,
+            c.NID_X9_62_prime256v1, c.NID_secp384r1, c.NID_secp521r1 => {
+                if (!ecKeyConsistent(key)) return error.InvalidEncoding;
+                return key;
+            },
             else => return error.InvalidEncoding,
         },
         else => return error.InvalidEncoding,
     }
 }
 
+/// OpenSSL's decoder accepts EC private keys whose scalar is out of range or
+/// does not match the embedded public point. Native, AWS-LC, and BoringSSL
+/// reject those, so check the scalar range and pairing here too.
+fn ecKeyConsistent(key: *const pkey) bool {
+    const ec = c.EVP_PKEY_get0_EC_KEY(key) orelse return false;
+    const group = c.EC_KEY_get0_group(ec) orelse return false;
+    if (c.EC_KEY_get0_private_key(ec)) |private| {
+        const order = c.EC_GROUP_get0_order(group) orelse return false;
+        if (c.BN_is_zero(private) == 1 or c.BN_cmp(private, order) >= 0) return false;
+    }
+    return c.EC_KEY_check_key(ec) == 1;
+}
+
+const oid_ec_public_key = [_]u8{ 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01 };
+const oid_p256 = [_]u8{ 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07 };
+const oid_p384 = [_]u8{ 0x2b, 0x81, 0x04, 0x00, 0x22 };
+const oid_p521 = [_]u8{ 0x2b, 0x81, 0x04, 0x00, 0x23 };
+
+/// RFC 5480 SPKI policy shared with the native loader: an id-ecPublicKey
+/// AlgorithmIdentifier carries a named-curve OID, and the BIT STRING is one
+/// uncompressed SEC1 point of the curve's exact size. RSA and Ed25519 keys
+/// pass through to the provider unchanged.
+fn checkSpkiPolicy(der: []const u8) SignatureError!void {
+    var spki = der_codec.Reader.sequenceBody(der) catch return error.InvalidEncoding;
+    const algorithm_element = spki.read(.sequence) catch return error.InvalidEncoding;
+    const bit_string_element = spki.read(.bitstring) catch return error.InvalidEncoding;
+    if (!spki.done()) return error.InvalidEncoding;
+
+    var algorithm = spki.nested(algorithm_element);
+    const oid_element = algorithm.read(.object_identifier) catch return error.InvalidEncoding;
+    if (!std.mem.eql(u8, algorithm.content(oid_element), &oid_ec_public_key)) return;
+
+    const curve_element = algorithm.read(.object_identifier) catch return error.InvalidEncoding;
+    if (!algorithm.done()) return error.InvalidEncoding;
+    const curve_oid = algorithm.content(curve_element);
+    const expected_len: usize = if (std.mem.eql(u8, curve_oid, &oid_p256))
+        65
+    else if (std.mem.eql(u8, curve_oid, &oid_p384))
+        97
+    else if (std.mem.eql(u8, curve_oid, &oid_p521))
+        133
+    else
+        return error.InvalidEncoding;
+
+    const bit_string = spki.content(bit_string_element);
+    if (bit_string.len != 1 + expected_len or
+        bit_string[0] != 0 or
+        bit_string[1] != 0x04) return error.InvalidEncoding;
+}
+
+fn checkSpkiPemPolicy(pem: []const u8) SignatureError!void {
+    var position: usize = 0;
+    var der: [encrypted_key.max_private_key_der_len]u8 = undefined;
+    while (true) {
+        const block = (encrypted_key.parsePemBlock(pem, position) catch
+            return error.InvalidEncoding) orelse return error.InvalidEncoding;
+        position = block.next;
+        if (!std.mem.eql(u8, block.label, "PUBLIC KEY")) continue;
+        const der_len = encrypted_key.decodeBase64(&der, block.body) catch
+            return error.InvalidEncoding;
+        return checkSpkiPolicy(der[0..der_len]);
+    }
+}
+
 pub fn publicKeyFromSpkiDer(der: []const u8) SignatureError!*pkey {
+    try checkSpkiPolicy(der);
     errqEnter();
     defer errqExit();
     const der_len: c_long = std.math.cast(c_long, der.len) orelse
@@ -192,10 +257,11 @@ pub fn publicKeyFromSpkiDer(der: []const u8) SignatureError!*pkey {
         c.EVP_PKEY_free(key);
         return error.InvalidEncoding;
     }
-    return validateLoadedPublicKey(key);
+    return validateLoadedKey(key);
 }
 
 pub fn publicKeyFromPem(pem: []const u8) SignatureError!*pkey {
+    try checkSpkiPemPolicy(pem);
     errqEnter();
     defer errqExit();
     const pem_len: c_int = std.math.cast(c_int, pem.len) orelse
@@ -205,7 +271,7 @@ pub fn publicKeyFromPem(pem: []const u8) SignatureError!*pkey {
     defer _ = c.BIO_free(bio);
     const key = c.PEM_read_bio_PUBKEY(bio, null, declinePemPassword, null) orelse
         return error.InvalidEncoding;
-    return validateLoadedPublicKey(key);
+    return validateLoadedKey(key);
 }
 
 /// Infer the signature algorithm from a loaded private key. Uses the exact
@@ -463,21 +529,19 @@ pub fn signatureVerify(
             if (c.EVP_PKEY_id(key) != c.EVP_PKEY_EC or
                 (ecCurveNid(key) orelse return error.LibcryptoFailed) != c.NID_X9_62_prime256v1)
                 return error.LibcryptoFailed;
-            const Scheme = std.crypto.sign.ecdsa.Ecdsa(
+            if (!ecdsa.Ecdsa(
                 std.crypto.ecc.P256,
                 std.crypto.hash.sha2.Sha256,
-            );
-            _ = Scheme.Signature.fromDer(signature) catch return error.InvalidEncoding;
+            ).isCanonicalDer(signature)) return error.InvalidEncoding;
         },
         .ecdsa_p384_sha384 => {
             if (c.EVP_PKEY_id(key) != c.EVP_PKEY_EC or
                 (ecCurveNid(key) orelse return error.LibcryptoFailed) != c.NID_secp384r1)
                 return error.LibcryptoFailed;
-            const Scheme = std.crypto.sign.ecdsa.Ecdsa(
+            if (!ecdsa.Ecdsa(
                 std.crypto.ecc.P384,
                 std.crypto.hash.sha2.Sha384,
-            );
-            _ = Scheme.Signature.fromDer(signature) catch return error.InvalidEncoding;
+            ).isCanonicalDer(signature)) return error.InvalidEncoding;
         },
         .ecdsa_p521_sha512 => {
             if (c.EVP_PKEY_id(key) != c.EVP_PKEY_EC or
@@ -503,9 +567,17 @@ pub fn signatureVerify(
     if (c.EVP_DigestVerifyInit(ctx, &pctx, md, null, key) != 1)
         return error.LibcryptoFailed;
     try configureRsaPss(pctx, scheme, md);
-    return switch (c.EVP_DigestVerify(ctx, signature.ptr, signature.len, msg.ptr, msg.len)) {
-        1 => {},
-        0 => error.SignatureVerificationFailed,
-        else => error.LibcryptoFailed,
-    };
+    const result = c.EVP_DigestVerify(ctx, signature.ptr, signature.len, msg.ptr, msg.len);
+    if (result == 1) return;
+    switch (scheme) {
+        // Setup succeeded, so OpenSSL's negative return is the verifier
+        // rejecting a crafted signature, not a library failure.
+        .ecdsa_p256_sha256, .ecdsa_p384_sha384, .ecdsa_p521_sha512 => {
+            return error.SignatureVerificationFailed;
+        },
+        else => return if (result == 0)
+            error.SignatureVerificationFailed
+        else
+            error.LibcryptoFailed,
+    }
 }

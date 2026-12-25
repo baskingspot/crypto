@@ -77,8 +77,8 @@ test "native PKCS#8 loads P-256, P-384, and P-521 from PEM and DER" {
         p256_der,
         &fixtures.server_cert_der,
     ));
-    const p256_pem_public = try native.p256RawPublicKeyFromPrivate(p256_pem);
-    const p256_der_public = try native.p256RawPublicKeyFromPrivate(p256_der);
+    const p256_pem_public = try native.p256RawPublicKeyFromPrivate(&p256_pem);
+    const p256_der_public = try native.p256RawPublicKeyFromPrivate(&p256_der);
     try testing.expectEqualSlices(u8, &p256_pem_public, &p256_der_public);
 
     var p384_pem = try native.privateKeyFromPem(fixtures.ec_p384_key_pem);
@@ -86,8 +86,8 @@ test "native PKCS#8 loads P-256, P-384, and P-521 from PEM and DER" {
     var p384_der = try native.privateKeyFromDer(&fixtures.native_p384_pkcs8_der);
     defer native.freeEcKey(&p384_der);
     try testing.expectEqual(SignatureAlgorithm.ecdsa_p384_sha384, try native.keyScheme(p384_der));
-    const p384_pem_public = try native.p384RawPublicKeyFromPrivate(p384_pem);
-    const p384_der_public = try native.p384RawPublicKeyFromPrivate(p384_der);
+    const p384_pem_public = try native.p384RawPublicKeyFromPrivate(&p384_pem);
+    const p384_der_public = try native.p384RawPublicKeyFromPrivate(&p384_der);
     try testing.expectEqualSlices(u8, &p384_pem_public, &p384_der_public);
 
     if (native.supportsCurve(.p521)) {
@@ -97,14 +97,14 @@ test "native PKCS#8 loads P-256, P-384, and P-521 from PEM and DER" {
             SignatureAlgorithm.ecdsa_p521_sha512,
             try native.keyScheme(p521_pem),
         );
-        const p521_public = try native.p521RawPublicKeyFromPrivate(p521_pem);
+        const p521_public = try native.p521RawPublicKeyFromPrivate(&p521_pem);
         try testing.expectEqual(@as(u8, 0x04), p521_public[0]);
 
         var p521_compressed = try native.privateKeyFromPem(
             fixtures.ec_p521_key_compressed_pem,
         );
         defer native.freeEcKey(&p521_compressed);
-        const compressed_public = try native.p521RawPublicKeyFromPrivate(p521_compressed);
+        const compressed_public = try native.p521RawPublicKeyFromPrivate(&p521_compressed);
         try testing.expectEqualSlices(u8, &p521_public, &compressed_public);
     }
 }
@@ -126,8 +126,8 @@ test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
     }
     var pem_key = try native.privateKeyFromPem(crlf.constSlice());
     defer native.freeEcKey(&pem_key);
-    const der_public = try native.p256RawPublicKeyFromPrivate(der_key);
-    const pem_public = try native.p256RawPublicKeyFromPrivate(pem_key);
+    const der_public = try native.p256RawPublicKeyFromPrivate(&der_key);
+    const pem_public = try native.p256RawPublicKeyFromPrivate(&pem_key);
     try testing.expectEqualSlices(u8, &der_public, &pem_public);
 }
 
@@ -178,7 +178,7 @@ test "native RSA loads PEM and DER and signs PSS" {
     }) |scheme| {
         const msg = "native RSA-PSS round trip";
         var signature_buf: [rsa.max_modulus_len]u8 = undefined;
-        const signature = try native.signatureSign(pem_key, scheme, msg, &signature_buf, .random);
+        const signature = try native.signatureSign(&pem_key, scheme, msg, &signature_buf, .random);
         try testing.expectEqual(@as(usize, 256), signature.len);
         try native.signatureVerify(public_key, scheme, msg, signature);
         try native.signatureVerify(pem_key, scheme, msg, signature);
@@ -195,7 +195,7 @@ test "native RSA loads PEM and DER and signs PSS" {
     var short: [255]u8 = undefined;
     try testing.expectError(
         error.BufferTooShort,
-        native.signatureSign(pem_key, .rsa_pss_sha256, "short", &short, .random),
+        native.signatureSign(&pem_key, .rsa_pss_sha256, "short", &short, .random),
     );
 }
 
@@ -205,7 +205,7 @@ test "native RSA bounds a composite-factor key to signing failure" {
     var signature: [rsa.max_modulus_len]u8 = undefined;
     try testing.expectError(
         error.SigningFailed,
-        native.signatureSign(key, .rsa_pss_sha256, "composite", &signature, .random),
+        native.signatureSign(&key, .rsa_pss_sha256, "composite", &signature, .random),
     );
 }
 
@@ -258,7 +258,7 @@ test "native RSA-PSS signs and verifies with a 3072-bit key" {
     defer native.freeEcKey(&public);
     var signature_buf: [rsa.max_modulus_len]u8 = undefined;
     const signature = try native.signatureSign(
-        private,
+        &private,
         .rsa_pss_sha384,
         "3072-bit RSA-PSS",
         &signature_buf,

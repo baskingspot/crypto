@@ -234,6 +234,7 @@ pub const p256 = struct {
     }
 
     pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
+        if (comptime native_selected) return Impl.p256RawPublicKeyFromPrivate(&key);
         return Impl.p256RawPublicKeyFromPrivate(key);
     }
 
@@ -248,6 +249,7 @@ pub const p256 = struct {
     }
 
     pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
+        if (comptime native_selected) return Impl.p256SharedSecretDerive(&ours, &peer, out);
         return Impl.p256SharedSecretDerive(ours, peer, out);
     }
 
@@ -276,10 +278,12 @@ pub const p384 = struct {
     }
 
     pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
+        if (comptime native_selected) return Impl.p384RawPublicKeyFromPrivate(&key);
         return Impl.p384RawPublicKeyFromPrivate(key);
     }
 
     pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
+        if (comptime native_selected) return Impl.p384SharedSecretDerive(&ours, &peer, out);
         return Impl.p384SharedSecretDerive(ours, peer, out);
     }
 
@@ -308,10 +312,12 @@ pub const p521 = struct {
     }
 
     pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
+        if (comptime native_selected) return Impl.p521RawPublicKeyFromPrivate(&key);
         return Impl.p521RawPublicKeyFromPrivate(key);
     }
 
     pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
+        if (comptime native_selected) return Impl.p521SharedSecretDerive(&ours, &peer, out);
         return Impl.p521SharedSecretDerive(ours, peer, out);
     }
 
@@ -632,6 +638,7 @@ pub const sign = struct {
     }
 
     pub inline fn ed25519RawPublicKeyFromPrivate(key: pkey) Error!Ed25519PublicKey {
+        if (comptime native_selected) return Impl.ed25519RawPublicKeyFromPrivate(&key);
         return Impl.ed25519RawPublicKeyFromPrivate(key);
     }
 
@@ -646,6 +653,7 @@ pub const sign = struct {
         out: []u8,
         nonce_mode: NonceMode,
     ) SignError![]const u8 {
+        if (comptime native_selected) return Impl.signatureSign(&key, scheme, msg, out, nonce_mode);
         return Impl.signatureSign(key, scheme, msg, out, nonce_mode);
     }
 

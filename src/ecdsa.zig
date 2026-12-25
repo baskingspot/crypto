@@ -278,7 +278,7 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
         /// std's `Signature.fromDer` accepts extra leading zeroes and missing
         /// sign pads, which would let the same signature verify under several
         /// byte strings and diverge from the libcrypto lanes.
-        fn isCanonicalDer(der: []const u8) bool {
+        pub fn isCanonicalDer(der: []const u8) bool {
             if (der.len < 8 or der.len > 127) return false;
             if (der[0] != 0x30 or der[1] != der.len - 2) return false;
             var i: usize = 2;

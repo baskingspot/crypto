@@ -694,11 +694,17 @@ fn ecRawPublicKeyFromPrivateImpl(
     const ec = c.EVP_PKEY_get1_EC_KEY(key) orelse return error.LibcryptoFailed;
     defer c.EC_KEY_free(ec);
 
-    var len = c.i2o_ECPublicKey(ec, null);
-    if (len != spec.public_len) return error.LibcryptoFailed;
+    const group = c.EC_KEY_get0_group(ec) orelse return error.LibcryptoFailed;
+    const public = c.EC_KEY_get0_public_key(ec) orelse return error.LibcryptoFailed;
     var public_key: [spec.public_len]u8 = undefined;
-    var ptr: [*]u8 = &public_key;
-    len = c.i2o_ECPublicKey(ec, @ptrCast(&ptr));
+    const len = c.EC_POINT_point2oct(
+        group,
+        public,
+        c.POINT_CONVERSION_UNCOMPRESSED,
+        &public_key,
+        public_key.len,
+        null,
+    );
     if (len != spec.public_len) return error.LibcryptoFailed;
     if (public_key[0] != 0x04) return error.LibcryptoFailed;
     return public_key;
