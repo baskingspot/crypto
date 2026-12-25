@@ -30,6 +30,9 @@ stdenv.mkDerivation {
       ../build.zig
       ../build.zig.zon
       ../docs/examples
+      ../LICENSE
+      ../LICENSE-ZIG
+      ../THIRD_PARTY.md
       ../src
     ];
   };
@@ -39,10 +42,21 @@ stdenv.mkDerivation {
     "--system"
     "${zigPackages}"
   ];
+  postInstall = ''
+    install -Dm644 LICENSE "$out/share/doc/scute/LICENSE"
+    install -Dm644 LICENSE-ZIG "$out/share/doc/scute/LICENSE-ZIG"
+    install -Dm644 THIRD_PARTY.md "$out/share/doc/scute/THIRD_PARTY.md"
+  '';
   meta = {
     description = "OpenSSL-inspired command-line tool for the baskingspot crypto primitives";
     homepage = "https://github.com/baskingspot/crypto";
-    license = lib.licenses.asl20;
+    license = [
+      lib.licenses.asl20
+      lib.licenses.bsd3
+      lib.licenses.isc
+      lib.licenses.mit
+      lib.licenses.mit0
+    ];
     mainProgram = "scute";
     platforms = lib.platforms.unix;
   };

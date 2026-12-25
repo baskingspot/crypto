@@ -13,6 +13,7 @@ const buffer = stdx.buffer;
 const der_codec = @import("../der.zig");
 const rsa = @import("../rsa.zig");
 const SignatureAlgorithm = @import("../types.zig").SignatureAlgorithm;
+const encrypted_key = @import("encrypted_key.zig");
 const native = @import("native.zig");
 
 /// Concatenated PEM blocks with no separator, the shape `cat` and
@@ -369,6 +370,43 @@ test "native PEM skips non-key blocks before the first private key" {
     );
 }
 
+// SEC 1 §2.3.3 — P-521 embedded points reject wrong parity, a mismatched X,
+// the hybrid form, and a truncated coordinate.
+test "native P-521 SEC1 rejects invalid embedded points" {
+    if (!native.supportsCurve(.p521)) return error.SkipZigTest;
+
+    var valid = try native.privateKeyFromDer(&fixtures.native_p521_sec1_compressed_der);
+    defer native.freeEcKey(&valid);
+
+    const compressed_der = fixtures.native_p521_sec1_compressed_der;
+    const bit_offset = mem.find(u8, &compressed_der, "\x03\x44\x00\x03").?;
+    const point_offset = bit_offset + 3;
+
+    var wrong_parity = compressed_der;
+    wrong_parity[point_offset] = 0x02;
+    try testing.expectError(error.PublicKeyMismatch, native.privateKeyFromDer(&wrong_parity));
+
+    var wrong_x = compressed_der;
+    wrong_x[point_offset + 1] ^= 1;
+    try testing.expectError(error.PublicKeyMismatch, native.privateKeyFromDer(&wrong_x));
+
+    const uncompressed_bit = mem.find(
+        u8,
+        &fixtures.native_p521_pkcs8_der,
+        "\x03\x81\x86\x00\x04",
+    ).?;
+    var hybrid = fixtures.native_p521_pkcs8_der;
+    hybrid[uncompressed_bit + 4] = 0x06;
+    try testing.expectError(error.UnsupportedPointFormat, native.privateKeyFromDer(&hybrid));
+
+    var truncated: [compressed_der.len - 1]u8 = undefined;
+    @memcpy(&truncated, compressed_der[0 .. compressed_der.len - 1]);
+    truncated[2] = 0x97; // SEQUENCE length 152 -> 151
+    truncated[bit_offset - 1] = 0x45; // [1] length 70 -> 69
+    truncated[bit_offset + 1] = 0x43; // BIT STRING length 68 -> 67
+    try testing.expectError(error.PublicKeyMismatch, native.privateKeyFromDer(&truncated));
+}
+
 // SEC 1 §2.3.3 — the optional public key may use the compressed form, which
 // `openssl ec -conv_form compressed` writes. The loader decompresses it and
 // compares the point, so the key loads as it does on libcrypto.
@@ -418,6 +456,146 @@ test "native private-key loading rejects invalid scalars by name" {
     var order_p384 = fixtures.native_p384_sec1_der;
     @memcpy(order_p384[8..56], &p384_order);
     try testing.expectError(error.InvalidPrivateKey, native.privateKeyFromDer(&order_p384));
+}
+
+const Pbes2Case = struct {
+    key_first: bool = true,
+    key_len_twice: bool = false,
+    prf_twice: bool = false,
+    omit_key_len: bool = false,
+    omit_prf: bool = false,
+    prf_params: enum { absent, null, octet_string, nonempty_null } = .null,
+    integer_tag: u8 = 0x02,
+    prf_tag: u8 = 0x30,
+};
+
+fn tlv(allocator: mem.Allocator, tag: u8, parts: []const []const u8) ![]u8 {
+    var content_len: usize = 0;
+    for (parts) |part| content_len += part.len;
+    var list: std.ArrayList(u8) = .empty;
+    errdefer list.deinit(allocator);
+    try list.append(allocator, tag);
+    if (content_len < 0x80) {
+        try list.append(allocator, @intCast(content_len));
+    } else {
+        var tmp: [@sizeOf(usize)]u8 = undefined;
+        var count: usize = 0;
+        var value = content_len;
+        while (value != 0) : (value >>= 8) {
+            tmp[count] = @intCast(value & 0xff);
+            count += 1;
+        }
+        try list.append(allocator, @intCast(0x80 | count));
+        var i = count;
+        while (i != 0) {
+            i -= 1;
+            try list.append(allocator, tmp[i]);
+        }
+    }
+    for (parts) |part| try list.appendSlice(allocator, part);
+    return list.toOwnedSlice(allocator);
+}
+
+fn buildPbes2(allocator: mem.Allocator, opts: Pbes2Case) ![]u8 {
+    const oid_pbes2 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d };
+    const oid_pbkdf2 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c };
+    const oid_hmac_sha256 = [_]u8{ 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09 };
+    const oid_aes256_cbc = [_]u8{ 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a };
+    const salt: [16]u8 = @splat(0);
+    const iv: [16]u8 = @splat(0x10);
+    const one = [_]u8{1};
+    const key_bytes = [_]u8{32};
+    const zero = [_]u8{0};
+    const empty: []const u8 = &.{};
+
+    var prf_parts: std.ArrayList([]const u8) = .empty;
+    try prf_parts.append(allocator, try tlv(allocator, 0x06, &.{&oid_hmac_sha256}));
+    switch (opts.prf_params) {
+        .absent => {},
+        .null => try prf_parts.append(allocator, try tlv(allocator, 0x05, &.{empty})),
+        .octet_string => try prf_parts.append(allocator, try tlv(allocator, 0x04, &.{empty})),
+        .nonempty_null => try prf_parts.append(allocator, try tlv(allocator, 0x05, &.{&zero})),
+    }
+    const prf = try tlv(allocator, opts.prf_tag, prf_parts.items);
+    const key_len = try tlv(allocator, opts.integer_tag, &.{&key_bytes});
+
+    var kdf_parts: std.ArrayList([]const u8) = .empty;
+    try kdf_parts.append(allocator, try tlv(allocator, 0x04, &.{&salt}));
+    try kdf_parts.append(allocator, try tlv(allocator, 0x02, &.{&one}));
+    if (opts.key_first) {
+        if (!opts.omit_key_len) try kdf_parts.append(allocator, key_len);
+        if (opts.key_len_twice) try kdf_parts.append(allocator, key_len);
+        if (!opts.omit_prf) try kdf_parts.append(allocator, prf);
+        if (opts.prf_twice) try kdf_parts.append(allocator, prf);
+    } else {
+        if (!opts.omit_prf) try kdf_parts.append(allocator, prf);
+        if (opts.prf_twice) try kdf_parts.append(allocator, prf);
+        if (!opts.omit_key_len) try kdf_parts.append(allocator, key_len);
+        if (opts.key_len_twice) try kdf_parts.append(allocator, key_len);
+    }
+    const kdf_params = try tlv(allocator, 0x30, kdf_parts.items);
+    const kdf = try tlv(allocator, 0x30, &.{
+        try tlv(allocator, 0x06, &.{&oid_pbkdf2}),
+        kdf_params,
+    });
+    const enc = try tlv(allocator, 0x30, &.{
+        try tlv(allocator, 0x06, &.{&oid_aes256_cbc}),
+        try tlv(allocator, 0x04, &.{&iv}),
+    });
+    const params = try tlv(allocator, 0x30, &.{ kdf, enc });
+    const pbes2_oid = try tlv(allocator, 0x06, &.{&oid_pbes2});
+    var algorithm: std.ArrayList(u8) = .empty;
+    try algorithm.appendSlice(allocator, pbes2_oid);
+    try algorithm.appendSlice(allocator, params);
+    return algorithm.toOwnedSlice(allocator);
+}
+
+// RFC 8018 §A.2 — PBES2 parameters are canonical: optional keyLength, then
+// optional PRF, with no duplicates or non-primitive/non-constructed tags.
+test "PBES2 parser rejects non-canonical optional parameters" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const valid = try encrypted_key.parsePbes2(try buildPbes2(allocator, .{}));
+    try testing.expectEqual(.sha256, valid.prf);
+    try testing.expectEqual(.aes256, valid.cipher);
+    _ = try encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .omit_key_len = true }));
+    _ = try encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .omit_prf = true }));
+    _ = try encrypted_key.parsePbes2(try buildPbes2(allocator, .{
+        .omit_key_len = true,
+        .omit_prf = true,
+    }));
+    _ = try encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .prf_params = .absent }));
+
+    try testing.expectError(
+        error.InvalidDer,
+        encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .prf_params = .octet_string })),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .prf_params = .nonempty_null })),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .key_first = false })),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .key_len_twice = true })),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .prf_twice = true })),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .integer_tag = 0x22 })),
+    );
+    try testing.expectError(
+        error.InvalidDer,
+        encrypted_key.parsePbes2(try buildPbes2(allocator, .{ .prf_tag = 0x10 })),
+    );
 }
 
 test "DER INTEGER parser accepts DER sign padding and rejects negatives" {

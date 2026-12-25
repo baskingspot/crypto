@@ -121,8 +121,11 @@ fn parsePrf(contents: []const u8) Error!Prf {
     var reader: DerReader = try .init(contents);
     const oid_element = try reader.read(.object_identifier);
     const prf = try prfFromOid(reader.content(oid_element));
-    // The PRF parameters are NULL or absent.
-    if (!reader.done()) _ = try reader.next();
+    // RFC 8018 §A.2 — the PRF parameters are an empty NULL or absent.
+    if (!reader.done()) {
+        const null_element = try reader.read(.null);
+        if (reader.content(null_element).len != 0) return error.InvalidDer;
+    }
     if (!reader.done()) return error.InvalidDer;
     return prf;
 }
@@ -151,18 +154,26 @@ pub fn parsePbes2(contents: []const u8) Error!Pbes2 {
     const iterations = try kdf_params.readU32();
     if (iterations == 0 or iterations > max_pbkdf2_iterations) return error.InvalidDer;
 
+    // RFC 8018 §A.2 — keyLength precedes the optional PRF, with no
+    // duplicates. Check the primitive/constructed bit rather than matching
+    // only the tag number.
     var prf: Prf = .sha1;
     var key_len: ?usize = null;
+    var saw_prf = false;
     while (!kdf_params.done()) {
         const element = try kdf_params.next();
         if (element.identifier.class != .universal) return error.InvalidDer;
-        switch (element.identifier.tag) {
-            .integer => {
-                if (key_len != null) return error.InvalidDer;
-                key_len = try kdf_params.parseU32(element);
-            },
-            .sequence => prf = try parsePrf(kdf_params.content(element)),
-            else => return error.InvalidDer,
+        if (element.identifier.tag == .integer) {
+            if (element.identifier.pc != .primitive) return error.InvalidDer;
+            if (key_len != null or saw_prf) return error.InvalidDer;
+            key_len = try kdf_params.parseU32(element);
+        } else if (element.identifier.tag == .sequence) {
+            if (element.identifier.pc != .constructed) return error.InvalidDer;
+            if (saw_prf) return error.InvalidDer;
+            prf = try parsePrf(kdf_params.content(element));
+            saw_prf = true;
+        } else {
+            return error.InvalidDer;
         }
     }
 

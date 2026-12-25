@@ -13,6 +13,9 @@ const crypto = @import("crypto");
 const stdx = @import("stdx");
 const out = stdx.stdio.out;
 
+const files = @import("scute_files.zig");
+const validation = @import("scute_validation.zig");
+
 const oid_common_name = [_]u8{ 0x55, 0x04, 0x03 };
 const oid_ecdsa_with_sha256 = [_]u8{ 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02 };
 const oid_basic_constraints = [_]u8{ 0x55, 0x1d, 0x13 };
@@ -35,14 +38,14 @@ pub const San = union(enum) {
 
 pub const ParseSanError = error{InvalidSan};
 
+pub const isValidCommonName = validation.isValidCommonName;
+pub const isValidDnsName = validation.isValidDnsName;
+
 /// Parse one `--san` value: `dns:<name>` or `ip:<address>`.
 pub fn parseSan(text: []const u8) ParseSanError!San {
     if (mem.startsWith(u8, text, "dns:")) {
         const name = text["dns:".len..];
-        if (name.len == 0) return error.InvalidSan;
-        for (name) |c| {
-            if (c < 0x21 or c > 0x7e) return error.InvalidSan;
-        }
+        if (!isValidDnsName(name)) return error.InvalidSan;
         return .{ .dns = name };
     }
     if (mem.startsWith(u8, text, "ip:")) {
@@ -61,11 +64,11 @@ pub const Options = struct {
     cn: []const u8 = "localhost",
     sans: []const San = &.{},
     prefix: []const u8,
+    force: bool = false,
 };
 
 pub fn generate(gpa: Allocator, io: Io, opts: Options) !void {
-    if (opts.cn.len == 0) return error.InvalidCommonName;
-    if (!std.unicode.utf8ValidateSlice(opts.cn)) return error.InvalidCommonName;
+    if (!isValidCommonName(opts.cn)) return error.InvalidCommonName;
 
     var secret: crypto.p256.Scalar = undefined;
     defer std.crypto.secureZero(u8, &secret);
@@ -165,7 +168,8 @@ pub fn generate(gpa: Allocator, io: Io, opts: Options) !void {
     const cert_pem_buf = try gpa.alloc(u8, cert_pem_len);
     const cert_pem = try crypto.key_encode.encodePem("CERTIFICATE", cert_der, cert_pem_buf);
 
-    try writeFile(gpa, io, opts.prefix, ".key", priv_pem);
+    const key_path = try gpa.print("{s}.key", .{opts.prefix});
+    try files.writeSecret(io, key_path, priv_pem, opts.force);
     try writeFile(gpa, io, opts.prefix, ".pub", pub_pem);
     try writeFile(gpa, io, opts.prefix, ".crt", cert_pem);
     try writeFile(gpa, io, opts.prefix, ".crt.der", cert_der);

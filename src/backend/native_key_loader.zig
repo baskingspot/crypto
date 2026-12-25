@@ -354,6 +354,7 @@ pub fn decryptCbc(
     while (offset < ciphertext.len) : (offset += 16) {
         var block: [16]u8 = ciphertext[offset..][0..16].*;
         var plain: [16]u8 = undefined;
+        defer crypto.secureZero(u8, &plain);
         ctx.decrypt(&plain, &block);
         for (&plain, previous) |*byte, last| byte.* ^= last;
         out[offset..][0..16].* = plain;

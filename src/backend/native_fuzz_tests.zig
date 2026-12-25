@@ -48,6 +48,9 @@ test "fuzz PBES2 seed has valid nested parameters and bounded work" {
 
 const FuzzCtx = struct {
     ec: native.pkey,
+    p384: native.pkey,
+    p521: ?native.pkey,
+    ed25519: native.pkey,
     rsa: native.pkey,
 };
 
@@ -101,16 +104,31 @@ fn fuzzParsers(ctx: FuzzCtx, smith: *testing.Smith) anyerror!void {
     // Valid fixture keys isolate the hostile input to the certificate and its
     // nested SPKI walk, including the nested RSA public-key loader.
     if (native.privateKeyPairsWithCertificate(ctx.ec, input)) |_| {} else |_| {}
+    if (native.privateKeyPairsWithCertificate(ctx.p384, input)) |_| {} else |_| {}
+    if (ctx.p521) |key| {
+        if (native.privateKeyPairsWithCertificate(key, input)) |_| {} else |_| {}
+    }
+    if (native.privateKeyPairsWithCertificate(ctx.ed25519, input)) |_| {} else |_| {}
     if (native.privateKeyPairsWithCertificate(ctx.rsa, input)) |_| {} else |_| {}
     if (rsa.PublicKey.fromDer(input)) |_| {} else |_| {}
 }
 
 test "fuzz: native DER, PEM, PBES2, cert-pairing, and RSA parsers return or reject, never panic" {
+    const p521_key: ?native.pkey = if (native.supportsCurve(.p521))
+        try native.privateKeyFromDer(&fixtures.native_p521_pkcs8_der)
+    else
+        null;
     var ctx: FuzzCtx = .{
         .ec = try native.privateKeyFromP256Scalar(&fixtures.server_ecdsa_scalar),
+        .p384 = try native.privateKeyFromDer(&fixtures.native_p384_pkcs8_der),
+        .p521 = p521_key,
+        .ed25519 = try native.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der),
         .rsa = try native.privateKeyFromDer(&fixtures.native_rsa_pkcs1_der),
     };
     defer native.freeEcKey(&ctx.ec);
+    defer native.freeEcKey(&ctx.p384);
+    defer if (ctx.p521) |*key| native.freeEcKey(key);
+    defer native.freeEcKey(&ctx.ed25519);
     defer native.freeEcKey(&ctx.rsa);
 
     try testing.fuzz(ctx, fuzzParsers, .{
@@ -118,12 +136,17 @@ test "fuzz: native DER, PEM, PBES2, cert-pairing, and RSA parsers return or reje
             &fixtures.native_p256_pkcs8_der,
             &fixtures.native_p384_pkcs8_der,
             &fixtures.native_p384_sec1_der,
+            &fixtures.native_p521_pkcs8_der,
+            &fixtures.native_p521_sec1_compressed_der,
             &fixtures.native_p256_sec1_der,
             &fixtures.native_p256_sec1_compressed_der,
             &fixtures.native_ed25519_pkcs8_der,
             &fixtures.native_rsa_pkcs1_der,
             fixtures.native_p256_sec1_pem,
             fixtures.native_ec_parameters_pem,
+            fixtures.ec_p384_key_pem,
+            fixtures.ec_p521_key_pem,
+            fixtures.ec_p521_key_compressed_pem,
             fixtures.ed25519_key_pem,
             fixtures.rsa_pss_key_pem,
             fixtures.rsa_pss_3072_key_pem,

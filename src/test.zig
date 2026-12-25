@@ -14,6 +14,7 @@ test {
     _ = @import("rsa_oaep_wycheproof.zig");
     _ = @import("scrypt_params.zig");
     _ = @import("scrypt_tests.zig");
+    _ = @import("scute_validation.zig");
     _ = @import("rsa_wycheproof.zig");
     _ = @import("backend/native.zig");
     _ = @import("backend/native_key_loader_tests.zig");

@@ -172,11 +172,12 @@ check-macos-asm:
 check-asm:
     python3 tools/check_asm.py
 
-[doc("Build and install scute, then run its info command")]
+[doc("Build and install scute, then run its info smoke test and CLI round-trips")]
 [group("test")]
 check-scute:
     zig build -Doptimize=fast
     ./zig-out/bin/scute info > /dev/null
+    bash tools/scute_cli_test.sh ./zig-out/bin/scute
 
 [doc("Build the scute Nix package in the sandbox with no network, and run it")]
 [group("test")]

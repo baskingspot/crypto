@@ -136,6 +136,14 @@ pub const native_p521_pkcs8_der = hex(
         "a8b89d0a5625ad",
 );
 
+pub const native_p521_sec1_compressed_der = hex(
+    "30819802010104420039b3c3b05a973622aaa022650ebcf71f4b103827cec554f68d7023e14c" ++
+        "01dfcb631f75042ddf922f0552ec9625e93f99bc5c652d48ba71f10d4a2057e7455e63f8a007" ++
+        "06052b81040023a1460344000300e53a448180306ca2d599c82107ca0137339b8482240a9c3d" ++
+        "a9d7625f97446dd92452d10ad802bfd797dc60b9cb0bb5e0602bdf799691d83f3216732aba00" ++
+        "514cdd",
+);
+
 pub const native_p256_pkcs8_der = [_]u8{
     0x30, 0x81, 0x87, 0x02, 0x01, 0x00, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86,
     0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d,
