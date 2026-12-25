@@ -9,7 +9,6 @@ const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
-const builtin = @import("builtin");
 
 const fixtures = @import("fixtures");
 const stdx = @import("stdx");
@@ -439,11 +438,11 @@ test "ct memcheck: native ECDSA P-256 deterministic signing" {
     try testing.expectEqualSlices(u8, expected_sig, actual_sig);
 }
 
-// Fastp's NEON path cannot be translated by Valgrind on aarch64; the x86_64
-// memcheck job runs these fastp-backed P-384/P-521 paths. The assembly uses
-// the same engine and input-independent control flow on both targets.
+// Fastp's generic NEON routines run under Valgrind on aarch64. The DIT and
+// SVE2 variants are masked by Valgrind's HWCAP view. On x86_64 Valgrind's
+// synthetic CPUID has no ADX, so the selected field is the portable C field;
+// MULX, AVX2, and IFMA assembly variants are outside this memcheck lane.
 test "ct memcheck: native ECDSA P-384 and P-521 deterministic signing" {
-    if (comptime builtin.cpu.arch != .x86_64) return error.SkipZigTest;
     if (comptime !fastp.compiled) return error.SkipZigTest;
 
     const EcdsaP384 = ecdsa.Ecdsa(crypto.ecc.P384, crypto.hash.sha2.Sha384);
