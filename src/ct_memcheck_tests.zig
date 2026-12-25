@@ -42,12 +42,12 @@ test "ct memcheck: native AES-128-GCM and AES-256-GCM seal and open" {
 
     var ct128: [256]u8 = undefined;
     var tag128: [16]u8 = undefined;
-    aes_gcm.Aes128Gcm.encrypt(&ct128, &tag128, &plaintext, ad, nonce, key128);
+    aes_gcm.Aes128Gcm.encrypt(&ct128, &tag128, &plaintext, ad, nonce, &key128);
     declassify(&ct128);
     declassify(&tag128);
 
     var pt128: [256]u8 = undefined;
-    try aes_gcm.Aes128Gcm.decrypt(&pt128, &ct128, tag128, ad, nonce, key128);
+    try aes_gcm.Aes128Gcm.decrypt(&pt128, &ct128, tag128, ad, nonce, &key128);
     declassify(&pt128);
 
     var bad_tag128 = tag128;
@@ -55,17 +55,17 @@ test "ct memcheck: native AES-128-GCM and AES-256-GCM seal and open" {
     var bad_pt128: [256]u8 = @splat(0xaa);
     try testing.expectError(
         error.AuthenticationFailed,
-        aes_gcm.Aes128Gcm.decrypt(&bad_pt128, &ct128, bad_tag128, ad, nonce, key128),
+        aes_gcm.Aes128Gcm.decrypt(&bad_pt128, &ct128, bad_tag128, ad, nonce, &key128),
     );
 
     var ct256: [256]u8 = undefined;
     var tag256: [16]u8 = undefined;
-    aes_gcm.Aes256Gcm.encrypt(&ct256, &tag256, &plaintext, ad, nonce, key256);
+    aes_gcm.Aes256Gcm.encrypt(&ct256, &tag256, &plaintext, ad, nonce, &key256);
     declassify(&ct256);
     declassify(&tag256);
 
     var pt256: [256]u8 = undefined;
-    try aes_gcm.Aes256Gcm.decrypt(&pt256, &ct256, tag256, ad, nonce, key256);
+    try aes_gcm.Aes256Gcm.decrypt(&pt256, &ct256, tag256, ad, nonce, &key256);
     declassify(&pt256);
 
     declassify(&plaintext);
@@ -85,12 +85,12 @@ test "ct memcheck: native ChaCha20-Poly1305 seal and open" {
 
     var ct: [300]u8 = undefined;
     var tag: [16]u8 = undefined;
-    chacha20_poly1305.encrypt(&ct, &tag, &plaintext, ad, nonce, key);
+    chacha20_poly1305.encrypt(&ct, &tag, &plaintext, ad, nonce, &key);
     declassify(&ct);
     declassify(&tag);
 
     var pt: [300]u8 = undefined;
-    try chacha20_poly1305.decrypt(&pt, &ct, tag, ad, nonce, key);
+    try chacha20_poly1305.decrypt(&pt, &ct, tag, ad, nonce, &key);
     declassify(&pt);
 
     var bad_tag = tag;
@@ -98,7 +98,7 @@ test "ct memcheck: native ChaCha20-Poly1305 seal and open" {
     var bad_pt: [300]u8 = @splat(0xaa);
     try testing.expectError(
         error.AuthenticationFailed,
-        chacha20_poly1305.decrypt(&bad_pt, &ct, bad_tag, ad, nonce, key),
+        chacha20_poly1305.decrypt(&bad_pt, &ct, bad_tag, ad, nonce, &key),
     );
 
     declassify(&plaintext);
@@ -117,12 +117,12 @@ test "ct memcheck: native ChaCha20-Poly1305 two-pass seal and open" {
 
     var ct: [8193]u8 = undefined;
     var tag: [16]u8 = undefined;
-    chacha20_poly1305.encrypt(&ct, &tag, &plaintext, ad, nonce, key);
+    chacha20_poly1305.encrypt(&ct, &tag, &plaintext, ad, nonce, &key);
     declassify(&ct);
     declassify(&tag);
 
     var pt: [8193]u8 = undefined;
-    try chacha20_poly1305.decrypt(&pt, &ct, tag, ad, nonce, key);
+    try chacha20_poly1305.decrypt(&pt, &ct, tag, ad, nonce, &key);
     declassify(&pt);
 
     var bad_tag = tag;
@@ -130,11 +130,85 @@ test "ct memcheck: native ChaCha20-Poly1305 two-pass seal and open" {
     var bad_pt: [8193]u8 = @splat(0xaa);
     try testing.expectError(
         error.AuthenticationFailed,
-        chacha20_poly1305.decrypt(&bad_pt, &ct, bad_tag, ad, nonce, key),
+        chacha20_poly1305.decrypt(&bad_pt, &ct, bad_tag, ad, nonce, &key),
     );
 
     declassify(&plaintext);
     try testing.expectEqualSlices(u8, &plaintext, &pt);
+}
+
+// `encrypt2` and the directional handles share the native context and the
+// same cached-key paths. Valgrind masks SHA3 out of HWCAP, so on aarch64 this
+// reaches the 4x GCM kernel, not unroll8.
+test "ct memcheck: native AEAD encrypt2 and directional contexts" {
+    const types = @import("types.zig");
+    var key: [32]u8 = @splat(0x42);
+    var expected_plain: [96]u8 = undefined;
+    for (&expected_plain, 0..) |*byte, i| byte.* = @truncate(i *% 29 +% 5);
+    var plaintext = expected_plain;
+    const ad = "memcheck encrypt2 ad";
+    const nonce: [12]u8 = @splat(0x21);
+
+    classify(&key);
+    classify(&plaintext);
+
+    inline for (.{
+        types.AeadAlgorithm.aes_128_gcm,
+        types.AeadAlgorithm.aes_256_gcm,
+        types.AeadAlgorithm.chacha20_poly1305,
+    }) |suite| {
+        const key_bytes = key[0..suite.keyLen()];
+
+        var ctx: native.AeadContext = undefined;
+        try native.aeadInitInto(&ctx, suite, key_bytes);
+        defer native.aeadDeinit(&ctx);
+        var ciphertext: [plaintext.len]u8 = undefined;
+        var tag: [16]u8 = undefined;
+        native.aeadEncrypt2(
+            &ctx,
+            &ciphertext,
+            &tag,
+            plaintext[0..24],
+            plaintext[24..],
+            ad,
+            &nonce,
+        ) catch unreachable;
+        declassify(&ciphertext);
+        declassify(&tag);
+        var opened: [plaintext.len]u8 = undefined;
+        native.aeadDecrypt(&ctx, &opened, &ciphertext, &tag, ad, &nonce) catch unreachable;
+        declassify(&opened);
+        try testing.expectEqualSlices(u8, &expected_plain, &opened);
+
+        var enc: native.AeadEncryptContext = undefined;
+        try native.aeadEncryptInitInto(&enc, suite, key_bytes);
+        defer native.aeadEncryptDeinit(&enc);
+        var dec: native.AeadDecryptContext = undefined;
+        try native.aeadDecryptInitInto(&dec, suite, key_bytes);
+        defer native.aeadDecryptDeinit(&dec);
+        native.aeadEncryptOnly2(
+            &enc,
+            &ciphertext,
+            &tag,
+            plaintext[0..24],
+            plaintext[24..],
+            ad,
+            &nonce,
+        ) catch unreachable;
+        declassify(&ciphertext);
+        declassify(&tag);
+        native.aeadDecryptOnly(&dec, &opened, &ciphertext, &tag, ad, &nonce) catch unreachable;
+        declassify(&opened);
+        try testing.expectEqualSlices(u8, &expected_plain, &opened);
+
+        native.aeadEncryptOnly(&enc, &ciphertext, &tag, &plaintext, ad, &nonce) catch unreachable;
+        declassify(&ciphertext);
+        declassify(&tag);
+        native.aeadDecryptOnly(&dec, &opened, &ciphertext, &tag, ad, &nonce) catch unreachable;
+        declassify(&opened);
+        try testing.expectEqualSlices(u8, &expected_plain, &opened);
+    }
+    declassify(&plaintext);
 }
 
 test "ct memcheck: native X25519 public recovery and shared secret" {

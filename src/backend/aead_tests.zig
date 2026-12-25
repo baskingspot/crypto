@@ -725,6 +725,101 @@ test "backend.aead: encrypt2 matches encrypt across suites and split lengths" {
     }
 }
 
+test "backend.aead: encrypt2 rejects AAD aliasing ciphertext or tag across suites" {
+    inline for (types.aead_algorithms) |suite| {
+        if (comptime !backend.supportsAlg(suite)) continue;
+        const key: [suite.keyLen()]u8 = @splat(0x42);
+        const nonce: [12]u8 = @splat(0x11);
+        var ctx = try backend.aead.init(suite, &key);
+        defer backend.aead.deinit(&ctx);
+        var enc_ctx = try backend.aead.EncryptContext.init(suite, &key);
+        defer enc_ctx.deinit();
+
+        const plain: [32]u8 = @splat(0x55);
+        const head_lens = [_]usize{ 5, 20 };
+        for (head_lens) |hlen| {
+            var storage: [32 + backend.aead.tag_len]u8 = @splat(0xaa);
+            const ct = storage[0..32];
+            const tag: *backend.aead.Tag = @ptrCast(&storage[32]);
+            const head = plain[0..hlen];
+            const body = plain[hlen..32];
+            const ad_in_head = storage[0..4];
+            const ad_in_body = storage[24..28];
+            const ad_in_tag = storage[36..44];
+            const before = storage;
+
+            try testing.expectError(
+                error.InputAliasesOutput,
+                backend.aead.encrypt2(&ctx, ct, tag, head, body, ad_in_head, &nonce),
+            );
+            try testing.expectError(
+                error.InputAliasesOutput,
+                backend.aead.encrypt2(&ctx, ct, tag, head, body, ad_in_body, &nonce),
+            );
+            try testing.expectError(
+                error.InputAliasesOutput,
+                backend.aead.encrypt2(&ctx, ct, tag, head, body, ad_in_tag, &nonce),
+            );
+            try testing.expectError(
+                error.InputAliasesOutput,
+                enc_ctx.encrypt2(ct, tag, head, body, ad_in_head, &nonce),
+            );
+            try testing.expectError(
+                error.InputAliasesOutput,
+                enc_ctx.encrypt2(ct, tag, head, body, ad_in_body, &nonce),
+            );
+            try testing.expectError(
+                error.InputAliasesOutput,
+                enc_ctx.encrypt2(ct, tag, head, body, ad_in_tag, &nonce),
+            );
+            try testing.expectEqualSlices(u8, &before, &storage);
+        }
+    }
+}
+
+test "backend.aead: decrypt rejects tag aliasing output across suites" {
+    const plaintext = "0123456789abcdef";
+    const nonce: [backend.aead.nonce_len]u8 = @splat(0xcd);
+    inline for (types.aead_algorithms) |suite| {
+        if (comptime !backend.supportsAlg(suite)) continue;
+        const key: [suite.keyLen()]u8 = @splat(0xab);
+        var ctx = try backend.aead.init(suite, &key);
+        defer backend.aead.deinit(&ctx);
+        var enc = try backend.aead.EncryptContext.init(suite, &key);
+        defer enc.deinit();
+        var dec = try backend.aead.DecryptContext.init(suite, &key);
+        defer dec.deinit();
+
+        var ciphertext: [plaintext.len]u8 = undefined;
+        var tag: backend.aead.Tag = undefined;
+        try enc.encrypt(&ciphertext, &tag, plaintext, aead_test_ad, &nonce);
+
+        var storage: [backend.aead.tag_len + plaintext.len]u8 = undefined;
+        @memcpy(storage[0..backend.aead.tag_len], &tag);
+        @memcpy(storage[backend.aead.tag_len..], &ciphertext);
+        const tag_alias: *const backend.aead.Tag = @ptrCast(&storage[0]);
+        const ct = storage[backend.aead.tag_len..];
+        const before = storage;
+
+        try testing.expectError(
+            error.InputAliasesOutput,
+            backend.aead.decrypt(
+                &ctx,
+                storage[0..plaintext.len],
+                ct,
+                tag_alias,
+                aead_test_ad,
+                &nonce,
+            ),
+        );
+        try testing.expectError(
+            error.InputAliasesOutput,
+            dec.decrypt(storage[0..plaintext.len], ct, tag_alias, aead_test_ad, &nonce),
+        );
+        try testing.expectEqualSlices(u8, &before, &storage);
+    }
+}
+
 test "backend.aead: encrypt2 rejects input aliasing tag" {
     const key: [16]u8 = @splat(0x42);
     const nonce: [12]u8 = @splat(0x11);

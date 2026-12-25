@@ -67,7 +67,7 @@ pub fn encrypt(
     plaintext: []const u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) void {
     if (comptime armv8.compiled) {
         if (armv8.available()) return armv8.encrypt(ciphertext, tag, plaintext, ad, npub, key);
@@ -75,7 +75,7 @@ pub fn encrypt(
     if (comptime x86_64.compiled) {
         if (x86_64.available()) return x86_64.encrypt(ciphertext, tag, plaintext, ad, npub, key);
     }
-    crypto.aead.chacha_poly.ChaCha20Poly1305.encrypt(ciphertext, tag, plaintext, ad, npub, key);
+    crypto.aead.chacha_poly.ChaCha20Poly1305.encrypt(ciphertext, tag, plaintext, ad, npub, key.*);
 }
 
 pub fn decrypt(
@@ -84,7 +84,7 @@ pub fn decrypt(
     tag: [tag_length]u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) crypto.errors.AuthenticationError!void {
     if (comptime armv8.compiled) {
         if (armv8.available()) return armv8.decrypt(plaintext, ciphertext, tag, ad, npub, key);
@@ -98,7 +98,7 @@ pub fn decrypt(
         tag,
         ad,
         npub,
-        key,
+        key.*,
     );
 }
 
@@ -317,7 +317,7 @@ fn expectAwsVectors(
             vector.plaintext,
             vector.ad,
             vector.nonce,
-            vector.key,
+            &vector.key,
         );
         try testing.expectEqualSlices(u8, vector.ciphertext, ciphertext[0..vector.plaintext.len]);
         try testing.expectEqualSlices(u8, &vector.tag, &tag);
@@ -329,7 +329,7 @@ fn expectAwsVectors(
             vector.tag,
             vector.ad,
             vector.nonce,
-            vector.key,
+            &vector.key,
         );
         try testing.expectEqualSlices(u8, vector.plaintext, plaintext[0..vector.ciphertext.len]);
     }
@@ -358,7 +358,7 @@ test "ChaCha20-Poly1305 x86_64 kernels match AWS-LC vectors" {
                     pt: []const u8,
                     ad: []const u8,
                     npub: [nonce_length]u8,
-                    key: [key_length]u8,
+                    key: *const [key_length]u8,
                 ) void {
                     x86_64.encryptKernel(kernel, ct, tag, pt, ad, npub, key);
                 }
@@ -368,7 +368,7 @@ test "ChaCha20-Poly1305 x86_64 kernels match AWS-LC vectors" {
                     tag: [tag_length]u8,
                     ad: []const u8,
                     npub: [nonce_length]u8,
-                    key: [key_length]u8,
+                    key: *const [key_length]u8,
                 ) crypto.errors.AuthenticationError!void {
                     return x86_64.decryptKernel(kernel, pt, ct, tag, ad, npub, key);
                 }

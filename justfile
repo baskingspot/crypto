@@ -22,7 +22,37 @@ cpu:
 [doc("Run the native x86_64 suite under qemu with an SSE-only CPU")]
 [group("test")]
 test-qemu-sse:
-    QEMU_CPU=Haswell nix shell nixpkgs#qemu --command zig build test -Dcrypto=native -Dtarget=x86_64-linux-musl -fqemu
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Build the x86_64 test binaries, then run them explicitly with qemu so an
+    # x86_64 host cannot execute them natively. `-avx2` keeps Haswell minus the
+    # AVX2 kernel selection, forcing the SSE ChaCha20-Poly1305 and AES-GCM paths.
+    qemu="$(nix build --no-link --print-out-paths nixpkgs#qemu)/bin/qemu-x86_64"
+    log="$(mktemp)"
+    trap 'rm -f "$log"' EXIT
+    status=0
+    zig build test -Dcrypto=native -Dtarget=x86_64-linux-musl --verbose >"$log" 2>&1 || status=$?
+    if [ "$status" -ne 0 ] && ! grep -q "unable to spawn foreign binary" "$log"; then
+        cat "$log" >&2
+        exit "$status"
+    fi
+    mapfile -t binaries < <(sed -n 's/^info(verbose): \(.*\/test\)$/\1/p' "$log" | sort -u)
+    if [ "${#binaries[@]}" -eq 0 ]; then
+        cat "$log" >&2
+        echo 'test-qemu-sse: no test binaries built' >&2
+        exit 1
+    fi
+    output=""
+    for binary in "${binaries[@]}"; do
+        run_output="$("$qemu" -cpu Haswell,-avx2 "$binary" 2>&1)" || {
+            printf '%s\n' "$run_output" >&2
+            exit 1
+        }
+        printf '%s\n' "$run_output"
+        output+="$run_output"$'\n'
+    done
+    grep -Fxq 'AES-GCM x86_64 kernel: sse' <<<"$output"
+    grep -Fxq 'ChaCha20-Poly1305 x86_64 kernel: sse' <<<"$output"
 
 [doc("Native suite with the baseline CPU: proves the stitched path is optional")]
 [group("test")]

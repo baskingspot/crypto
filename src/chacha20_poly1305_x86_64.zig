@@ -318,21 +318,21 @@ pub fn encryptKernel(
     plaintext: []const u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) void {
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
     if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
-        var poly: Poly1305Avx512(kernel == .avx512_ifma) = .init(npub, &key);
+        var poly: Poly1305Avx512(kernel == .avx512_ifma) = .init(npub, key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
-        chacha20Avx512(ciphertext, plaintext, npub, &key, 1);
+        chacha20Avx512(ciphertext, plaintext, npub, key, 1);
         poly.update(ciphertext);
         tag.* = poly.final(ad.len, ciphertext.len);
         return;
     }
     var data: SealData = .{ .in = .{
-        .key = key,
+        .key = key.*,
         .counter = 0,
         .nonce = npub,
         .extra_ciphertext = tag,
@@ -368,7 +368,7 @@ pub fn encrypt(
     plaintext: []const u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) void {
     const kernel = detectKernel();
     assert(kernel != .unavailable);
@@ -388,12 +388,12 @@ pub fn decryptKernel(
     tag: [tag_length]u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) crypto.errors.AuthenticationError!void {
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
     if (comptime kernel == .avx512 or kernel == .avx512_ifma) {
-        var poly: Poly1305Avx512(kernel == .avx512_ifma) = .init(npub, &key);
+        var poly: Poly1305Avx512(kernel == .avx512_ifma) = .init(npub, key);
         defer crypto.secureZero(u8, mem.asBytes(&poly));
         poly.update(ad);
         // Authenticate before decrypting so exact in-place operation cannot
@@ -406,11 +406,11 @@ pub fn decryptKernel(
             crypto.secureZero(u8, plaintext);
             return error.AuthenticationFailed;
         }
-        chacha20Avx512(plaintext, ciphertext, npub, &key, 1);
+        chacha20Avx512(plaintext, ciphertext, npub, key, 1);
         return;
     }
     var data: OpenData = .{ .in = .{
-        .key = key,
+        .key = key.*,
         .counter = 0,
         .nonce = npub,
     } };
@@ -449,7 +449,7 @@ pub fn decrypt(
     tag: [tag_length]u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) crypto.errors.AuthenticationError!void {
     const kernel = detectKernel();
     assert(kernel != .unavailable);
@@ -471,7 +471,7 @@ fn expectFailedOpenZero(
     tag: [tag_length]u8,
     ad: []const u8,
     nonce: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) !void {
     @memset(plaintext, 0xaa);
     try testing.expectError(
@@ -521,11 +521,11 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
                 );
 
                 var tag: [tag_length]u8 = undefined;
-                encryptKernel(kernel, ciphertext[0..len], &tag, source[0..len], ad, nonce, key);
+                encryptKernel(kernel, ciphertext[0..len], &tag, source[0..len], ad, nonce, &key);
                 try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
                 try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
-                try decryptKernel(kernel, opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
+                try decryptKernel(kernel, opened[0..len], ciphertext[0..len], tag, ad, nonce, &key);
                 try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
 
                 var bad_tag = tag;
@@ -537,7 +537,7 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
                     bad_tag,
                     ad,
                     nonce,
-                    key,
+                    &key,
                 );
             }
 
@@ -545,13 +545,13 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
             var expected_tag: [tag_length]u8 = undefined;
             Reference.encrypt(&expected_ciphertext, &expected_tag, &source, ad, nonce, key);
             var tag: [tag_length]u8 = undefined;
-            encryptKernel(kernel, &ciphertext, &tag, &source, ad, nonce, key);
+            encryptKernel(kernel, &ciphertext, &tag, &source, ad, nonce, &key);
             try testing.expectEqualSlices(u8, &expected_ciphertext, &ciphertext);
             try testing.expectEqualSlices(u8, &expected_tag, &tag);
-            try decryptKernel(kernel, &opened, &ciphertext, tag, ad, nonce, key);
+            try decryptKernel(kernel, &opened, &ciphertext, tag, ad, nonce, &key);
             try testing.expectEqualSlices(u8, &source, &opened);
             tag[0] ^= 1;
-            try expectFailedOpenZero(kernel, &opened, &ciphertext, tag, ad, nonce, key);
+            try expectFailedOpenZero(kernel, &opened, &ciphertext, tag, ad, nonce, &key);
 
             // The IFMA 4x path computes the r powers on the first call and
             // reloads them on a later call; that only happens with AAD of at
@@ -576,7 +576,7 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
                         source[0..len],
                         large_ad,
                         nonce,
-                        key,
+                        &key,
                     );
                     try testing.expectEqualSlices(
                         u8,
@@ -591,7 +591,7 @@ test "ChaCha20-Poly1305 x86_64 kernels differential and failure contract" {
                         tag,
                         large_ad,
                         nonce,
-                        key,
+                        &key,
                     );
                     try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
                 }
@@ -617,7 +617,7 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
             for (lengths) |len| {
                 @memcpy(message[0..len], original[0..len]);
                 var tag: [tag_length]u8 = undefined;
-                encryptKernel(kernel, message[0..len], &tag, message[0..len], ad, nonce, key);
+                encryptKernel(kernel, message[0..len], &tag, message[0..len], ad, nonce, &key);
                 var expected_tag: [tag_length]u8 = undefined;
                 Reference.encrypt(
                     expected[0..len],
@@ -630,17 +630,17 @@ test "ChaCha20-Poly1305 x86_64 kernels support in-place operation" {
                 try testing.expectEqualSlices(u8, expected[0..len], message[0..len]);
                 try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
-                try decryptKernel(kernel, message[0..len], message[0..len], tag, ad, nonce, key);
+                try decryptKernel(kernel, message[0..len], message[0..len], tag, ad, nonce, &key);
                 try testing.expectEqualSlices(u8, original[0..len], message[0..len]);
 
                 // Failed in-place opens must zero the entire output, including
                 // paths that authenticate before writing any plaintext.
                 @memcpy(message[0..len], original[0..len]);
-                encryptKernel(kernel, message[0..len], &tag, message[0..len], ad, nonce, key);
+                encryptKernel(kernel, message[0..len], &tag, message[0..len], ad, nonce, &key);
                 tag[0] ^= 1;
                 try testing.expectError(
                     error.AuthenticationFailed,
-                    decryptKernel(kernel, message[0..len], message[0..len], tag, ad, nonce, key),
+                    decryptKernel(kernel, message[0..len], message[0..len], tag, ad, nonce, &key),
                 );
                 for (message[0..len]) |byte| try testing.expectEqual(@as(u8, 0), byte);
             }

@@ -371,26 +371,31 @@ pub fn aeadInitInto(ctx: *AeadContext, suite: AeadAlgorithm, key_bytes: []const 
     crypto.secureZero(u8, mem.asBytes(ctx));
     switch (suite) {
         .aes_128_gcm => {
+            const key: *const [16]u8 = @ptrCast(key_bytes.ptr);
             if (comptime has_aes_gcm_cache) {
                 if (aesGcmCacheAvailable()) {
                     ctx.* = .{ .aes_128_gcm_cached = undefined };
-                    aesGcmCacheInitInto(&ctx.aes_128_gcm_cached, key_bytes[0..16].*);
+                    aesGcmCacheInitInto(&ctx.aes_128_gcm_cached, key);
                     return;
                 }
             }
-            ctx.* = .{ .aes_128_gcm_soft = key_bytes[0..16].* };
+            ctx.* = .{ .aes_128_gcm_soft = key.* };
         },
         .aes_256_gcm => {
+            const key: *const [32]u8 = @ptrCast(key_bytes.ptr);
             if (comptime has_aes_gcm_cache) {
                 if (aesGcmCacheAvailable()) {
                     ctx.* = .{ .aes_256_gcm_cached = undefined };
-                    aesGcmCacheInitInto(&ctx.aes_256_gcm_cached, key_bytes[0..32].*);
+                    aesGcmCacheInitInto(&ctx.aes_256_gcm_cached, key);
                     return;
                 }
             }
-            ctx.* = .{ .aes_256_gcm_soft = key_bytes[0..32].* };
+            ctx.* = .{ .aes_256_gcm_soft = key.* };
         },
-        .chacha20_poly1305 => ctx.* = .{ .chacha20_poly1305 = key_bytes[0..32].* },
+        .chacha20_poly1305 => {
+            const key: *const [32]u8 = @ptrCast(key_bytes.ptr);
+            ctx.* = .{ .chacha20_poly1305 = key.* };
+        },
     }
 }
 
@@ -428,7 +433,7 @@ pub fn aeadEncrypt(
             }
             unreachable;
         },
-        .aes_128_gcm_soft => |key| @call(.never_inline, aes_gcm.Aes128Gcm.encrypt, .{
+        .aes_128_gcm_soft => |*key| @call(.never_inline, aes_gcm.Aes128Gcm.encrypt, .{
             ciphertext,
             tag,
             plaintext,
@@ -436,7 +441,7 @@ pub fn aeadEncrypt(
             npub.*,
             key,
         }),
-        .aes_256_gcm_soft => |key| @call(.never_inline, aes_gcm.Aes256Gcm.encrypt, .{
+        .aes_256_gcm_soft => |*key| @call(.never_inline, aes_gcm.Aes256Gcm.encrypt, .{
             ciphertext,
             tag,
             plaintext,
@@ -444,7 +449,7 @@ pub fn aeadEncrypt(
             npub.*,
             key,
         }),
-        .chacha20_poly1305 => |key| @call(.never_inline, chacha20_poly1305.encrypt, .{
+        .chacha20_poly1305 => |*key| @call(.never_inline, chacha20_poly1305.encrypt, .{
             ciphertext,
             tag,
             plaintext,
@@ -511,7 +516,7 @@ pub fn aeadDecrypt(
             }
             unreachable;
         },
-        .aes_128_gcm_soft => |key| return @call(.never_inline, aes_gcm.Aes128Gcm.decrypt, .{
+        .aes_128_gcm_soft => |*key| return @call(.never_inline, aes_gcm.Aes128Gcm.decrypt, .{
             plaintext,
             ciphertext,
             tag.*,
@@ -519,7 +524,7 @@ pub fn aeadDecrypt(
             npub.*,
             key,
         }),
-        .aes_256_gcm_soft => |key| return @call(.never_inline, aes_gcm.Aes256Gcm.decrypt, .{
+        .aes_256_gcm_soft => |*key| return @call(.never_inline, aes_gcm.Aes256Gcm.decrypt, .{
             plaintext,
             ciphertext,
             tag.*,
@@ -527,7 +532,7 @@ pub fn aeadDecrypt(
             npub.*,
             key,
         }),
-        .chacha20_poly1305 => |key| return @call(.never_inline, chacha20_poly1305.decrypt, .{
+        .chacha20_poly1305 => |*key| return @call(.never_inline, chacha20_poly1305.decrypt, .{
             plaintext,
             ciphertext,
             tag.*,

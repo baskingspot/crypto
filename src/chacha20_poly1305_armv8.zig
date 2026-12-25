@@ -111,7 +111,8 @@ pub fn available() bool {
 
 fn sve2Available() bool {
     if (comptime !compiled) return false;
-    return arch.aarch64.detect().has(.sve2);
+    const info = arch.aarch64.detect();
+    return info.has(.sve) and info.has(.sve2);
 }
 
 pub fn encrypt(
@@ -120,12 +121,12 @@ pub fn encrypt(
     plaintext: []const u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) void {
     assert(ciphertext.len == plaintext.len);
     common.assertLength(plaintext.len);
     if (plaintext.len >= two_pass_threshold and sve2Available()) {
-        return encryptTwoPass(ciphertext, tag, plaintext, ad, npub, &key);
+        return encryptTwoPass(ciphertext, tag, plaintext, ad, npub, key);
     }
     encryptStitched(ciphertext, tag, plaintext, ad, npub, key);
 }
@@ -136,10 +137,10 @@ fn encryptStitched(
     plaintext: []const u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) void {
     var data: SealData = .{ .in = .{
-        .key = key,
+        .key = key.*,
         .counter = 0,
         .nonce = npub,
         .extra_ciphertext = tag,
@@ -163,12 +164,12 @@ pub fn decrypt(
     tag: [tag_length]u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) crypto.errors.AuthenticationError!void {
     assert(plaintext.len == ciphertext.len);
     common.assertLength(ciphertext.len);
     if (ciphertext.len >= two_pass_threshold and sve2Available()) {
-        return decryptTwoPass(plaintext, ciphertext, tag, ad, npub, &key);
+        return decryptTwoPass(plaintext, ciphertext, tag, ad, npub, key);
     }
     return decryptStitched(plaintext, ciphertext, tag, ad, npub, key);
 }
@@ -179,10 +180,10 @@ fn decryptStitched(
     tag: [tag_length]u8,
     ad: []const u8,
     npub: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) crypto.errors.AuthenticationError!void {
     var data: OpenData = .{ .in = .{
-        .key = key,
+        .key = key.*,
         .counter = 0,
         .nonce = npub,
     } };
@@ -342,7 +343,7 @@ fn expectFailedOpenZero(
     tag: [tag_length]u8,
     ad: []const u8,
     nonce: [nonce_length]u8,
-    key: [key_length]u8,
+    key: *const [key_length]u8,
 ) !void {
     @memset(plaintext, 0xaa);
     try testing.expectError(
@@ -391,7 +392,7 @@ test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
 
             var ciphertext: [1024]u8 = undefined;
             var tag: [tag_length]u8 = undefined;
-            encrypt(ciphertext[0..len], &tag, source[0..len], ad, nonce, key);
+            encrypt(ciphertext[0..len], &tag, source[0..len], ad, nonce, &key);
             try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
             try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
@@ -405,13 +406,13 @@ test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
                 key,
             );
             var opened: [1024]u8 = undefined;
-            try decrypt(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
+            try decrypt(opened[0..len], ciphertext[0..len], tag, ad, nonce, &key);
             try testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
             try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
 
             var bad_tag = tag;
             bad_tag[len % tag_length] ^= 0x80;
-            try expectFailedOpenZero(opened[0..len], ciphertext[0..len], bad_tag, ad, nonce, key);
+            try expectFailedOpenZero(opened[0..len], ciphertext[0..len], bad_tag, ad, nonce, &key);
 
             if (len != 0) {
                 var bad_ciphertext = ciphertext;
@@ -422,7 +423,7 @@ test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
                     tag,
                     ad,
                     nonce,
-                    key,
+                    &key,
                 );
             }
             if (aad_len != 0) {
@@ -434,7 +435,7 @@ test "ChaCha20-Poly1305 stitched kernels differential and failure contract" {
                     tag,
                     bad_aad[0..aad_len],
                     nonce,
-                    key,
+                    &key,
                 );
             }
         }
@@ -456,7 +457,7 @@ fn expectTwoPassMatches(
 
     var stitched_ciphertext: [16384]u8 = undefined;
     var stitched_tag: [tag_length]u8 = undefined;
-    encryptStitched(stitched_ciphertext[0..len], &stitched_tag, source[0..len], ad, nonce, key);
+    encryptStitched(stitched_ciphertext[0..len], &stitched_tag, source[0..len], ad, nonce, &key);
     try testing.expectEqualSlices(u8, expected_ciphertext[0..len], stitched_ciphertext[0..len]);
     try testing.expectEqualSlices(u8, &expected_tag, &stitched_tag);
 
@@ -470,7 +471,7 @@ fn expectTwoPassMatches(
     var opened: [16384]u8 = undefined;
     try decryptTwoPass(opened[0..len], ciphertext[0..len], tag, ad, nonce, &key);
     try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
-    try decryptStitched(opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
+    try decryptStitched(opened[0..len], ciphertext[0..len], tag, ad, nonce, &key);
     try testing.expectEqualSlices(u8, source[0..len], opened[0..len]);
 
     const exercise_alias_and_tamper = aad_len == 17 and switch (len) {
@@ -486,11 +487,11 @@ fn expectTwoPassMatches(
 
         var bad_tag = tag;
         bad_tag[0] ^= 1;
-        try expectFailedOpenZero(message[0..len], ciphertext[0..len], bad_tag, ad, nonce, key);
+        try expectFailedOpenZero(message[0..len], ciphertext[0..len], bad_tag, ad, nonce, &key);
 
         var bad_ciphertext: [16384]u8 = ciphertext;
         bad_ciphertext[len - 1] ^= 1;
-        try expectFailedOpenZero(message[0..len], bad_ciphertext[0..len], tag, ad, nonce, key);
+        try expectFailedOpenZero(message[0..len], bad_ciphertext[0..len], tag, ad, nonce, &key);
 
         var bad_aad = aad_bytes.*;
         bad_aad[aad_len - 1] ^= 1;
@@ -500,14 +501,14 @@ fn expectTwoPassMatches(
             tag,
             bad_aad[0..aad_len],
             nonce,
-            key,
+            &key,
         );
     }
 
     if (len >= two_pass_threshold) {
         var dispatched_ciphertext: [16384]u8 = undefined;
         var dispatched_tag: [tag_length]u8 = undefined;
-        encrypt(dispatched_ciphertext[0..len], &dispatched_tag, source[0..len], ad, nonce, key);
+        encrypt(dispatched_ciphertext[0..len], &dispatched_tag, source[0..len], ad, nonce, &key);
         try testing.expectEqualSlices(
             u8,
             expected_ciphertext[0..len],
@@ -520,7 +521,7 @@ fn expectTwoPassMatches(
             dispatched_tag,
             ad,
             nonce,
-            key,
+            &key,
         );
         try testing.expectEqualSlices(u8, source[0..len], dispatched_ciphertext[0..len]);
     }
@@ -561,21 +562,22 @@ test "ChaCha20-Poly1305 two-pass matches std and stitched kernels" {
 
     var ciphertext: [two_pass_threshold]u8 = undefined;
     var tag: [tag_length]u8 = undefined;
-    encrypt(&ciphertext, &tag, source[0..two_pass_threshold], aad_bytes[0..17], nonce, key);
+    encrypt(&ciphertext, &tag, source[0..two_pass_threshold], aad_bytes[0..17], nonce, &key);
 
     var tampered_ciphertext = ciphertext;
     tampered_ciphertext[two_pass_threshold / 2] ^= 1;
     var opened: [two_pass_threshold]u8 = undefined;
-    try expectFailedOpenZero(&opened, &tampered_ciphertext, tag, aad_bytes[0..17], nonce, key);
+    try expectFailedOpenZero(&opened, &tampered_ciphertext, tag, aad_bytes[0..17], nonce, &key);
 
     var tampered_ad: [33]u8 = aad_bytes;
     tampered_ad[16] ^= 1;
-    try expectFailedOpenZero(&opened, &ciphertext, tag, tampered_ad[0..17], nonce, key);
+    try expectFailedOpenZero(&opened, &ciphertext, tag, tampered_ad[0..17], nonce, &key);
 }
 
 test "ChaCha20 SVE2 forced kernel matches NEON at vector and remainder lengths" {
     if (comptime !compiled) return error.SkipZigTest;
-    if (!available() or !arch.aarch64.detect().has(.sve2)) return error.SkipZigTest;
+    const info = arch.aarch64.detect();
+    if (!available() or !info.has(.sve) or !info.has(.sve2)) return error.SkipZigTest;
     const lengths = [_]usize{
         0,   1,    63,   64,   65,   255,  256,       257,   511,   512,
         513, 1024, 4096, 8192, 8193, 8255, 8704 + 17, 16383, 16384,
@@ -609,14 +611,14 @@ test "ChaCha20-Poly1305 stitched kernels support in-place operation" {
     const original = message;
 
     var tag: [tag_length]u8 = undefined;
-    encrypt(&message, &tag, &message, ad, nonce, key);
+    encrypt(&message, &tag, &message, ad, nonce, &key);
     var expected: [295]u8 = undefined;
     var expected_tag: [tag_length]u8 = undefined;
     Reference.encrypt(&expected, &expected_tag, &original, ad, nonce, key);
     try testing.expectEqualSlices(u8, &expected, &message);
     try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
-    try decrypt(&message, &message, tag, ad, nonce, key);
+    try decrypt(&message, &message, tag, ad, nonce, &key);
     try testing.expectEqualSlices(u8, &original, &message);
 
     // In-place failure at a main-loop length: the wrapper must zero the whole
@@ -624,11 +626,11 @@ test "ChaCha20-Poly1305 stitched kernels support in-place operation" {
     var failed: [576]u8 = undefined;
     for (&failed, 0..) |*byte, i| byte.* = @truncate(i *% 31 +% 5);
     var failed_tag: [tag_length]u8 = undefined;
-    encrypt(&failed, &failed_tag, &failed, ad, nonce, key);
+    encrypt(&failed, &failed_tag, &failed, ad, nonce, &key);
     failed_tag[0] ^= 1;
     try testing.expectError(
         error.AuthenticationFailed,
-        decrypt(&failed, &failed, failed_tag, ad, nonce, key),
+        decrypt(&failed, &failed, failed_tag, ad, nonce, &key),
     );
     for (failed) |byte| try testing.expectEqual(@as(u8, 0), byte);
 }

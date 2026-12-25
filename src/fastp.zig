@@ -208,7 +208,7 @@ fn aarch64LinuxBits() u32 {
     if (v1 or v2) bits |= fp_lanes;
     if (info.has(.dit)) bits |= fp_dit | fp_pairs;
     if (info.has(.sb)) bits |= fp_sb;
-    if (info.has(.sve2)) bits |= fp_sve2;
+    if (info.has(.sve) and info.has(.sve2)) bits |= fp_sve2;
     return bits;
 }
 

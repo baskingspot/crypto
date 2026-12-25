@@ -35,7 +35,7 @@ pub const Aes128Gcm = struct {
         plaintext: []const u8,
         ad: []const u8,
         npub: [nonce_length]u8,
-        key: [key_length]u8,
+        key: *const [key_length]u8,
     ) void {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.encrypt(ciphertext, tag, plaintext, ad, npub, key);
@@ -50,7 +50,7 @@ pub const Aes128Gcm = struct {
                 key,
             );
         }
-        Aes128GcmReference.encrypt(ciphertext, tag, plaintext, ad, npub, key);
+        Aes128GcmReference.encrypt(ciphertext, tag, plaintext, ad, npub, key.*);
     }
 
     pub fn decrypt(
@@ -59,7 +59,7 @@ pub const Aes128Gcm = struct {
         tag: [tag_length]u8,
         ad: []const u8,
         npub: [nonce_length]u8,
-        key: [key_length]u8,
+        key: *const [key_length]u8,
     ) crypto.errors.AuthenticationError!void {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.decrypt(plaintext, ciphertext, tag, ad, npub, key);
@@ -74,7 +74,7 @@ pub const Aes128Gcm = struct {
                 key,
             );
         }
-        return Aes128GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key);
+        return Aes128GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key.*);
     }
 };
 
@@ -89,7 +89,7 @@ pub const Aes256Gcm = struct {
         plaintext: []const u8,
         ad: []const u8,
         npub: [nonce_length]u8,
-        key: [key_length]u8,
+        key: *const [key_length]u8,
     ) void {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.encrypt(ciphertext, tag, plaintext, ad, npub, key);
@@ -104,7 +104,7 @@ pub const Aes256Gcm = struct {
                 key,
             );
         }
-        Aes256GcmReference.encrypt(ciphertext, tag, plaintext, ad, npub, key);
+        Aes256GcmReference.encrypt(ciphertext, tag, plaintext, ad, npub, key.*);
     }
 
     pub fn decrypt(
@@ -113,7 +113,7 @@ pub const Aes256Gcm = struct {
         tag: [tag_length]u8,
         ad: []const u8,
         npub: [nonce_length]u8,
-        key: [key_length]u8,
+        key: *const [key_length]u8,
     ) crypto.errors.AuthenticationError!void {
         if (comptime armv8.compiled) {
             if (armv8.available()) return armv8.decrypt(plaintext, ciphertext, tag, ad, npub, key);
@@ -128,7 +128,7 @@ pub const Aes256Gcm = struct {
                 key,
             );
         }
-        return Aes256GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key);
+        return Aes256GcmReference.decrypt(plaintext, ciphertext, tag, ad, npub, key.*);
     }
 };
 
@@ -308,7 +308,7 @@ fn stitchedEncrypt(
     plaintext: []const u8,
     ad: []const u8,
     nonce: [12]u8,
-    key: [Gcm.key_length]u8,
+    key: *const [Gcm.key_length]u8,
 ) void {
     if (comptime x86_64.compiled) {
         if (cached.*) |*cached_key| {
@@ -326,7 +326,7 @@ fn stitchedDecrypt(
     tag: [16]u8,
     ad: []const u8,
     nonce: [12]u8,
-    key: [Gcm.key_length]u8,
+    key: *const [Gcm.key_length]u8,
 ) crypto.errors.AuthenticationError!void {
     if (comptime x86_64.compiled) {
         if (cached.*) |*cached_key| {
@@ -357,7 +357,7 @@ fn expectStitchedDifferential(
         if (comptime x86_64.compiled)
             if (x86_64.available()) blk: {
                 var c: x86_64.CachedKey = undefined;
-                x86_64.CachedKey.initInto(&c, key);
+                x86_64.CachedKey.initInto(&c, &key);
                 break :blk c;
             } else null
         else {};
@@ -379,7 +379,7 @@ fn expectStitchedDifferential(
 
         var ciphertext: [max_message]u8 = undefined;
         var tag: [16]u8 = undefined;
-        stitchedEncrypt(Gcm, &cached, ciphertext[0..len], &tag, plaintext[0..len], ad, nonce, key);
+        stitchedEncrypt(Gcm, &cached, ciphertext[0..len], &tag, plaintext[0..len], ad, nonce, &key);
         try testing.expectEqualSlices(u8, expected_ciphertext[0..len], ciphertext[0..len]);
         try testing.expectEqualSlices(u8, &expected_tag, &tag);
 
@@ -393,7 +393,7 @@ fn expectStitchedDifferential(
             key,
         );
         var opened: [max_message]u8 = undefined;
-        try stitchedDecrypt(Gcm, &cached, opened[0..len], ciphertext[0..len], tag, ad, nonce, key);
+        try stitchedDecrypt(Gcm, &cached, opened[0..len], ciphertext[0..len], tag, ad, nonce, &key);
         try testing.expectEqualSlices(u8, expected_open[0..len], opened[0..len]);
         try testing.expectEqualSlices(u8, plaintext[0..len], opened[0..len]);
 
@@ -407,7 +407,7 @@ fn expectStitchedDifferential(
             in_place[0..len],
             ad,
             nonce,
-            key,
+            &key,
         );
         try testing.expectEqualSlices(u8, ciphertext[0..len], in_place[0..len]);
         try testing.expectEqualSlices(u8, &tag, &in_place_tag);
@@ -419,7 +419,7 @@ fn expectStitchedDifferential(
             in_place_tag,
             ad,
             nonce,
-            key,
+            &key,
         );
         try testing.expectEqualSlices(u8, plaintext[0..len], in_place[0..len]);
 
@@ -436,7 +436,7 @@ fn expectStitchedDifferential(
                 bad_tag,
                 ad,
                 nonce,
-                key,
+                &key,
             ),
         );
         for (opened[0..len]) |byte| try testing.expectEqual(@as(u8, 0), byte);
@@ -486,7 +486,7 @@ fn expectFips197KeySchedule(
         0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     };
     var key128: Impl.AesKey = undefined;
-    Impl.expandKeyInto(&key128, secret128);
+    Impl.expandKeyInto(&key128, &secret128);
     const expected_128_keys = [11][16]u8{
         .{
             0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
@@ -541,7 +541,9 @@ fn expectFips197KeySchedule(
         0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30,
         0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a,
     };
-    try testing.expectEqualSlices(u8, &expected_128_ct, &Impl.encryptBlock(&key128, &plaintext));
+    var actual_128_ct: [16]u8 = undefined;
+    Impl.encryptBlock(&key128, &plaintext, &actual_128_ct);
+    try testing.expectEqualSlices(u8, &expected_128_ct, &actual_128_ct);
 
     const secret256 = [32]u8{
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
@@ -550,7 +552,7 @@ fn expectFips197KeySchedule(
         0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
     };
     var key256: Impl.AesKey = undefined;
-    Impl.expandKeyInto(&key256, secret256);
+    Impl.expandKeyInto(&key256, &secret256);
     const expected_256_keys = [15][16]u8{
         .{
             0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
@@ -621,7 +623,9 @@ fn expectFips197KeySchedule(
         0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf,
         0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89,
     };
-    try testing.expectEqualSlices(u8, &expected_256_ct, &Impl.encryptBlock(&key256, &plaintext));
+    var actual_256_ct: [16]u8 = undefined;
+    Impl.encryptBlock(&key256, &plaintext, &actual_256_ct);
+    try testing.expectEqualSlices(u8, &expected_256_ct, &actual_256_ct);
 }
 
 test "AES hardware key schedules match FIPS 197 Appendix A.1 and A.3" {

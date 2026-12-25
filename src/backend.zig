@@ -401,7 +401,8 @@ pub const aead = struct {
         if (ciphertext.len > max_message_len) return error.MessageTooLong;
         if (ad.len > max_message_len) return error.MessageTooLong;
         if (slicesOverlap(head, ciphertext) or slicesOverlap(body, ciphertext) or
-            slicesOverlap(head, tag) or slicesOverlap(body, tag))
+            slicesOverlap(head, tag) or slicesOverlap(body, tag) or
+            slicesOverlap(ad, ciphertext) or slicesOverlap(ad, mem.asBytes(tag)))
             return error.InputAliasesOutput;
         return Impl.aeadEncrypt2(ctx, ciphertext, tag, head, body, ad, npub);
     }
@@ -415,6 +416,7 @@ pub const aead = struct {
         npub: *const Nonce,
     ) Error!void {
         try checkSlices(plaintext, ciphertext, ad);
+        if (slicesOverlap(plaintext, mem.asBytes(tag))) return error.InputAliasesOutput;
         return Impl.aeadDecrypt(ctx, plaintext, ciphertext, tag, ad, npub);
     }
 
@@ -469,7 +471,8 @@ pub const aead = struct {
             if (ciphertext.len > max_message_len) return error.MessageTooLong;
             if (ad.len > max_message_len) return error.MessageTooLong;
             if (slicesOverlap(head, ciphertext) or slicesOverlap(body, ciphertext) or
-                slicesOverlap(head, tag) or slicesOverlap(body, tag))
+                slicesOverlap(head, tag) or slicesOverlap(body, tag) or
+                slicesOverlap(ad, ciphertext) or slicesOverlap(ad, mem.asBytes(tag)))
                 return error.InputAliasesOutput;
             return Impl.aeadEncryptOnly2(&self.inner, ciphertext, tag, head, body, ad, npub);
         }
@@ -509,6 +512,7 @@ pub const aead = struct {
             npub: *const Nonce,
         ) Error!void {
             try checkSlices(plaintext, ciphertext, ad);
+            if (slicesOverlap(plaintext, mem.asBytes(tag))) return error.InputAliasesOutput;
             return Impl.aeadDecryptOnly(&self.inner, plaintext, ciphertext, tag, ad, npub);
         }
     };

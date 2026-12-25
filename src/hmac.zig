@@ -27,13 +27,13 @@ const sha2 = @import("backend.zig").sha2;
 /// back to storing `Hash` directly.
 fn PadState(comptime Hash: type) type {
     if (@hasDecl(Hash, "Midstate") and
-        @hasDecl(Hash, "midstate") and
+        @hasDecl(Hash, "midstateInto") and
         @hasDecl(Hash, "fromMidstate"))
     {
         return struct {
             pub const Value = Hash.Midstate;
-            pub inline fn capture(h: *const Hash) Value {
-                return h.midstate();
+            pub inline fn captureInto(out: *Value, h: *const Hash) void {
+                h.midstateInto(out);
             }
             pub inline fn restore(v: Value) Hash {
                 return Hash.fromMidstate(v);
@@ -47,10 +47,10 @@ fn PadState(comptime Hash: type) type {
     {
         return struct {
             pub const Value = @FieldType(Hash, "s");
-            pub inline fn capture(h: *const Hash) Value {
+            pub inline fn captureInto(out: *Value, h: *const Hash) void {
                 assert(h.buf_len == 0);
                 assert(h.total_len == Hash.block_length);
-                return h.s;
+                out.* = h.s;
             }
             pub inline fn restore(v: Value) Hash {
                 return .{
@@ -64,8 +64,8 @@ fn PadState(comptime Hash: type) type {
     }
     return struct {
         pub const Value = Hash;
-        pub inline fn capture(h: *const Hash) Value {
-            return h.*;
+        pub inline fn captureInto(out: *Value, h: *const Hash) void {
+            out.* = h.*;
         }
         pub inline fn restore(v: Value) Hash {
             return v;
@@ -88,12 +88,19 @@ pub fn Hmac(comptime Hash: type) type {
         inner: Pad.Value,
         outer: Pad.Value,
 
-        pub fn init(key: []const u8) Self {
-            // RFC 2104 §2: a key longer than the block is hashed first.
+        /// Initialise caller-owned keyed state in place, capturing the inner and
+        /// outer pad midstates directly into `self` with no unwiped copies.
+        pub fn initInto(self: *Self, key: []const u8) void {
+            // RFC 2104 §2: a key longer than the block is hashed first. Hash
+            // through a local state that is wiped, so the key tail and digest
+            // state do not survive on the dead stack.
             var pad: [block_length]u8 = @splat(0);
             defer wipe(&pad);
             if (key.len > block_length) {
-                Hash.hash(key, pad[0..mac_length], .{});
+                var key_hash: Hash = .init(.{});
+                defer wipe(mem.asBytes(&key_hash));
+                key_hash.update(key);
+                key_hash.final(pad[0..mac_length]);
             } else {
                 @memcpy(pad[0..key.len], key);
             }
@@ -102,14 +109,18 @@ pub fn Hmac(comptime Hash: type) type {
             var h: Hash = .init(.{});
             defer wipe(mem.asBytes(&h));
             h.update(&pad);
-            const inner = Pad.capture(&h);
+            Pad.captureInto(&self.inner, &h);
 
             xorPad(&pad, 0x36 ^ 0x5c);
             h = .init(.{});
             h.update(&pad);
-            const outer = Pad.capture(&h);
+            Pad.captureInto(&self.outer, &h);
+        }
 
-            return .{ .inner = inner, .outer = outer };
+        pub fn init(key: []const u8) Self {
+            var self: Self = undefined;
+            self.initInto(key);
+            return self;
         }
 
         inline fn xorPad(pad: *[block_length]u8, mask: u8) void {
@@ -157,14 +168,16 @@ pub fn Hmac(comptime Hash: type) type {
 
         /// One-shot HMAC. The keyed state never leaves this call.
         pub fn create(out: *[mac_length]u8, msg: []const u8, key: []const u8) void {
-            var self: Self = .init(key);
+            var self: Self = undefined;
+            self.initInto(key);
             defer self.secureZero();
             self.mac(out, .{msg});
         }
 
         /// One-shot HMAC over a runtime list of message slices.
         pub fn createSlices(out: *[mac_length]u8, parts: []const []const u8, key: []const u8) void {
-            var self: Self = .init(key);
+            var self: Self = undefined;
+            self.initInto(key);
             defer self.secureZero();
             self.macSlices(parts, out);
         }

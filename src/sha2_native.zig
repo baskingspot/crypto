@@ -214,6 +214,7 @@ fn HardwareSha2(
 
         pub fn hash(b: []const u8, out: *[digest_length]u8, options: Options) void {
             var d: Self = .init(options);
+            defer std.crypto.secureZero(u8, mem.asBytes(&d));
             d.update(b);
             d.final(out);
         }
@@ -246,19 +247,28 @@ fn HardwareSha2(
 
         /// Capture the chaining state immediately after absorbing one full
         /// block (such as an HMAC key pad), dropping the empty streaming buffer.
-        pub fn midstate(d: *const Self) Midstate {
-            return switch (d.state) {
-                .hardware => |h| blk: {
+        /// Writing through `out` avoids an unwiped by-value return slot.
+        pub fn midstateInto(d: *const Self, out: *Midstate) void {
+            switch (d.state) {
+                .hardware => |h| {
                     assert(h.buf.len == 0);
                     assert(h.total_len == block_length);
-                    break :blk h.s;
+                    out.* = h.s;
                 },
-                .software => |s| blk: {
+                .software => |s| {
                     assert(s.buf_len == 0);
                     assert(s.total_len == block_length);
-                    break :blk s.s;
+                    out.* = s.s;
                 },
-            };
+            }
+        }
+
+        /// Capture the chaining state immediately after absorbing one full
+        /// block (such as an HMAC key pad), dropping the empty streaming buffer.
+        pub fn midstate(d: *const Self) Midstate {
+            var out: Midstate = undefined;
+            d.midstateInto(&out);
+            return out;
         }
 
         /// Reconstruct a streaming hash context positioned right after one

@@ -215,16 +215,20 @@ pub fn kernelName() []const u8 {
 pub fn expandKeyInto(out: *AesKey, secret: anytype) void {
     comptime assert(secret.len == 16 or secret.len == 32);
     out.* = .{ .round_keys = @splat(@splat(0)), .rounds = 0 };
-    const status = baskingspot_aes_set_encrypt_key_x86_64(&secret, secret.len * 8, out);
+    const status = baskingspot_aes_set_encrypt_key_x86_64(secret, secret.len * 8, out);
     assert(status == 0);
     assert(out.rounds == if (comptime secret.len == 16) 9 else 13);
 }
 
-pub fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_length]u8 {
+/// Encrypt one block into caller-owned storage so the block (a key-dependent
+/// value when counter 1 or the GHASH subkey) has no unwiped return slot.
+pub fn encryptBlock(
+    key: *const AesKey,
+    input: *const [block_length]u8,
+    output: *[block_length]u8,
+) void {
     assert(key.rounds == 9 or key.rounds == 13);
-    var output: [block_length]u8 = undefined;
-    baskingspot_aes_encrypt_x86_64(input, &output, key);
-    return output;
+    baskingspot_aes_encrypt_x86_64(input, output, key);
 }
 
 /// Key-dependent state shared by every seal/open under one AEAD context.
@@ -246,8 +250,9 @@ pub const CachedKey = struct {
             return;
         }
 
-        var h = encryptBlock(&out.key, &@splat(0));
+        var h: [block_length]u8 = undefined;
         defer crypto.secureZero(u8, &h);
+        encryptBlock(&out.key, &@splat(0), &h);
         // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
         var h_swapped: [block_length]u8 = undefined;
         defer crypto.secureZero(u8, &h_swapped);
@@ -289,9 +294,13 @@ fn absorb(state: *SseState, bytes: []const u8) void {
     absorbBlock(state, &final_block);
 }
 
-fn initAvx512State(ad: []const u8, npub: [12]u8, cached: *const CachedKey) Avx512State {
+fn initAvx512State(
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+    result: *Avx512State,
+) void {
     assert(cached.avx512);
-    var result: Avx512State = undefined;
     result.key = &cached.key;
     result.context = undefined;
     result.context.table = cached.table;
@@ -312,12 +321,18 @@ fn initAvx512State(ad: []const u8, npub: [12]u8, cached: *const CachedKey) Avx51
     if (full_len != ad.len) {
         baskingspot_gcm_gmult_avx512(&result.context.xi, &result.context);
     }
-    return result;
 }
 
-fn initSseState(ad: []const u8, npub: [12]u8, cached: *const CachedKey) SseState {
+/// Initialise caller-owned SSE state in place so the tag mask E(K,J0) and
+/// chaining value have no unwiped by-value return copy.
+fn initSseState(
+    ad: []const u8,
+    npub: [12]u8,
+    cached: *const CachedKey,
+    result: *SseState,
+) void {
     assert(!cached.avx512);
-    var result: SseState = .{
+    result.* = .{
         .key = &cached.key,
         .table = &cached.table,
         .counter = undefined,
@@ -326,11 +341,10 @@ fn initSseState(ad: []const u8, npub: [12]u8, cached: *const CachedKey) SseState
     };
     result.counter[0..12].* = npub;
     mem.writeInt(u32, result.counter[12..16], 1, .big);
-    result.tag_mask = encryptBlock(result.key, &result.counter);
+    encryptBlock(result.key, &result.counter, &result.tag_mask);
     // The SSE kernel keeps Yi big-endian and post-increment.
     mem.writeInt(u32, result.counter[12..16], 2, .big);
-    absorb(&result, ad);
-    return result;
+    absorb(result, ad);
 }
 
 fn finalTag(state: *SseState, ad_len: usize, message_len: usize) [block_length]u8 {
@@ -358,7 +372,8 @@ fn crypt(
     assert(output.len == input.len);
     assert(input.len <= block_length * ((1 << 32) - 2));
     if (cached.avx512) {
-        var state = initAvx512State(ad, npub, cached);
+        var state: Avx512State = undefined;
+        initAvx512State(ad, npub, cached, &state);
         defer crypto.secureZero(u8, mem.asBytes(&state));
         // OpenSSL's six-argument ABI accepts the whole input, including a
         // partial tail. The caller owns message_len; the kernel returns 0..16
@@ -395,7 +410,8 @@ fn crypt(
         return state.context.xi;
     }
 
-    var state = initSseState(ad, npub, cached);
+    var state: SseState = undefined;
+    initSseState(ad, npub, cached, &state);
     defer crypto.secureZero(u8, mem.asBytes(&state));
     cryptSseBody(is_decrypt, &state, input, output);
     return finalTag(&state, ad.len, input.len);
@@ -461,7 +477,9 @@ fn cryptSseBody(
     }
     while (offset != full_len) : (offset += block_length) {
         const source_block: [block_length]u8 = input[offset..][0..block_length].*;
-        const stream = encryptBlock(state.key, &state.counter);
+        var stream: [block_length]u8 = undefined;
+        defer crypto.secureZero(u8, &stream);
+        encryptBlock(state.key, &state.counter, &stream);
         var transformed: [block_length]u8 = undefined;
         for (source_block, stream, 0..) |byte, mask, i| transformed[i] = byte ^ mask;
         output[offset..][0..block_length].* = transformed;
@@ -477,8 +495,11 @@ fn cryptSseBody(
     }
 
     if (full_len != input.len) {
-        const stream = encryptBlock(state.key, &state.counter);
+        var stream: [block_length]u8 = undefined;
+        defer crypto.secureZero(u8, &stream);
+        encryptBlock(state.key, &state.counter, &stream);
         var final_block: [block_length]u8 = @splat(0);
+        defer crypto.secureZero(u8, &final_block);
         for (input[full_len..], 0..) |byte, i| {
             const transformed = byte ^ stream[i];
             output[full_len + i] = transformed;
@@ -506,7 +527,8 @@ pub fn encrypt2Cached(
         return encryptCached(ciphertext, tag, head, ad, npub, cached);
     }
     if (cached.avx512) {
-        var state = initAvx512State(ad, npub, cached);
+        var state: Avx512State = undefined;
+        initAvx512State(ad, npub, cached, &state);
         defer crypto.secureZero(u8, mem.asBytes(&state));
         state.context.message_len = total_len;
         var partial_len: u64 = 0;
@@ -531,7 +553,8 @@ pub fn encrypt2Cached(
         return;
     }
     if (head.len <= block_length and total_len >= block_length) {
-        var state = initSseState(ad, npub, cached);
+        var state: SseState = undefined;
+        initSseState(ad, npub, cached, &state);
         defer crypto.secureZero(u8, mem.asBytes(&state));
 
         var first_in: [block_length]u8 = undefined;
@@ -540,7 +563,9 @@ pub fn encrypt2Cached(
         const take = block_length - head.len;
         if (take > 0) @memcpy(first_in[head.len..block_length], body[0..take]);
 
-        const stream = encryptBlock(state.key, &state.counter);
+        var stream: [block_length]u8 = undefined;
+        defer crypto.secureZero(u8, &stream);
+        encryptBlock(state.key, &state.counter, &stream);
         var first_ct: [block_length]u8 = undefined;
         for (first_in, stream, 0..) |byte, mask, i| first_ct[i] = byte ^ mask;
         ciphertext[0..block_length].* = first_ct;
@@ -622,7 +647,7 @@ test "x86_64 batched GHASH matches iterated multiplication" {
     if (comptime !compiled) return error.SkipZigTest;
     if (kernelPath() != kernel_sse) return error.SkipZigTest;
     var cached: CachedKey = undefined;
-    CachedKey.initInto(&cached, @as([16]u8, @splat(0x42)));
+    CachedKey.initInto(&cached, &@as([16]u8, @splat(0x42)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var blocks: [16 * block_length]u8 = undefined;
     for (&blocks, 0..) |*byte, i| byte.* = @truncate(i *% 37 +% 11);
@@ -647,7 +672,7 @@ test "AVX-512 epilogue zeroes the H powers on every exit" {
     if (kernelPath() != kernel_avx512) return error.SkipZigTest;
 
     var cached: CachedKey = undefined;
-    CachedKey.initInto(&cached, @as([32]u8, @splat(0x5c)));
+    CachedKey.initInto(&cached, &@as([32]u8, @splat(0x5c)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var input: [1024]u8 = undefined;
     for (&input, 0..) |*byte, i| byte.* = @truncate(i *% 7 +% 3);
@@ -655,7 +680,8 @@ test "AVX-512 epilogue zeroes the H powers on every exit" {
     for ([_]usize{ 257, 1024 }) |len| {
         var output: [1024]u8 = undefined;
         inline for (.{ true, false }) |is_encrypt| {
-            var state = initAvx512State(&[_]u8{}, @splat(0x11), &cached);
+            var state: Avx512State = undefined;
+            initAvx512State(&[_]u8{}, @splat(0x11), &cached, &state);
             defer crypto.secureZero(u8, mem.asBytes(&state));
             var partial_len: u64 = 0;
             const result = if (is_encrypt)
@@ -685,14 +711,15 @@ test "x86_64 four-block CTR matches block encryption across wrap" {
     if (comptime !compiled) return error.SkipZigTest;
     if (kernelPath() != kernel_sse) return error.SkipZigTest;
     var cached: CachedKey = undefined;
-    CachedKey.initInto(&cached, @as([16]u8, @splat(0x24)));
+    CachedKey.initInto(&cached, &@as([16]u8, @splat(0x24)));
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     const input: [4 * block_length]u8 = @splat(0xa5);
     var counter: [block_length]u8 = @splat(0x5a);
     mem.writeInt(u32, counter[12..16], 0xfffffffe, .big);
     var expected: [4 * block_length]u8 = undefined;
     for (0..4) |i| {
-        const stream = encryptBlock(&cached.key, &counter);
+        var stream: [block_length]u8 = undefined;
+        encryptBlock(&cached.key, &counter, &stream);
         for (input[i * block_length ..][0..block_length], stream, 0..) |byte, mask, j| {
             expected[i * block_length + j] = byte ^ mask;
         }

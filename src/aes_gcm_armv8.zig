@@ -24,7 +24,10 @@ const block_length = 16;
 // On CPUs with EOR3 (`has_unroll8`), `CachedKey` keeps the GHASH table in
 // native unroll8 layout right after `xi`, so the unroll8 kernel runs in place
 // with zero table copy or shuffle and beats the 4x fallback at every full-block
-// length. Non-EOR3 CPUs keep `has_unroll8 == false` and use the 4x kernel.
+// length. The cutoff is 16 bytes (one full AES block), not 512 bytes.
+// Non-EOR3 CPUs keep `has_unroll8 == false` and use the 4x kernel. Valgrind
+// masks SHA3 out of HWCAP, so memcheck exercises only the 4x kernel; the
+// unroll8 path has no memcheck coverage.
 const unroll8_threshold = 16;
 // OpenSSL's unroll8 kernel addresses H1-H8 through Xi, matching the Xi, H,
 // Htable fields in gcm128_context. The 4x fallback uses only the first six
@@ -143,9 +146,9 @@ pub fn expandKeyInto(out: *AesKey, secret: anytype) void {
     comptime assert(secret.len == 16 or secret.len == 32);
     out.* = .{ .round_keys = @splat(@splat(0)), .rounds = 0 };
     if (comptime secret.len == 16) {
-        baskingspot_aes128_set_encrypt_key_v8(&secret, out);
+        baskingspot_aes128_set_encrypt_key_v8(secret, out);
     } else {
-        baskingspot_aes256_set_encrypt_key_v8(&secret, out);
+        baskingspot_aes256_set_encrypt_key_v8(secret, out);
     }
     assert(out.rounds == if (comptime secret.len == 16) 10 else 14);
 }
@@ -178,7 +181,11 @@ inline fn encryptBlockRounds(
     return state ^ mem.bytesToValue(Vec, &key.round_keys[rounds]);
 }
 
-pub fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_length]u8 {
+pub fn encryptBlock(
+    key: *const AesKey,
+    input: *const [block_length]u8,
+    output: *[block_length]u8,
+) void {
     assert(key.rounds == 10 or key.rounds == 14);
     const in_vec = mem.bytesToValue(Vec, input);
     const out_vec = switch (key.rounds) {
@@ -186,7 +193,7 @@ pub fn encryptBlock(key: *const AesKey, input: *const [block_length]u8) [block_l
         14 => encryptBlockRounds(14, key, in_vec),
         else => unreachable,
     };
-    return mem.toBytes(out_vec);
+    output.* = mem.toBytes(out_vec);
 }
 
 // Inline single-block GHASH multiply matching `baskingspot_gcm_unroll8_gmult_v8`
@@ -343,8 +350,9 @@ pub const CachedKey = extern struct {
 };
 
 fn ghashSubkeyInto(key: *const AesKey, out: *[block_length]u8) void {
-    var h = encryptBlock(key, &@splat(0));
+    var h: [block_length]u8 = undefined;
     defer crypto.secureZero(u8, &h);
+    encryptBlock(key, &@splat(0), &h);
     // CRYPTO_ghash_init passes two big-endian loads stored in native u64s.
     inline for (0..2) |half| {
         inline for (0..8) |i| out[half * 8 + i] = h[half * 8 + 7 - i];
@@ -589,8 +597,12 @@ fn cryptSpecialized(
 
     if (full_len != input.len) {
         const ctr_vec = mem.bytesToValue(Vec, &counter);
-        const stream = mem.toBytes(encryptBlockRounds(rounds, &cached.key, ctr_vec));
+        var stream: [block_length]u8 align(16) = mem.toBytes(
+            encryptBlockRounds(rounds, &cached.key, ctr_vec),
+        );
+        defer scrubVec(&stream);
         var final_block: [block_length]u8 = @splat(0);
+        defer crypto.secureZero(u8, &final_block);
         for (input[full_len..], 0..) |byte, i| {
             const transformed = byte ^ stream[i];
             output[full_len + i] = transformed;
@@ -658,7 +670,8 @@ fn encrypt2Unroll8Mut(
 
     const xi_after_ad = absorbVec(@splat(0), h, h_mid, ad);
 
-    var first_in: [block_length]u8 = undefined;
+    var first_in: [block_length]u8 align(16) = undefined;
+    defer scrubVec(&first_in);
     @memcpy(first_in[0..head.len], head);
     const take = block_length - head.len;
     if (take > 0) @memcpy(first_in[head.len..block_length], body[0..take]);
@@ -694,8 +707,12 @@ fn encrypt2Unroll8Mut(
 
     if (full_len != rest.len) {
         const ctr_vec = mem.bytesToValue(Vec, &counter);
-        const stream = mem.toBytes(encryptBlockRounds(rounds, &cached.key, ctr_vec));
+        var stream: [block_length]u8 align(16) = mem.toBytes(
+            encryptBlockRounds(rounds, &cached.key, ctr_vec),
+        );
+        defer scrubVec(&stream);
         var final_block: [block_length]u8 = @splat(0);
+        defer crypto.secureZero(u8, &final_block);
         const out_tail = output[block_length + full_len ..];
         for (rest[full_len..], 0..) |byte, i| {
             const transformed = byte ^ stream[i];
@@ -874,7 +891,7 @@ fn expectKernelDifferential(comptime Gcm: type, key: [Gcm.key_length]u8) !void {
         0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
     };
     var cached: CachedKey = undefined;
-    CachedKey.initInto(&cached, key);
+    CachedKey.initInto(&cached, &key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var plaintext: [max_message]u8 = undefined;
     var aad: [1000]u8 = undefined;
@@ -971,7 +988,7 @@ test "aarch64 AES-GCM 4x and unroll8 tables share one cached layout" {
         }
         var key: AesKey = undefined;
         defer crypto.secureZero(u8, mem.asBytes(&key));
-        expandKeyInto(&key, secret);
+        expandKeyInto(&key, &secret);
         var h: [block_length]u8 = undefined;
         defer crypto.secureZero(u8, &h);
         ghashSubkeyInto(&key, &h);
@@ -993,7 +1010,7 @@ test "aarch64 AES-GCM 4x and unroll8 tables share one cached layout" {
 
         var cached: CachedKey = undefined;
         defer crypto.secureZero(u8, mem.asBytes(&cached));
-        CachedKey.initInto(&cached, secret);
+        CachedKey.initInto(&cached, &secret);
         if (unroll8Available()) {
             try testing.expect(cached.has_unroll8);
             for (0..12) |i| {
@@ -1022,7 +1039,7 @@ test "aarch64 AES-GCM cached key switches kernels at the unroll8 threshold" {
     const ad = "threshold cross";
     const lengths = [_]usize{ 0, 15, 16, 64, 511, 512, 513, 1024, 4096 };
     var cached: CachedKey = undefined;
-    CachedKey.initInto(&cached, key);
+    CachedKey.initInto(&cached, &key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
     var plaintext: [4096]u8 = undefined;
     for (&plaintext, 0..) |*byte, i| byte.* = @truncate(i *% 29 +% 5);
@@ -1074,7 +1091,7 @@ test "aarch64 AES-GCM mutable cached path matches std and scrubs xi" {
     const zero_xi: [16]u8 = @splat(0);
 
     var cached: CachedKey = undefined;
-    CachedKey.initInto(&cached, key);
+    CachedKey.initInto(&cached, &key);
     defer crypto.secureZero(u8, mem.asBytes(&cached));
 
     var plaintext: [4096]u8 = undefined;
