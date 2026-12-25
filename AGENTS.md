@@ -4,7 +4,7 @@ Working notes for AI coding agents in baskingspot/crypto.
 
 ## What this is
 
-Crypto primitives for Zig with a native or libcrypto backend behind one interface. The repository is stable; the API is pre-1.0 until the first tag.
+Crypto primitives for Zig with a native or libcrypto backend behind one interface. The repository is stable; the API is pre-1.0 and v0.1.0 is the first tag.
 
 ## Environment
 

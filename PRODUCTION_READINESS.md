@@ -1,7 +1,7 @@
 # Production readiness
 
 Crypto primitives for Zig with a native or libcrypto backend. The repository is
-at the stable stage; the API is pre-1.0 and untagged.
+at the stable stage; the API is pre-1.0 and v0.1.0 is the first release tag.
 
 The libcrypto backends (OpenSSL 3.5 and 4.1, AWS-LC, BoringSSL) are the
 reference implementation. `native` is the production target: it links no

@@ -5,6 +5,8 @@ All notable changes to crypto are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
 ### Added
 
 - `scute cert self-signed` generates a P-256 key and a self-signed X.509 v3 certificate as `<prefix>.key`, `<prefix>.pub`, `<prefix>.crt`, and `<prefix>.crt.der`, with `--cn` and repeatable `--san dns:<name>`/`--san ip:<address>` options and `CN=localhost`, `dns:localhost`, `ip:127.0.0.1` defaults (#67).

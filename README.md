@@ -19,7 +19,7 @@ target; it needs no headers or library. `auto` detects OpenSSL, AWS-LC, or
 BoringSSL from the selected headers. `openssl`, `aws-lc`, and `boringssl` name
 one family.
 
-The API is pre-1.0: pin a commit, and expect it to move.
+The API is pre-1.0: pin a release tag, and expect it to move.
 
 ## What is in it
 
@@ -49,7 +49,7 @@ Not implemented:
 ## Install
 
 ```sh
-zig fetch --save git+https://github.com/baskingspot/crypto
+zig fetch --save https://baskingspot.dev/crypto/v0.1.0.tar.gz
 ```
 
 Add the module in `build.zig`:

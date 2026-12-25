@@ -12,7 +12,7 @@ implementations and hardware kernels, and `auto`, `openssl`, `aws-lc`, and
 `boringssl` link one C family behind the same API. Calls use caller-owned
 buffers and named errors, with no allocator argument.
 
-The API is pre-1.0: pin a commit, and expect it to move.
+The API is pre-1.0: pin a release tag, and expect it to move.
 
 - [Backends](#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
 - [AEAD](#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
@@ -37,7 +37,7 @@ The [API reference](api/) documents every public symbol.
 Add the package to `build.zig.zon`:
 
 ```sh
-zig fetch --save git+https://github.com/baskingspot/crypto
+zig fetch --save https://baskingspot.dev/crypto/v0.1.0.tar.gz
 ```
 
 Then wire the module in `build.zig`:
