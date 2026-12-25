@@ -7,7 +7,7 @@ All notable changes to crypto are recorded here. The format follows
 
 ### Fixed
 
-- Native fastp ECDSA P-384 and P-521 signing now declassify the signing result and output before branching or DER encoding, and the Valgrind memcheck suite runs both deterministic signing paths on aarch64 generic NEON and x86_64 portable C.
+- Native fastp ECDSA P-384 and P-521 signing now declassify the signing result and output before branching or DER encoding, and the Valgrind memcheck suite runs both deterministic signing paths on aarch64 generic NEON and x86_64 portable C plus forced MULX/AVX2 assembly fields.
 
 ## [0.1.0] - 2026-12-25
 

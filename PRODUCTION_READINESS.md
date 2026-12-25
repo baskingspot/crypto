@@ -245,16 +245,17 @@ the ChaCha20-Poly1305 stitched path, X25519 s2n-bignum, ML-KEM-768/1024
 decapsulation and implicit rejection, ML-DSA-44/65/87 signing, P-256 nistz
 Booth recoding, table selection, fixed-base scalar multiplication, ECDSA
 P-256 deterministic signing, native fastp ECDSA P-384 and P-521 deterministic
-signing (aarch64 generic NEON and x86_64 portable C), RSA-PSS blinded private
-exponentiation, and PBES2
+signing (aarch64 generic NEON; x86_64 portable C plus forced MULX and
+MULX|AVX2 fields), RSA-PSS blinded private exponentiation, and PBES2
 AES-128/256-CBC decryption plus PKCS#7 unpadding. Runs report 0 errors and
 0 leaks. On aarch64 the fastp test runs Valgrind over the generic NEON
 P-384/P-521 routines (DIT-selected and SVE2 variants are masked by Valgrind's
-HWCAP view). On x86_64 Valgrind's synthetic CPUID has no ADX, so the test
-covers only fastp's portable C field; MULX, AVX2, and IFMA assembly variants
-are outside this lane. Valgrind clears HWCAP2, so the SVE2 ChaCha core, the
-unroll8 GCM kernel, and the fastp/fastpq variants that need those features are
-not memcheck-covered. The classified suite covers
+HWCAP view). On x86_64 Valgrind's synthetic CPUID has no ADX, so the default
+test selects the portable C field; a second test forces the `fp_mulx` and
+`fp_mulx | fp_avx2` CPU bits and reinitializes the curve states, covering the
+MULX and AVX2 assembly fields. IFMA/AVX-512 variants remain outside this lane.
+Valgrind clears HWCAP2, so the SVE2 ChaCha core, the unroll8 GCM kernel, and the
+fastp/fastpq variants that need those features are not memcheck-covered. The classified suite covers
 variable-point P-256 ECDH; one narrow suppression names the exceptional-case
 equality/infinity branch inherited from AWS-LC's `point_add`. The vendored
 fastpq ML-KEM/ML-DSA engine remains outside the Valgrind suite. The fastpq
