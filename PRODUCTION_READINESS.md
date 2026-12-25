@@ -244,23 +244,27 @@ native AES-128/256-GCM (including `encrypt2` and the directional contexts),
 the ChaCha20-Poly1305 stitched path, X25519 s2n-bignum, ML-KEM-768/1024
 decapsulation and implicit rejection, ML-DSA-44/65/87 signing, P-256 nistz
 Booth recoding, table selection, fixed-base scalar multiplication, ECDSA
-P-256 deterministic signing, RSA-PSS blinded private exponentiation, and
-PBES2 AES-128/256-CBC decryption plus PKCS#7 unpadding. Runs report 0 errors
-and 0 leaks. Valgrind clears HWCAP2, so the SVE2 ChaCha core, the unroll8 GCM
-kernel, and the fastp/fastpq variants that need those features are not
-memcheck-covered. The classified suite covers variable-point P-256 ECDH; one
-narrow suppression names the exceptional-case equality/infinity branch
-inherited from AWS-LC's `point_add`. The vendored fastp P-384/P-521 and
-fastpq ML-KEM/ML-DSA engines are outside the Valgrind suite. The fastpq path
-has no committed painted-stack or memcheck test; the 0c7fc5a reviewers ran
-probes that reported no residue on the runnable targets, and Valgrind errors
-only in the upstream s1/s2 rejection sampler. Their upstream Lean proofs cover
-the C and assembly in their processor models; this repository does not replay
-those proofs. The assembly sets MXCSR and
-PSTATE.DIT around work on keys and nonces, and P-384 and P-521 ECDH each draw
-a fresh 32-byte blinding seed from `entropy` per call. Fastp routines use up
-to 56 KiB of stack and fastpq signing can reach about 170 KiB; reserve
-192 KiB for a fastpq signing thread.
+P-256 deterministic signing, native fastp ECDSA P-384 and P-521 deterministic
+signing on x86_64, RSA-PSS blinded private exponentiation, and PBES2
+AES-128/256-CBC decryption plus PKCS#7 unpadding. Runs report 0 errors and
+0 leaks. The fastp test runs on the x86_64 memcheck lane and skips on
+aarch64 because Valgrind cannot translate the fastp NEON path; the fastp
+engine and its input-independent control flow are shared, and the x86_64 lane
+exercises P-521 when `fastp.p521Available()`. Valgrind clears HWCAP2, so the
+SVE2 ChaCha core, the unroll8 GCM kernel, and the fastp/fastpq variants that
+need those features are not memcheck-covered. The classified suite covers
+variable-point P-256 ECDH; one narrow suppression names the exceptional-case
+equality/infinity branch inherited from AWS-LC's `point_add`. The vendored
+fastpq ML-KEM/ML-DSA engine remains outside the Valgrind suite. The fastpq
+path has no committed painted-stack or memcheck test; the 0c7fc5a reviewers
+ran probes that reported no residue on the runnable targets, and Valgrind
+errors only in the upstream s1/s2 rejection sampler. Their upstream Lean
+proofs cover the C and assembly in their processor models; this repository
+does not replay those proofs. The assembly sets MXCSR and PSTATE.DIT around
+work on keys and nonces, and P-384 and P-521 ECDH each draw a fresh 32-byte
+blinding seed from `entropy` per call. Fastp routines use up to 56 KiB of
+stack and fastpq signing can reach about 170 KiB; reserve 192 KiB for a fastpq
+signing thread.
 
 Entropy uses `arc4random_buf` where libc provides it and Linux `getrandom`
 otherwise; unsupported targets fail at compile time. Short reads and `EINTR`

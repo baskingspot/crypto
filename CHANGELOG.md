@@ -5,6 +5,10 @@ All notable changes to crypto are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Native fastp ECDSA P-384 and P-521 signing now declassify the signing result and output before branching or DER encoding, and the x86_64 Valgrind memcheck lane covers both deterministic signing paths.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added
