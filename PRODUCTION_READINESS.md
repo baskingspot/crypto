@@ -247,8 +247,9 @@ Booth recoding, table selection, fixed-base scalar multiplication, ECDSA
 P-256 deterministic signing, native fastp ECDSA P-384 and P-521 deterministic
 signing on x86_64, RSA-PSS blinded private exponentiation, and PBES2
 AES-128/256-CBC decryption plus PKCS#7 unpadding. Runs report 0 errors and
-0 leaks. The fastp test runs on the x86_64 memcheck lane and skips on
-aarch64 because Valgrind cannot translate the fastp NEON path; the fastp
+0 leaks. The fastp test runs on the x86_64 memcheck lane and is skipped on
+aarch64 because Valgrind cannot translate the fastp NEON path (x86_64
+memcheck job `51856073570` at `5635110` passed it); the fastp
 engine and its input-independent control flow are shared, and the x86_64 lane
 exercises P-521 when `fastp.p521Available()`. Valgrind clears HWCAP2, so the
 SVE2 ChaCha core, the unroll8 GCM kernel, and the fastp/fastpq variants that

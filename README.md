@@ -90,7 +90,8 @@ comparison, parser fuzzing, and the docs build. `just check` runs every test
 lane and linter without benchmarks. `just doc` builds the site into
 `zig-out/site/crypto/`, and `just guide` serves it with live reload. `just
 scute info` runs the native CLI, `just memcheck` runs the Valgrind constant-time
-suite, and `just fuzz LIMIT` drives the parser fuzzer.
+suite (the x86_64 lane covers fastp P-384/P-521 signing; aarch64 Valgrind skips
+the untranslatable NEON path), and `just fuzz LIMIT` drives the parser fuzzer.
 
 ## License
 

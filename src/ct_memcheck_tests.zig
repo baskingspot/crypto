@@ -443,8 +443,8 @@ test "ct memcheck: native ECDSA P-256 deterministic signing" {
 // memcheck job runs these fastp-backed P-384/P-521 paths. The assembly uses
 // the same engine and input-independent control flow on both targets.
 test "ct memcheck: native ECDSA P-384 and P-521 deterministic signing" {
-    if (comptime builtin.cpu.arch != .x86_64) return;
-    if (!fastp.compiled) return;
+    if (comptime builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    if (comptime !fastp.compiled) return error.SkipZigTest;
 
     const EcdsaP384 = ecdsa.Ecdsa(crypto.ecc.P384, crypto.hash.sha2.Sha384);
     var secret384: [48]u8 = @splat(0x37);
