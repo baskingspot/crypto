@@ -44,7 +44,11 @@ test-qemu-sse:
     fi
     output=""
     for binary in "${binaries[@]}"; do
-        run_output="$("$qemu" -cpu Haswell,-avx2 "$binary" 2>&1)" || {
+        # Only the AEAD kernel and contract tests need the SSE-only lane; the
+        # full suite under TCG takes longer than the CI job timeout.
+        run_output="$(TESTINGX_FILTER='x86_64,AES-GCM,ChaCha20-Poly1305,encrypt2,aliasing' \
+            TESTINGX_ALLOW_EMPTY_FILTER=1 \
+            "$qemu" -cpu Haswell,-avx2 "$binary" 2>&1)" || {
             printf '%s\n' "$run_output" >&2
             exit 1
         }
