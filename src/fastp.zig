@@ -139,6 +139,17 @@ const CurveState = struct {
 var p384_state: CurveState = .{};
 var p521_state: CurveState = .{};
 
+/// Test-only CPU-feature override. Valgrind's synthetic CPUID has no ADX, so
+/// memcheck would otherwise select only the portable C field on x86_64.
+var test_cpu_bits: ?u32 = null;
+pub fn setTestCpuBits(bits: ?u32) void {
+    test_cpu_bits = bits;
+}
+pub fn resetTestCurveState() void {
+    p384_state = .{};
+    p521_state = .{};
+}
+
 fn ensureP384() ?*const Curve {
     return p384_state.get(384);
 }
@@ -148,6 +159,7 @@ fn ensureP521() ?*const Curve {
 }
 
 fn cpuBits() u32 {
+    if (test_cpu_bits) |bits| return bits;
     if (comptime !compiled) return 0;
     if (comptime cpu.x86_64_linux) return x86Bits();
     if (comptime cpu.aarch64_linux) return aarch64LinuxBits();

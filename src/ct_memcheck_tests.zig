@@ -9,6 +9,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 const testing = std.testing;
+const builtin = @import("builtin");
 
 const fixtures = @import("fixtures");
 const stdx = @import("stdx");
@@ -486,6 +487,66 @@ test "ct memcheck: native ECDSA P-384 and P-521 deterministic signing" {
     );
     declassify(&secret521);
     try testing.expectEqualSlices(u8, sig521, actual_sig521);
+}
+
+// On x86_64 Valgrind's synthetic CPUID clears ADX, so the default test
+// selects fastp's portable C field. Force the MULX and MULX|AVX2 CPU bits and
+// reinitialize the curve states so the same classified signing runs through
+// the assembly fields as well.
+test "ct memcheck: native ECDSA P-384 and P-521 fastp assembly variants" {
+    if (comptime builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    if (comptime !fastp.compiled) return error.SkipZigTest;
+    defer {
+        fastp.setTestCpuBits(null);
+        fastp.resetTestCurveState();
+    }
+
+    const EcdsaP384 = ecdsa.Ecdsa(crypto.ecc.P384, crypto.hash.sha2.Sha384);
+    for ([_]u32{ 2, 2 | 32 }) |bits| {
+        fastp.setTestCpuBits(bits);
+        fastp.resetTestCurveState();
+
+        var secret384: [48]u8 = @splat(0x37);
+        secret384[0] = 0x19;
+        var expected384: EcdsaP384.DerSignatureBuffer = undefined;
+        const sig384 = try EcdsaP384.sign(
+            &secret384,
+            "memcheck ecdsa p384 asm",
+            &expected384,
+            .deterministic,
+        );
+        classify(&secret384);
+        var actual384: EcdsaP384.DerSignatureBuffer = undefined;
+        const actual_sig384 = try EcdsaP384.sign(
+            &secret384,
+            "memcheck ecdsa p384 asm",
+            &actual384,
+            .deterministic,
+        );
+        declassify(&secret384);
+        try testing.expectEqualSlices(u8, sig384, actual_sig384);
+
+        if (!fastp.p521Available()) return error.SkipZigTest;
+        var secret521: [p521.scalar_length]u8 = @splat(0);
+        secret521[p521.scalar_length - 1] = 1;
+        var expected521: [p521.der_length_max]u8 = undefined;
+        const sig521 = try p521.sign(
+            &secret521,
+            "memcheck ecdsa p521 asm",
+            &expected521,
+            .deterministic,
+        );
+        classify(&secret521);
+        var actual521: [p521.der_length_max]u8 = undefined;
+        const actual_sig521 = try p521.sign(
+            &secret521,
+            "memcheck ecdsa p521 asm",
+            &actual521,
+            .deterministic,
+        );
+        declassify(&secret521);
+        try testing.expectEqualSlices(u8, sig521, actual_sig521);
+    }
 }
 
 test "ct memcheck: native PEM AES-128-CBC and AES-256-CBC decrypt" {
