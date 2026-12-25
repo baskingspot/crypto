@@ -19,8 +19,8 @@
             .hash = "stdx-0.10.0-CcWegm2UGACWmASE5OlTYptLDigU1dXf1qcrBuZW6Lm7",
         },
         .arch = .{
-            .url = "git+https://github.com/baskingspot/arch#343befac11aeac17a91688a997fdc545fdaf9e97",
-            .hash = "arch-0.0.0-cFqf7AliAQDG20l0ImHJzJLjBU13voPovU3JomuhRJSF",
+            .url = "git+https://github.com/baskingspot/arch#40c8879ceba39b437ad6ec6c8a958bd568fb336e",
+            .hash = "arch-0.1.0-cFqf7KzRAQCZMfq8ns2cX159U7Nqds3_2Bj3GYlLRgpI",
         },
     },
     .paths = .{

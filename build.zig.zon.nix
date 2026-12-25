@@ -36,21 +36,21 @@ let
 
   # Every package, by the hash Zig knows it by, as Nix fetches it.
   packages = {
-    "arch-0.0.0-cFqf7AliAQDG20l0ImHJzJLjBU13voPovU3JomuhRJSF" = fetchZigGit {
+    "arch-0.1.0-cFqf7KzRAQCZMfq8ns2cX159U7Nqds3_2Bj3GYlLRgpI" = fetchZigGit {
       name = "arch";
       url = "https://github.com/baskingspot/arch";
-      rev = "343befac11aeac17a91688a997fdc545fdaf9e97";
-      hash = "sha256-nV7xxE1nTFoXhs+ywWfSAmdlIkifTwdDqQefky/jskI=";
+      rev = "40c8879ceba39b437ad6ec6c8a958bd568fb336e";
+      hash = "sha256-EOmUO6iSPzi9pSHY3xBpWAnY2wvRM67YSgLdhKdC3/c=";
     };
     "cli-0.4.0-nGM5m7AQAQCI1x9m-vfTPk0vwfkSxK2Es2NdViVU0wFS" = fetchzip {
       name = "cli";
       url = "https://baskingspot.dev/cli/v0.4.0.tar.gz";
       hash = "sha256-Jeqkjx4W0eLDTiEx/mKn556R0HjJZK/TG9VRuj+63yU=";
     };
-    "stdx-0.9.0-CcWegtThFwARvox8LunoU1ss7b8GUI_gb_ci1qrwTxyJ" = fetchzip {
+    "stdx-0.10.0-CcWegm2UGACWmASE5OlTYptLDigU1dXf1qcrBuZW6Lm7" = fetchzip {
       name = "stdx";
-      url = "https://baskingspot.dev/stdx/v0.9.0.tar.gz";
-      hash = "sha256-VczvjKDTPzuxkBRaOZxy/gNRoBXANvet18fiMpefMVQ=";
+      url = "https://baskingspot.dev/stdx/v0.10.0.tar.gz";
+      hash = "sha256-/VOCSpvWroLEMNBtlF+rChreSOBS7R6Pl2leJUFPrH4=";
     };
     "testingx-0.5.0-ib95-9FWAwAzwy03e-h52udEnWkVzuV-gCFJTp1IQ5rV" = fetchzip {
       name = "testingx";
