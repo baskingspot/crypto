@@ -209,7 +209,11 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 {
                     if (!@inComptime()) {
                         var raw: [96]u8 = undefined;
-                        if (fastp.sign(secret_key, &k_bytes, &digest, &raw)) {
+                        const ok = ct.declassifyValue(
+                            fastp.sign(secret_key, &k_bytes, &digest, &raw),
+                        );
+                        if (ok) {
+                            ct.declassify(&raw);
                             const signature: Scheme.Signature = .{
                                 .r = raw[0..48].*,
                                 .s = raw[48..96].*,

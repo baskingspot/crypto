@@ -262,8 +262,8 @@ pub fn sign(
         defer wipe(&k);
         var raw: [2 * scalar_length]u8 = undefined;
         if (comptime fastp.compiled) {
-            const ok = fastp.p521Sign(secret_key, &k, &digest, &raw) catch
-                return error.LibcryptoFailed;
+            const ok = ct.declassifyValue(fastp.p521Sign(secret_key, &k, &digest, &raw) catch
+                return error.LibcryptoFailed);
             if (!ok) {
                 generator.reject();
                 continue;
