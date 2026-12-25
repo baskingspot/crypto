@@ -151,7 +151,7 @@ pub fn generate(gpa: Allocator, io: Io, opts: Options) !void {
     defer crypto.sign.freeKey(&key);
     var sig_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
     const signature = try crypto.sign.sign(
-        key,
+        &key,
         .ecdsa_p256_sha256,
         tbs,
         &sig_buf,

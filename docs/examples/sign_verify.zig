@@ -15,11 +15,11 @@ test "sign and verify with ECDSA P-256" {
 
     var signature_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
     const signature = try crypto.sign.sign(
-        private_key,
+        &private_key,
         .ecdsa_p256_sha256,
         "message",
         &signature_buf,
         .deterministic,
     );
-    try crypto.sign.verify(public_key, .ecdsa_p256_sha256, "message", signature);
+    try crypto.sign.verify(&public_key, .ecdsa_p256_sha256, "message", signature);
 }

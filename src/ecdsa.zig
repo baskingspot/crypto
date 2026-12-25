@@ -339,7 +339,6 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                 Curve == crypto.ecc.P384 and fastp.compiled)
             {
                 if (!@inComptime()) {
-                    if (public_key.len != 97) return error.InvalidEncoding;
                     if (!isValidScalarBe(&signature.r) or !isValidScalarBe(&signature.s))
                         return error.SignatureVerificationFailed;
                     var digest: [Hash.digest_length]u8 = undefined;
@@ -349,7 +348,9 @@ pub fn Ecdsa(comptime Curve: type, comptime Hash: type) type {
                     var raw_sig: [96]u8 = undefined;
                     @memcpy(raw_sig[0..48], &signature.r);
                     @memcpy(raw_sig[48..96], &signature.s);
-                    const xy: *const [96]u8 = @ptrCast(public_key.ptr + 1);
+                    // SEC 1 §2.3.3 — accept compressed and uncompressed keys.
+                    const uncompressed = key.p.toUncompressedSec1();
+                    const xy: *const [96]u8 = uncompressed[1..];
                     if (!fastp.verify(xy, &digest, &raw_sig))
                         return error.SignatureVerificationFailed;
                     return;

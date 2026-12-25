@@ -88,10 +88,10 @@ fn activeLibcrypto() Backend {
 /// True when the build restricts negotiation to approved algorithms.
 ///
 /// This is an algorithm-policy switch, not a validation claim. This package is
-/// not a FIPS 140-3 validated module: signature verification, key-path code
-/// above the primitive, all randomness, and on OpenSSL the transcript hash and
-/// EC key construction run outside the linked module. `PRODUCTION_READINESS.md`
-/// lists the split.
+/// not a FIPS 140-3 validated module: signature verification, ECDSA signing,
+/// key-path code above the primitive, all randomness, and on OpenSSL the
+/// transcript hash and EC key construction run outside the linked module.
+/// `PRODUCTION_READINESS.md` lists the split.
 pub const approved_only: bool = build_options.crypto_approved_only;
 
 /// The one module the facades below read through. Selection is a build-time
@@ -235,9 +235,9 @@ pub const p256 = struct {
         return Impl.p256PublicKeyFromRaw(public_key);
     }
 
-    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
-        if (comptime native_selected) return Impl.p256RawPublicKeyFromPrivate(&key);
-        return Impl.p256RawPublicKeyFromPrivate(key);
+    pub inline fn rawPublicKeyFromPrivate(key: *const pkey) Error!PublicKey {
+        if (comptime native_selected) return Impl.p256RawPublicKeyFromPrivate(key);
+        return Impl.p256RawPublicKeyFromPrivate(key.*);
     }
 
     /// One fixed-base multiplication, SEC1-encoded.
@@ -250,9 +250,13 @@ pub const p256 = struct {
         return Impl.p256EcdhKeyFromSecret(secret);
     }
 
-    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
-        if (comptime native_selected) return Impl.p256SharedSecretDerive(&ours, &peer, out);
-        return Impl.p256SharedSecretDerive(ours, peer, out);
+    pub inline fn sharedSecretDerive(
+        ours: *const pkey,
+        peer: *const pkey,
+        out: *SharedSecret,
+    ) Error!void {
+        if (comptime native_selected) return Impl.p256SharedSecretDerive(ours, peer, out);
+        return Impl.p256SharedSecretDerive(ours.*, peer.*, out);
     }
 
     pub inline fn freeKey(key: *pkey) void {
@@ -279,14 +283,18 @@ pub const p384 = struct {
         return Impl.p384PublicKeyFromRaw(public_key);
     }
 
-    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
-        if (comptime native_selected) return Impl.p384RawPublicKeyFromPrivate(&key);
-        return Impl.p384RawPublicKeyFromPrivate(key);
+    pub inline fn rawPublicKeyFromPrivate(key: *const pkey) Error!PublicKey {
+        if (comptime native_selected) return Impl.p384RawPublicKeyFromPrivate(key);
+        return Impl.p384RawPublicKeyFromPrivate(key.*);
     }
 
-    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
-        if (comptime native_selected) return Impl.p384SharedSecretDerive(&ours, &peer, out);
-        return Impl.p384SharedSecretDerive(ours, peer, out);
+    pub inline fn sharedSecretDerive(
+        ours: *const pkey,
+        peer: *const pkey,
+        out: *SharedSecret,
+    ) Error!void {
+        if (comptime native_selected) return Impl.p384SharedSecretDerive(ours, peer, out);
+        return Impl.p384SharedSecretDerive(ours.*, peer.*, out);
     }
 
     pub inline fn freeKey(key: *pkey) void {
@@ -313,14 +321,18 @@ pub const p521 = struct {
         return Impl.p521PublicKeyFromRaw(public_key);
     }
 
-    pub inline fn rawPublicKeyFromPrivate(key: pkey) Error!PublicKey {
-        if (comptime native_selected) return Impl.p521RawPublicKeyFromPrivate(&key);
-        return Impl.p521RawPublicKeyFromPrivate(key);
+    pub inline fn rawPublicKeyFromPrivate(key: *const pkey) Error!PublicKey {
+        if (comptime native_selected) return Impl.p521RawPublicKeyFromPrivate(key);
+        return Impl.p521RawPublicKeyFromPrivate(key.*);
     }
 
-    pub inline fn sharedSecretDerive(ours: pkey, peer: pkey, out: *SharedSecret) Error!void {
-        if (comptime native_selected) return Impl.p521SharedSecretDerive(&ours, &peer, out);
-        return Impl.p521SharedSecretDerive(ours, peer, out);
+    pub inline fn sharedSecretDerive(
+        ours: *const pkey,
+        peer: *const pkey,
+        out: *SharedSecret,
+    ) Error!void {
+        if (comptime native_selected) return Impl.p521SharedSecretDerive(ours, peer, out);
+        return Impl.p521SharedSecretDerive(ours.*, peer.*, out);
     }
 
     pub inline fn freeKey(key: *pkey) void {
@@ -610,15 +622,18 @@ pub const sign = struct {
 
     pub const KeySchemeError = Impl.KeySchemeError;
 
-    pub inline fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
-        return Impl.keyScheme(key);
+    pub inline fn keyScheme(key: *const pkey) KeySchemeError!SignatureAlgorithm {
+        if (comptime native_selected) return Impl.keyScheme(key);
+        return Impl.keyScheme(key.*);
     }
 
     pub inline fn privateKeyPairsWithCertificate(
-        key: pkey,
+        key: *const pkey,
         leaf_cert_der: []const u8,
     ) error{InvalidEncoding}!bool {
-        return Impl.privateKeyPairsWithCertificate(key, leaf_cert_der);
+        if (comptime native_selected)
+            return Impl.privateKeyPairsWithCertificate(key, leaf_cert_der);
+        return Impl.privateKeyPairsWithCertificate(key.*, leaf_cert_der);
     }
 
     pub inline fn privateKeyFromP256Scalar(scalar: *const p256.Scalar) ScalarKeyError!pkey {
@@ -643,9 +658,9 @@ pub const sign = struct {
         return Impl.publicKeyFromEd25519Raw(public_key);
     }
 
-    pub inline fn ed25519RawPublicKeyFromPrivate(key: pkey) Error!Ed25519PublicKey {
-        if (comptime native_selected) return Impl.ed25519RawPublicKeyFromPrivate(&key);
-        return Impl.ed25519RawPublicKeyFromPrivate(key);
+    pub inline fn ed25519RawPublicKeyFromPrivate(key: *const pkey) Error!Ed25519PublicKey {
+        if (comptime native_selected) return Impl.ed25519RawPublicKeyFromPrivate(key);
+        return Impl.ed25519RawPublicKeyFromPrivate(key.*);
     }
 
     pub inline fn freeKey(key: *pkey) void {
@@ -653,27 +668,29 @@ pub const sign = struct {
     }
 
     pub inline fn sign(
-        key: pkey,
+        key: *const pkey,
         scheme: SignatureAlgorithm,
         msg: []const u8,
         out: []u8,
         nonce_mode: NonceMode,
     ) SignError![]const u8 {
-        if (comptime native_selected) return Impl.signatureSign(&key, scheme, msg, out, nonce_mode);
-        return Impl.signatureSign(key, scheme, msg, out, nonce_mode);
+        if (comptime native_selected) return Impl.signatureSign(key, scheme, msg, out, nonce_mode);
+        return Impl.signatureSign(key.*, scheme, msg, out, nonce_mode);
     }
 
     /// Verify a signature with a public key (or a private key where supported).
-    /// ECDSA P-256/P-384, RSA-PSS SHA-256/384/512, and Ed25519 verify on every lane.
+    /// ECDSA P-256/P-384/P-521, RSA-PSS SHA-256/384/512, and Ed25519 verify on
+    /// every lane.
     /// Every lane uses the strict std Ed25519 verifier, including its rejection
     /// of identity and small-order results.
     pub inline fn verify(
-        key: pkey,
+        key: *const pkey,
         scheme: SignatureAlgorithm,
         msg: []const u8,
         signature: []const u8,
     ) Error!void {
-        return Impl.signatureVerify(key, scheme, msg, signature);
+        if (comptime native_selected) return Impl.signatureVerify(key, scheme, msg, signature);
+        return Impl.signatureVerify(key.*, scheme, msg, signature);
     }
 };
 

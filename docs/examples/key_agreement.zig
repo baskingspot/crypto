@@ -44,14 +44,14 @@ test "derive a P-256 shared secret" {
     var alice_peer = try crypto.p256.publicKeyFromRaw(&bob_public);
     defer crypto.p256.freeKey(&alice_peer);
     var alice_shared: crypto.p256.SharedSecret = undefined;
-    try crypto.p256.sharedSecretDerive(alice, alice_peer, &alice_shared);
+    try crypto.p256.sharedSecretDerive(&alice, &alice_peer, &alice_shared);
 
     var bob = try crypto.p256.ecdhKeyFromSecret(&bob_secret);
     defer crypto.p256.freeKey(&bob);
     var bob_peer = try crypto.p256.publicKeyFromRaw(&alice_public);
     defer crypto.p256.freeKey(&bob_peer);
     var bob_shared: crypto.p256.SharedSecret = undefined;
-    try crypto.p256.sharedSecretDerive(bob, bob_peer, &bob_shared);
+    try crypto.p256.sharedSecretDerive(&bob, &bob_peer, &bob_shared);
 
     try testing.expectEqualSlices(u8, &alice_shared, &bob_shared);
 }

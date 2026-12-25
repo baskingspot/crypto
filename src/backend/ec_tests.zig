@@ -106,28 +106,28 @@ test "backend.sign: Ed25519 matches RFC 8032 TEST 1" {
     defer backend.sign.freeKey(&private_key);
     try testing.expectEqual(
         types.SignatureAlgorithm.ed25519,
-        try backend.sign.keyScheme(private_key),
+        try backend.sign.keyScheme(&private_key),
     );
-    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(private_key);
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(&private_key);
     try testing.expectEqualSlices(u8, &expected_public, &public_bytes);
 
     var public_key = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
     defer backend.sign.freeKey(&public_key);
     // The general-purpose buffer is larger than Ed25519's fixed 64 bytes.
     var signature: backend.sign.SignatureBuffer = undefined;
-    const signed = try backend.sign.sign(private_key, .ed25519, "", &signature, .random);
+    const signed = try backend.sign.sign(&private_key, .ed25519, "", &signature, .random);
     try testing.expectEqualSlices(u8, &expected_signature, signed);
-    try backend.sign.verify(private_key, .ed25519, "", signed);
-    try backend.sign.verify(public_key, .ed25519, "", signed);
+    try backend.sign.verify(&private_key, .ed25519, "", signed);
+    try backend.sign.verify(&public_key, .ed25519, "", signed);
 
     var short: [backend.sign.ed25519_signature_len - 1]u8 = undefined;
     try testing.expectError(
         error.BufferTooShort,
-        backend.sign.sign(private_key, .ed25519, "", &short, .random),
+        backend.sign.sign(&private_key, .ed25519, "", &short, .random),
     );
     try testing.expectError(
         error.InvalidEncoding,
-        backend.sign.verify(public_key, .ed25519, "", &short),
+        backend.sign.verify(&public_key, .ed25519, "", &short),
     );
 }
 
@@ -141,35 +141,35 @@ test "backend.sign: Ed25519 deterministic round-trip and rejection" {
 
     var private_key = try backend.sign.privateKeyFromEd25519Seed(&seed);
     defer backend.sign.freeKey(&private_key);
-    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(private_key);
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(&private_key);
     var public_key = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
     defer backend.sign.freeKey(&public_key);
 
     var first_buf: backend.sign.Ed25519SignatureBuffer = undefined;
     var second_buf: backend.sign.Ed25519SignatureBuffer = undefined;
-    const first = try backend.sign.sign(private_key, .ed25519, message, &first_buf, .random);
+    const first = try backend.sign.sign(&private_key, .ed25519, message, &first_buf, .random);
     const second = try backend.sign.sign(
-        private_key,
+        &private_key,
         .ed25519,
         message,
         &second_buf,
         .deterministic,
     );
     try testing.expectEqualSlices(u8, first, second);
-    try backend.sign.verify(public_key, .ed25519, message, first);
+    try backend.sign.verify(&public_key, .ed25519, message, first);
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(public_key, .ed25519, "wrong message", first),
+        backend.sign.verify(&public_key, .ed25519, "wrong message", first),
     );
 
     var other_private = try backend.sign.privateKeyFromEd25519Seed(&other_seed);
     defer backend.sign.freeKey(&other_private);
-    const other_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(other_private);
+    const other_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(&other_private);
     var other_public = try backend.sign.publicKeyFromEd25519Raw(&other_bytes);
     defer backend.sign.freeKey(&other_public);
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(other_public, .ed25519, message, first),
+        backend.sign.verify(&other_public, .ed25519, message, first),
     );
 }
 
@@ -181,20 +181,20 @@ test "backend.sign: Ed25519 PKCS8 PEM and DER sign and verify" {
     defer backend.sign.freeKey(&pem_key);
     var der_key = try backend.sign.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
     defer backend.sign.freeKey(&der_key);
-    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(pem_key));
-    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(der_key));
+    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(&pem_key));
+    try testing.expectEqual(types.SignatureAlgorithm.ed25519, try backend.sign.keyScheme(&der_key));
 
-    const pem_public = try backend.sign.ed25519RawPublicKeyFromPrivate(pem_key);
-    const der_public = try backend.sign.ed25519RawPublicKeyFromPrivate(der_key);
+    const pem_public = try backend.sign.ed25519RawPublicKeyFromPrivate(&pem_key);
+    const der_public = try backend.sign.ed25519RawPublicKeyFromPrivate(&der_key);
     try testing.expectEqualSlices(u8, &pem_public, &der_public);
     var public_key = try backend.sign.publicKeyFromEd25519Raw(&der_public);
     defer backend.sign.freeKey(&public_key);
 
     const message = "Ed25519 PKCS8 loader";
     var signature: backend.sign.Ed25519SignatureBuffer = undefined;
-    const signed = try backend.sign.sign(pem_key, .ed25519, message, &signature, .random);
-    try backend.sign.verify(der_key, .ed25519, message, signed);
-    try backend.sign.verify(public_key, .ed25519, message, signed);
+    const signed = try backend.sign.sign(&pem_key, .ed25519, message, &signature, .random);
+    try backend.sign.verify(&der_key, .ed25519, message, signed);
+    try backend.sign.verify(&public_key, .ed25519, message, signed);
 }
 
 fn expectEcdsaFacadeRoundTrip(
@@ -208,9 +208,9 @@ fn expectEcdsaFacadeRoundTrip(
         try backend.p384.privateKeyFromSecret(scalar);
     defer backend.sign.freeKey(&private_key);
     const public_bytes = if (comptime Curve == P256)
-        try backend.p256.rawPublicKeyFromPrivate(private_key)
+        try backend.p256.rawPublicKeyFromPrivate(&private_key)
     else
-        try backend.p384.rawPublicKeyFromPrivate(private_key);
+        try backend.p384.rawPublicKeyFromPrivate(&private_key);
     var public_key: backend.sign.pkey = if (comptime Curve == P256)
         try backend.p256.publicKeyFromRaw(&public_bytes)
     else
@@ -224,9 +224,9 @@ fn expectEcdsaFacadeRoundTrip(
         try backend.p384.privateKeyFromSecret(&other_scalar);
     defer backend.sign.freeKey(&other_private);
     const other_bytes = if (comptime Curve == P256)
-        try backend.p256.rawPublicKeyFromPrivate(other_private)
+        try backend.p256.rawPublicKeyFromPrivate(&other_private)
     else
-        try backend.p384.rawPublicKeyFromPrivate(other_private);
+        try backend.p384.rawPublicKeyFromPrivate(&other_private);
     var other_public: backend.sign.pkey = if (comptime Curve == P256)
         try backend.p256.publicKeyFromRaw(&other_bytes)
     else
@@ -236,24 +236,24 @@ fn expectEcdsaFacadeRoundTrip(
     const message = "ECDSA facade round-trip";
     var signature_buf: [160]u8 = undefined;
     const signature = try backend.sign.sign(
-        private_key,
+        &private_key,
         scheme,
         message,
         &signature_buf,
         .deterministic,
     );
-    try backend.sign.verify(public_key, scheme, message, signature);
+    try backend.sign.verify(&public_key, scheme, message, signature);
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(public_key, scheme, "wrong message", signature),
+        backend.sign.verify(&public_key, scheme, "wrong message", signature),
     );
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(other_public, scheme, message, signature),
+        backend.sign.verify(&other_public, scheme, message, signature),
     );
     try testing.expectError(
         error.InvalidEncoding,
-        backend.sign.verify(public_key, scheme, message, "not DER"),
+        backend.sign.verify(&public_key, scheme, message, "not DER"),
     );
 }
 
@@ -282,24 +282,24 @@ test "backend.sign: RSA-PSS SHA-256 facade round-trip and rejection" {
     const message = "RSA-PSS facade round-trip";
     var signature_buf: [512]u8 = undefined;
     const signature = try backend.sign.sign(
-        private_key,
+        &private_key,
         .rsa_pss_sha256,
         message,
         &signature_buf,
         .random,
     );
-    try backend.sign.verify(private_key, .rsa_pss_sha256, message, signature);
+    try backend.sign.verify(&private_key, .rsa_pss_sha256, message, signature);
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(private_key, .rsa_pss_sha256, "wrong message", signature),
+        backend.sign.verify(&private_key, .rsa_pss_sha256, "wrong message", signature),
     );
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(other_key, .rsa_pss_sha256, message, signature),
+        backend.sign.verify(&other_key, .rsa_pss_sha256, message, signature),
     );
     try testing.expectError(
         error.InvalidEncoding,
-        backend.sign.verify(private_key, .rsa_pss_sha256, message, signature[1..]),
+        backend.sign.verify(&private_key, .rsa_pss_sha256, message, signature[1..]),
     );
 }
 
@@ -414,6 +414,39 @@ test "backend.ecdsa: P-256 verify rejects malformed DER and out-of-range scalars
     }
 }
 
+// SEC 1 §2.3.3 — P-384 verification accepts compressed (49-byte) and
+// uncompressed (97-byte) SEC1 encoded public keys on every lane, including
+// the native fastp verifier.
+test "backend.ecdsa: P-384 verify accepts compressed and uncompressed SEC1 keys" {
+    const E = @import("../ecdsa.zig").Ecdsa(P384, std.crypto.hash.sha2.Sha384);
+    const scalar: [48]u8 = hex(
+        "000102030405060708090a0b0c0d0e0f" ++
+            "101112131415161718191a1b1c1d1e1f" ++
+            "202122232425262728292a2b2c2d2e2f",
+    );
+    const message = "P-384 compressed SEC1 verification";
+    var der_buf: [E.der_length_max]u8 = undefined;
+    const der = try E.sign(&scalar, message, &der_buf, .deterministic);
+
+    const uncompressed = (try P384.basePoint.mul(scalar, .big)).toUncompressedSec1();
+    var compressed: [49]u8 = undefined;
+    compressed[0] = 0x02 | (uncompressed[uncompressed.len - 1] & 1);
+    @memcpy(compressed[1..], uncompressed[1..49]);
+
+    try E.verify(&uncompressed, message, der);
+    try E.verify(&compressed, message, der);
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        E.verify(&compressed, "wrong message", der),
+    );
+    var wrong_parity = compressed;
+    wrong_parity[0] ^= 1;
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        E.verify(&wrong_parity, message, der),
+    );
+}
+
 // Wycheproof v1 (google-wycheproof 0.9rc5) — X25519 tcId 1, normal case,
 // exercised directly through the backend facade.
 test "backend.x25519: Wycheproof tcId 1 shared secret" {
@@ -485,25 +518,25 @@ test "backend.native: P-256 certificate key pairing accepts a match and rejects 
     var key = try backend_native.privateKeyFromP256Scalar(&fixtures.server_ecdsa_scalar);
     defer backend_native.freeEcKey(&key);
     try testing.expect(try backend_native.privateKeyPairsWithCertificate(
-        key,
+        &key,
         &fixtures.server_ecdsa_cert_der,
     ));
     try testing.expect(!try backend_native.privateKeyPairsWithCertificate(
-        key,
+        &key,
         &fixtures.client_ecdsa_cert_der,
     ));
     try testing.expect(!try backend_native.privateKeyPairsWithCertificate(
-        key,
+        &key,
         &fixtures.rsa_pss_cert_der,
     ));
     try testing.expectError(
         error.InvalidEncoding,
-        backend_native.privateKeyPairsWithCertificate(key, "garbage"),
+        backend_native.privateKeyPairsWithCertificate(&key, "garbage"),
     );
     const trailing = fixtures.server_ecdsa_cert_der ++ [_]u8{0};
     try testing.expectError(
         error.InvalidEncoding,
-        backend_native.privateKeyPairsWithCertificate(key, &trailing),
+        backend_native.privateKeyPairsWithCertificate(&key, &trailing),
     );
 }
 
@@ -522,7 +555,7 @@ test "backend.native: malformed certificate DER is rejected without a panic" {
     for (malformed) |der| {
         try testing.expectError(
             error.InvalidEncoding,
-            backend_native.privateKeyPairsWithCertificate(key, der),
+            backend_native.privateKeyPairsWithCertificate(&key, der),
         );
     }
 }
@@ -569,13 +602,13 @@ test "backend.native: P-384 and Ed25519 certificate key pairing" {
 
     var p384 = try backend_native.privateKeyFromDer(&fixtures.native_p384_pkcs8_der);
     defer backend_native.freeEcKey(&p384);
-    try testing.expect(try backend_native.privateKeyPairsWithCertificate(p384, &p384_cert));
-    try testing.expect(!try backend_native.privateKeyPairsWithCertificate(p384, &ed25519_cert));
+    try testing.expect(try backend_native.privateKeyPairsWithCertificate(&p384, &p384_cert));
+    try testing.expect(!try backend_native.privateKeyPairsWithCertificate(&p384, &ed25519_cert));
 
     var ed25519 = try backend_native.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
     defer backend_native.freeEcKey(&ed25519);
-    try testing.expect(try backend_native.privateKeyPairsWithCertificate(ed25519, &ed25519_cert));
-    try testing.expect(!try backend_native.privateKeyPairsWithCertificate(ed25519, &p384_cert));
+    try testing.expect(try backend_native.privateKeyPairsWithCertificate(&ed25519, &ed25519_cert));
+    try testing.expect(!try backend_native.privateKeyPairsWithCertificate(&ed25519, &p384_cert));
 }
 
 // RFC 7748 §5.2 — with libcrypto active, the native X25519 implementation
@@ -748,8 +781,8 @@ fn expectNativeEcdhPair(
     defer Linked.freeKey(&linked_a);
     var linked_b = try Linked.privateKeyFromSecret(b_secret);
     defer Linked.freeKey(&linked_b);
-    const linked_a_public = try Linked.rawPublicKeyFromPrivate(linked_a);
-    const linked_b_public = try Linked.rawPublicKeyFromPrivate(linked_b);
+    const linked_a_public = try Linked.rawPublicKeyFromPrivate(&linked_a);
+    const linked_b_public = try Linked.rawPublicKeyFromPrivate(&linked_b);
     const native_a_public = try nativeEcPublic(Curve, a_secret);
     const native_b_public = try nativeEcPublic(Curve, b_secret);
     try testing.expectEqualSlices(u8, &linked_a_public, &native_a_public);
@@ -774,8 +807,8 @@ fn expectNativeEcdhPair(
     var linked_ba: [Curve.Fe.encoded_length]u8 = undefined;
     try nativeEcShared(Curve, native_a, native_a_peer, &native_ab);
     try nativeEcShared(Curve, native_b, native_b_peer, &native_ba);
-    try Linked.sharedSecretDerive(linked_a, linked_a_peer, &linked_ab);
-    try Linked.sharedSecretDerive(linked_b, linked_b_peer, &linked_ba);
+    try Linked.sharedSecretDerive(&linked_a, &linked_a_peer, &linked_ab);
+    try Linked.sharedSecretDerive(&linked_b, &linked_b_peer, &linked_ba);
     try testing.expectEqualSlices(u8, &linked_ab, &native_ab);
     try testing.expectEqualSlices(u8, &linked_ba, &native_ba);
     try testing.expectEqualSlices(u8, &native_ab, &native_ba);
@@ -809,12 +842,12 @@ test "backend.sign: decrypts a PBES2 encrypted PKCS#8 PEM" {
     defer backend.sign.freeKey(&key);
     try testing.expectEqual(
         types.SignatureAlgorithm.ecdsa_p256_sha256,
-        try backend.sign.keyScheme(key),
+        try backend.sign.keyScheme(&key),
     );
 
     var out: [72]u8 = undefined;
     _ = try backend.sign.sign(
-        key,
+        &key,
         .ecdsa_p256_sha256,
         "encrypted PEM",
         &out,
@@ -894,7 +927,7 @@ test "backend.sign: Ed25519 scheme rejects a non-Ed25519 key" {
     var out: [backend.sign.ed25519_signature_len]u8 = undefined;
     try testing.expectError(
         error.LibcryptoFailed,
-        backend.sign.sign(key, .ed25519, "msg", &out, .random),
+        backend.sign.sign(&key, .ed25519, "msg", &out, .random),
     );
 }
 
@@ -908,7 +941,7 @@ test "backend.sign: Ed25519 rejects the identity public key" {
     signature[0] = 1; // R = identity, S = 0
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(public, .ed25519, "msg", &signature),
+        backend.sign.verify(&public, .ed25519, "msg", &signature),
     );
 }
 
@@ -918,7 +951,7 @@ test "backend.sign: Ed25519 raw public from a public handle" {
     raw_public[0] = 1;
     var public = backend.sign.publicKeyFromEd25519Raw(&raw_public) catch return error.SkipZigTest;
     defer backend.sign.freeKey(&public);
-    const got = backend.sign.ed25519RawPublicKeyFromPrivate(public) catch
+    const got = backend.sign.ed25519RawPublicKeyFromPrivate(&public) catch
         return error.LibcryptoFailed;
     try testing.expectEqualSlices(u8, &raw_public, &got);
 }
@@ -930,22 +963,22 @@ test "backend.sign: privateKeyFromP384Scalar signs and verifies" {
     defer backend.sign.freeKey(&key);
     try testing.expectEqual(
         backend.SignatureAlgorithm.ecdsa_p384_sha384,
-        try backend.sign.keyScheme(key),
+        try backend.sign.keyScheme(&key),
     );
 
     var sig_buf: backend.sign.EcdsaP384SignatureBuffer = undefined;
     const sig = try backend.sign.sign(
-        key,
+        &key,
         .ecdsa_p384_sha384,
         "p384 scalar test",
         &sig_buf,
         .random,
     );
 
-    const raw_pub = try backend.p384.rawPublicKeyFromPrivate(key);
+    const raw_pub = try backend.p384.rawPublicKeyFromPrivate(&key);
     var pub_key = try backend.p384.publicKeyFromRaw(&raw_pub);
     defer backend.p384.freeKey(&pub_key);
-    try backend.sign.verify(pub_key, .ecdsa_p384_sha384, "p384 scalar test", sig);
+    try backend.sign.verify(&pub_key, .ecdsa_p384_sha384, "p384 scalar test", sig);
 
     const zero: backend.p384.Scalar = @splat(0);
     if (backend.sign.privateKeyFromP384Scalar(&zero)) |_| {
@@ -978,15 +1011,21 @@ test "backend.sign: publicKeyFromSpkiDer and publicKeyFromPem verify P-384, Ed25
         var priv = try backend.sign.privateKeyFromDer(&fixtures.native_p384_pkcs8_der);
         defer backend.sign.freeKey(&priv);
         var sig_buf: backend.sign.EcdsaP384SignatureBuffer = undefined;
-        const sig = try backend.sign.sign(priv, .ecdsa_p384_sha384, "spki p384", &sig_buf, .random);
+        const sig = try backend.sign.sign(
+            &priv,
+            .ecdsa_p384_sha384,
+            "spki p384",
+            &sig_buf,
+            .random,
+        );
 
         var pub_der = try backend.sign.publicKeyFromSpkiDer(&p384_spki);
         defer backend.sign.freeKey(&pub_der);
         try testing.expectEqual(
             backend.SignatureAlgorithm.ecdsa_p384_sha384,
-            try backend.sign.keyScheme(pub_der),
+            try backend.sign.keyScheme(&pub_der),
         );
-        try backend.sign.verify(pub_der, .ecdsa_p384_sha384, "spki p384", sig);
+        try backend.sign.verify(&pub_der, .ecdsa_p384_sha384, "spki p384", sig);
 
         var b64_buf: [256]u8 = undefined;
         const b64 = std.base64.standard.Encoder.encode(&b64_buf, &p384_spki);
@@ -998,7 +1037,7 @@ test "backend.sign: publicKeyFromSpkiDer and publicKeyFromPem verify P-384, Ed25
         );
         var pub_pem = try backend.sign.publicKeyFromPem(pem);
         defer backend.sign.freeKey(&pub_pem);
-        try backend.sign.verify(pub_pem, .ecdsa_p384_sha384, "spki p384", sig);
+        try backend.sign.verify(&pub_pem, .ecdsa_p384_sha384, "spki p384", sig);
     }
 
     // Ed25519 SPKI DER round-trip
@@ -1006,15 +1045,21 @@ test "backend.sign: publicKeyFromSpkiDer and publicKeyFromPem verify P-384, Ed25
         var priv = try backend.sign.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
         defer backend.sign.freeKey(&priv);
         var sig_buf: backend.sign.Ed25519SignatureBuffer = undefined;
-        const sig = try backend.sign.sign(priv, .ed25519, "spki ed25519", &sig_buf, .deterministic);
+        const sig = try backend.sign.sign(
+            &priv,
+            .ed25519,
+            "spki ed25519",
+            &sig_buf,
+            .deterministic,
+        );
 
         var pub_der = try backend.sign.publicKeyFromSpkiDer(&ed25519_spki);
         defer backend.sign.freeKey(&pub_der);
         try testing.expectEqual(
             backend.SignatureAlgorithm.ed25519,
-            try backend.sign.keyScheme(pub_der),
+            try backend.sign.keyScheme(&pub_der),
         );
-        try backend.sign.verify(pub_der, .ed25519, "spki ed25519", sig);
+        try backend.sign.verify(&pub_der, .ed25519, "spki ed25519", sig);
     }
 
     // Trailing bytes on SPKI DER must be rejected on every backend.
@@ -1108,7 +1153,7 @@ test "backend.native: P-384 ECDSA interoperates with std" {
     var std_der_buf: [Scheme.Signature.der_encoded_length_max]u8 = undefined;
     const std_der = std_sig.toDer(&std_der_buf);
     try backend_native.signatureVerify(
-        public_key,
+        &public_key,
         .ecdsa_p384_sha384,
         message,
         std_der,
@@ -1145,7 +1190,7 @@ test "backend.native: P-521 Wycheproof ECDH vector" {
 fn expectEcdsaP521FacadeRoundTrip(scalar: *const [66]u8) !void {
     var private_key = try backend.sign.privateKeyFromP521Scalar(scalar);
     defer backend.sign.freeKey(&private_key);
-    const public_bytes = try backend.p521.rawPublicKeyFromPrivate(private_key);
+    const public_bytes = try backend.p521.rawPublicKeyFromPrivate(&private_key);
     var public_key = try backend.p521.publicKeyFromRaw(&public_bytes);
     defer backend.sign.freeKey(&public_key);
 
@@ -1153,31 +1198,31 @@ fn expectEcdsaP521FacadeRoundTrip(scalar: *const [66]u8) !void {
     other_scalar[65] = 0x42;
     var other_private = try backend.sign.privateKeyFromP521Scalar(&other_scalar);
     defer backend.sign.freeKey(&other_private);
-    const other_bytes = try backend.p521.rawPublicKeyFromPrivate(other_private);
+    const other_bytes = try backend.p521.rawPublicKeyFromPrivate(&other_private);
     var other_public = try backend.p521.publicKeyFromRaw(&other_bytes);
     defer backend.sign.freeKey(&other_public);
 
     const message = "ECDSA P-521 facade round-trip";
     var signature_buf: backend.sign.EcdsaP521SignatureBuffer = undefined;
     const signature = try backend.sign.sign(
-        private_key,
+        &private_key,
         .ecdsa_p521_sha512,
         message,
         &signature_buf,
         .deterministic,
     );
-    try backend.sign.verify(public_key, .ecdsa_p521_sha512, message, signature);
+    try backend.sign.verify(&public_key, .ecdsa_p521_sha512, message, signature);
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(public_key, .ecdsa_p521_sha512, "wrong message", signature),
+        backend.sign.verify(&public_key, .ecdsa_p521_sha512, "wrong message", signature),
     );
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(other_public, .ecdsa_p521_sha512, message, signature),
+        backend.sign.verify(&other_public, .ecdsa_p521_sha512, message, signature),
     );
     try testing.expectError(
         error.InvalidEncoding,
-        backend.sign.verify(public_key, .ecdsa_p521_sha512, message, "not DER"),
+        backend.sign.verify(&public_key, .ecdsa_p521_sha512, message, "not DER"),
     );
 }
 
@@ -1204,7 +1249,7 @@ test "backend.sign: P-521 privateKeyFromP521Scalar signs and verifies" {
     defer backend.sign.freeKey(&key);
     try testing.expectEqual(
         backend.SignatureAlgorithm.ecdsa_p521_sha512,
-        try backend.sign.keyScheme(key),
+        try backend.sign.keyScheme(&key),
     );
 }
 
@@ -1224,8 +1269,8 @@ test "backend.native differential: P-521 ECDH and ECDSA match libcrypto" {
     defer backend.p521.freeKey(&linked_a);
     var linked_b = try backend.p521.privateKeyFromSecret(&b);
     defer backend.p521.freeKey(&linked_b);
-    const linked_a_pub = try backend.p521.rawPublicKeyFromPrivate(linked_a);
-    const linked_b_pub = try backend.p521.rawPublicKeyFromPrivate(linked_b);
+    const linked_a_pub = try backend.p521.rawPublicKeyFromPrivate(&linked_a);
+    const linked_b_pub = try backend.p521.rawPublicKeyFromPrivate(&linked_b);
 
     var native_a = try backend_native.p521PrivateKeyFromSecret(&a);
     defer backend_native.freeEcKey(&native_a);
@@ -1242,7 +1287,7 @@ test "backend.native differential: P-521 ECDH and ECDSA match libcrypto" {
     defer backend_native.freeEcKey(&native_b_peer);
     var linked_shared: [66]u8 = undefined;
     var native_shared: [66]u8 = undefined;
-    try backend.p521.sharedSecretDerive(linked_a, linked_a_peer, &linked_shared);
+    try backend.p521.sharedSecretDerive(&linked_a, &linked_a_peer, &linked_shared);
     try backend_native.p521SharedSecretDerive(&native_b, &native_b_peer, &native_shared);
     try testing.expectEqualSlices(u8, &linked_shared, &native_shared);
 
@@ -1257,11 +1302,11 @@ test "backend.native differential: P-521 ECDH and ECDSA match libcrypto" {
     );
     var linked_pub = try backend.p521.publicKeyFromRaw(&linked_a_pub);
     defer backend.p521.freeKey(&linked_pub);
-    try backend.sign.verify(linked_pub, .ecdsa_p521_sha512, message, native_sig);
+    try backend.sign.verify(&linked_pub, .ecdsa_p521_sha512, message, native_sig);
 
     var linked_buf: [160]u8 = undefined;
     const linked_sig = try backend.sign.sign(
-        linked_a,
+        &linked_a,
         .ecdsa_p521_sha512,
         message,
         &linked_buf,
@@ -1270,7 +1315,7 @@ test "backend.native differential: P-521 ECDH and ECDSA match libcrypto" {
     var native_pub = try backend_native.p521PublicKeyFromRaw(&native_a_pub);
     defer backend_native.freeEcKey(&native_pub);
     try backend_native.signatureVerify(
-        native_pub,
+        &native_pub,
         .ecdsa_p521_sha512,
         message,
         linked_sig,
@@ -1446,26 +1491,26 @@ test "backend.sign: EC SPKI rejects compressed, hybrid, and explicit-parameter k
         const uncompressed = ecTestSpkiDer(oid, point, &spki_buf);
         var pub_der = try backend.sign.publicKeyFromSpkiDer(uncompressed);
         defer backend.sign.freeKey(&pub_der);
-        try testing.expectEqual(scheme, try backend.sign.keyScheme(pub_der));
+        try testing.expectEqual(scheme, try backend.sign.keyScheme(&pub_der));
         var pem_buf: [1024]u8 = undefined;
         var pub_pem = try backend.sign.publicKeyFromPem(
             try ecTestSpkiPem(uncompressed, &pem_buf),
         );
         defer backend.sign.freeKey(&pub_pem);
-        try testing.expectEqual(scheme, try backend.sign.keyScheme(pub_pem));
+        try testing.expectEqual(scheme, try backend.sign.keyScheme(&pub_pem));
 
         var priv = try backend.sign.privateKeyFromPem(private_pem);
         defer backend.sign.freeKey(&priv);
         var sig_buf: [160]u8 = undefined;
         const sig = try backend.sign.sign(
-            priv,
+            &priv,
             scheme,
             "ec spki policy",
             &sig_buf,
             .deterministic,
         );
-        try backend.sign.verify(pub_der, scheme, "ec spki policy", sig);
-        try backend.sign.verify(pub_pem, scheme, "ec spki policy", sig);
+        try backend.sign.verify(&pub_der, scheme, "ec spki policy", sig);
+        try backend.sign.verify(&pub_pem, scheme, "ec spki policy", sig);
 
         var compressed_buf: [67]u8 = undefined;
         const compressed_point = ecTestCompressedPoint(point, &compressed_buf);
@@ -1489,17 +1534,17 @@ fn ecTestExpectStrictEcdsaDer(
     const canonical = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01 };
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(pub_key, scheme, "strict DER", &canonical),
+        backend.sign.verify(&pub_key, scheme, "strict DER", &canonical),
     );
     const zero_r = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x01 };
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(pub_key, scheme, "strict DER", &zero_r),
+        backend.sign.verify(&pub_key, scheme, "strict DER", &zero_r),
     );
     const zero_s = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x00 };
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(pub_key, scheme, "strict DER", &zero_s),
+        backend.sign.verify(&pub_key, scheme, "strict DER", &zero_s),
     );
     const non_canonical = [_][]const u8{
         "\x30\x07\x02\x02\x00\x01\x02\x01\x01",
@@ -1511,7 +1556,7 @@ fn ecTestExpectStrictEcdsaDer(
     for (non_canonical) |sig| {
         try testing.expectError(
             error.InvalidEncoding,
-            backend.sign.verify(pub_key, scheme, "strict DER", sig),
+            backend.sign.verify(&pub_key, scheme, "strict DER", sig),
         );
     }
 }
@@ -1523,7 +1568,7 @@ test "backend.sign: ECDSA verification rejects non-canonical DER on every lane" 
         );
         var priv = try backend.sign.privateKeyFromP256Scalar(&scalar);
         defer backend.sign.freeKey(&priv);
-        const raw = try backend.p256.rawPublicKeyFromPrivate(priv);
+        const raw = try backend.p256.rawPublicKeyFromPrivate(&priv);
         var pub_key = try backend.p256.publicKeyFromRaw(&raw);
         defer backend.sign.freeKey(&pub_key);
         try ecTestExpectStrictEcdsaDer(pub_key, .ecdsa_p256_sha256);
@@ -1536,7 +1581,7 @@ test "backend.sign: ECDSA verification rejects non-canonical DER on every lane" 
         );
         var priv = try backend.sign.privateKeyFromP384Scalar(&scalar);
         defer backend.sign.freeKey(&priv);
-        const raw = try backend.p384.rawPublicKeyFromPrivate(priv);
+        const raw = try backend.p384.rawPublicKeyFromPrivate(&priv);
         var pub_key = try backend.p384.publicKeyFromRaw(&raw);
         defer backend.sign.freeKey(&pub_key);
         try ecTestExpectStrictEcdsaDer(pub_key, .ecdsa_p384_sha384);
@@ -1549,7 +1594,7 @@ test "backend.sign: ECDSA verification rejects non-canonical DER on every lane" 
         );
         var priv = try backend.sign.privateKeyFromP521Scalar(&scalar);
         defer backend.sign.freeKey(&priv);
-        const raw = try backend.p521.rawPublicKeyFromPrivate(priv);
+        const raw = try backend.p521.rawPublicKeyFromPrivate(&priv);
         var pub_key = try backend.p521.publicKeyFromRaw(&raw);
         defer backend.sign.freeKey(&pub_key);
         try ecTestExpectStrictEcdsaDer(pub_key, .ecdsa_p521_sha512);
@@ -1566,18 +1611,18 @@ test "backend.sign: compressed P-521 private-key fixture exports uncompressed pu
     var normal = try backend.sign.privateKeyFromPem(fixtures.ec_p521_key_pem);
     defer backend.sign.freeKey(&normal);
 
-    const compressed_public = try backend.p521.rawPublicKeyFromPrivate(compressed);
-    const normal_public = try backend.p521.rawPublicKeyFromPrivate(normal);
+    const compressed_public = try backend.p521.rawPublicKeyFromPrivate(&compressed);
+    const normal_public = try backend.p521.rawPublicKeyFromPrivate(&normal);
     try testing.expectEqual(@as(u8, 0x04), compressed_public[0]);
     try testing.expectEqualSlices(u8, &normal_public, &compressed_public);
     try testing.expectEqual(
         types.SignatureAlgorithm.ecdsa_p521_sha512,
-        try backend.sign.keyScheme(compressed),
+        try backend.sign.keyScheme(&compressed),
     );
 
     var sig_buf: backend.sign.EcdsaP521SignatureBuffer = undefined;
     const sig = try backend.sign.sign(
-        compressed,
+        &compressed,
         .ecdsa_p521_sha512,
         "compressed p521",
         &sig_buf,
@@ -1585,7 +1630,7 @@ test "backend.sign: compressed P-521 private-key fixture exports uncompressed pu
     );
     var pub_key = try backend.p521.publicKeyFromRaw(&normal_public);
     defer backend.sign.freeKey(&pub_key);
-    try backend.sign.verify(pub_key, .ecdsa_p521_sha512, "compressed p521", sig);
+    try backend.sign.verify(&pub_key, .ecdsa_p521_sha512, "compressed p521", sig);
 }
 
 fn residueStackPointer() usize {
@@ -1614,8 +1659,18 @@ fn expectKeyPointerParam(comptime function: anytype, comptime index: usize) !voi
     try testing.expectEqual(*const backend_native.pkey, fn_info.param_types[index].?);
 }
 
-// The native EC private-key entry points take *const pkey; a by-value pkey
-// parameter copies the whole union (F7 / curves-mythos F2).
+fn expectFacadeKeyPointerParam(
+    comptime Key: type,
+    comptime function: anytype,
+    comptime index: usize,
+) !void {
+    const fn_info = @typeInfo(@TypeOf(function)).@"fn";
+    try testing.expectEqual(*const Key, fn_info.param_types[index].?);
+}
+
+// The native EC private-key entry points and the public facade take
+// *const pkey; a by-value pkey parameter copies the whole union
+// (F7 / curves-mythos F2).
 test "native EC private-key entry points take pkey pointers" {
     if (comptime !backend.native_selected) return error.SkipZigTest;
     try expectKeyPointerParam(backend_native.signatureSign, 0);
@@ -1629,12 +1684,101 @@ test "native EC private-key entry points take pkey pointers" {
     try expectKeyPointerParam(backend_native.p384RawPublicKeyFromPrivate, 0);
     try expectKeyPointerParam(backend_native.p521RawPublicKeyFromPrivate, 0);
     try expectKeyPointerParam(backend_native.ed25519RawPublicKeyFromPrivate, 0);
+    try expectKeyPointerParam(backend_native.keyScheme, 0);
+    try expectKeyPointerParam(backend_native.signatureVerify, 0);
+    try expectKeyPointerParam(backend_native.privateKeyPairsWithCertificate, 0);
+
+    inline for (.{ backend.p256, backend.p384, backend.p521 }) |Curve| {
+        try expectFacadeKeyPointerParam(Curve.pkey, Curve.rawPublicKeyFromPrivate, 0);
+        try expectFacadeKeyPointerParam(Curve.pkey, Curve.sharedSecretDerive, 0);
+        try expectFacadeKeyPointerParam(Curve.pkey, Curve.sharedSecretDerive, 1);
+    }
+    try expectFacadeKeyPointerParam(backend.sign.pkey, backend.sign.keyScheme, 0);
+    try expectFacadeKeyPointerParam(
+        backend.sign.pkey,
+        backend.sign.privateKeyPairsWithCertificate,
+        0,
+    );
+    try expectFacadeKeyPointerParam(
+        backend.sign.pkey,
+        backend.sign.ed25519RawPublicKeyFromPrivate,
+        0,
+    );
+    try expectFacadeKeyPointerParam(backend.sign.pkey, backend.sign.sign, 0);
+    try expectFacadeKeyPointerParam(backend.sign.pkey, backend.sign.verify, 0);
 }
 
 // The native EC private-key facade passes the key handle by pointer; a
 // by-value pkey argument leaves the whole scalar below the stack pointer
 // (F7 / curves-mythos F2). Debug builds copy the tagged union for any
 // `key.*` access, so the residue probe runs in the optimized modes.
+//
+// The helpers are `noinline` so their frames live below the test's snapshot
+// stack pointer: a by-value facade parameter (or another un-wiped local copy)
+// in the helper would be visible after it returns. Each helper builds a local
+// key, wipes it with `freeKey`, and exercises the public facade.
+noinline fn residueFacadeP256(
+    key: *const backend.p256.pkey,
+    peer: *const backend.p256.pkey,
+) void {
+    _ = backend.p256.rawPublicKeyFromPrivate(key) catch unreachable;
+    var shared: [32]u8 = undefined;
+    backend.p256.sharedSecretDerive(key, peer, &shared) catch unreachable;
+    var sig: [160]u8 = undefined;
+    const signature = backend.sign.sign(
+        key,
+        .ecdsa_p256_sha256,
+        "residue",
+        &sig,
+        .deterministic,
+    ) catch unreachable;
+    _ = backend.sign.keyScheme(key) catch unreachable;
+    _ = backend.sign.privateKeyPairsWithCertificate(
+        key,
+        &fixtures.server_ecdsa_cert_der,
+    ) catch unreachable;
+    // Native ECDSA verification takes a public key, but the facade still
+    // accepts any key handle; exercise the rejected-private-key path because
+    // a by-value facade would copy the private union before returning.
+    backend.sign.verify(key, .ecdsa_p256_sha256, "residue", signature) catch return;
+}
+
+noinline fn residueFacadeP384(
+    key: *const backend.p384.pkey,
+    peer: *const backend.p384.pkey,
+) void {
+    _ = backend.p384.rawPublicKeyFromPrivate(key) catch unreachable;
+    var shared: [48]u8 = undefined;
+    backend.p384.sharedSecretDerive(key, peer, &shared) catch unreachable;
+    var sig: [160]u8 = undefined;
+    const signature = backend.sign.sign(
+        key,
+        .ecdsa_p384_sha384,
+        "residue",
+        &sig,
+        .deterministic,
+    ) catch unreachable;
+    backend.sign.verify(key, .ecdsa_p384_sha384, "residue", signature) catch return;
+}
+
+noinline fn residueFacadeP521(
+    key: *const backend.p521.pkey,
+    peer: *const backend.p521.pkey,
+) void {
+    _ = backend.p521.rawPublicKeyFromPrivate(key) catch unreachable;
+    var shared: [66]u8 = undefined;
+    backend.p521.sharedSecretDerive(key, peer, &shared) catch unreachable;
+    var sig: [160]u8 = undefined;
+    const signature = backend.sign.sign(
+        key,
+        .ecdsa_p521_sha512,
+        "residue",
+        &sig,
+        .deterministic,
+    ) catch unreachable;
+    backend.sign.verify(key, .ecdsa_p521_sha512, "residue", signature) catch return;
+}
+
 test "backend facade: EC private-key operations leave no scalar on the stack" {
     if (comptime !backend.native_selected) return error.SkipZigTest;
     if (comptime builtin.mode == .debug) return error.SkipZigTest;
@@ -1654,34 +1798,16 @@ test "backend facade: EC private-key operations leave no scalar on the stack" {
     for (&p256_peer_scalar, 0..) |*byte, i| byte.* = @truncate(0x80 + i);
     var p256_priv = try backend.p256.privateKeyFromSecret(&p256_scalar);
     defer backend.p256.freeKey(&p256_priv);
-    var p256_peer = try backend.p256.privateKeyFromSecret(&p256_peer_scalar);
+    var p256_peer_priv = try backend.p256.privateKeyFromSecret(&p256_peer_scalar);
+    defer backend.p256.freeKey(&p256_peer_priv);
+    const p256_peer_raw = try backend.p256.rawPublicKeyFromPrivate(&p256_peer_priv);
+    var p256_peer = try backend.p256.publicKeyFromRaw(&p256_peer_raw);
     defer backend.p256.freeKey(&p256_peer);
-    const p256_peer_pub_bytes = try backend.p256.rawPublicKeyFromPrivate(p256_peer);
-    var p256_peer_pub = try backend.p256.publicKeyFromRaw(&p256_peer_pub_bytes);
-    defer backend.p256.freeKey(&p256_peer_pub);
 
     for (0..region_len) |i| region[i] = 0xa5;
-    _ = try backend.p256.rawPublicKeyFromPrivate(p256_priv);
+    residueFacadeP256(&p256_priv, &p256_peer);
     for (snapshot, 0..) |*byte, i| byte.* = region[i];
-    try expectResidueAbsent(snapshot, "p256 public", &p256_scalar);
-
-    var p256_shared: [32]u8 = undefined;
-    for (0..region_len) |i| region[i] = 0xa5;
-    try backend.p256.sharedSecretDerive(p256_priv, p256_peer_pub, &p256_shared);
-    for (snapshot, 0..) |*byte, i| byte.* = region[i];
-    try expectResidueAbsent(snapshot, "p256 ecdh", &p256_scalar);
-
-    var p256_sig: [160]u8 = undefined;
-    for (0..region_len) |i| region[i] = 0xa5;
-    _ = try backend.sign.sign(
-        p256_priv,
-        .ecdsa_p256_sha256,
-        "residue",
-        &p256_sig,
-        .deterministic,
-    );
-    for (snapshot, 0..) |*byte, i| byte.* = region[i];
-    try expectResidueAbsent(snapshot, "p256 sign", &p256_scalar);
+    try expectResidueAbsent(snapshot, "p256 facade", &p256_scalar);
 
     var p384_scalar: [48]u8 = undefined;
     var p384_peer_scalar: [48]u8 = undefined;
@@ -1689,39 +1815,16 @@ test "backend facade: EC private-key operations leave no scalar on the stack" {
     for (&p384_peer_scalar, 0..) |*byte, i| byte.* = @truncate(0x80 + i);
     var p384_priv = try backend.p384.privateKeyFromSecret(&p384_scalar);
     defer backend.p384.freeKey(&p384_priv);
-    var p384_peer = try backend.p384.privateKeyFromSecret(&p384_peer_scalar);
+    var p384_peer_priv = try backend.p384.privateKeyFromSecret(&p384_peer_scalar);
+    defer backend.p384.freeKey(&p384_peer_priv);
+    const p384_peer_raw = try backend.p384.rawPublicKeyFromPrivate(&p384_peer_priv);
+    var p384_peer = try backend.p384.publicKeyFromRaw(&p384_peer_raw);
     defer backend.p384.freeKey(&p384_peer);
-    const p384_peer_pub_bytes = try backend.p384.rawPublicKeyFromPrivate(p384_peer);
-    var p384_peer_pub = try backend.p384.publicKeyFromRaw(&p384_peer_pub_bytes);
-    defer backend.p384.freeKey(&p384_peer_pub);
 
     for (0..region_len) |i| region[i] = 0xa5;
-    _ = try backend_native.p384RawPublicKeyFromPrivate(&p384_priv);
+    residueFacadeP384(&p384_priv, &p384_peer);
     for (snapshot, 0..) |*byte, i| byte.* = region[i];
-    try expectResidueAbsent(snapshot, "p384 native direct", &p384_scalar);
-
-    for (0..region_len) |i| region[i] = 0xa5;
-    _ = try backend.p384.rawPublicKeyFromPrivate(p384_priv);
-    for (snapshot, 0..) |*byte, i| byte.* = region[i];
-    try expectResidueAbsent(snapshot, "p384 public", &p384_scalar);
-
-    var p384_shared: [48]u8 = undefined;
-    for (0..region_len) |i| region[i] = 0xa5;
-    try backend.p384.sharedSecretDerive(p384_priv, p384_peer_pub, &p384_shared);
-    for (snapshot, 0..) |*byte, i| byte.* = region[i];
-    try expectResidueAbsent(snapshot, "p384 ecdh", &p384_scalar);
-
-    var p384_sig: [160]u8 = undefined;
-    for (0..region_len) |i| region[i] = 0xa5;
-    _ = try backend.sign.sign(
-        p384_priv,
-        .ecdsa_p384_sha384,
-        "residue",
-        &p384_sig,
-        .deterministic,
-    );
-    for (snapshot, 0..) |*byte, i| byte.* = region[i];
-    try expectResidueAbsent(snapshot, "p384 sign", &p384_scalar);
+    try expectResidueAbsent(snapshot, "p384 facade", &p384_scalar);
 
     if (backend.supportsScheme(.ecdsa_p521_sha512)) {
         var p521_scalar: [66]u8 = @splat(0x40);
@@ -1732,33 +1835,15 @@ test "backend facade: EC private-key operations leave no scalar on the stack" {
         for (p521_peer_scalar[1..], 0..) |*byte, i| byte.* = @truncate(0x60 + i * 5);
         var p521_priv = try backend.p521.privateKeyFromSecret(&p521_scalar);
         defer backend.p521.freeKey(&p521_priv);
-        var p521_peer = try backend.p521.privateKeyFromSecret(&p521_peer_scalar);
+        var p521_peer_priv = try backend.p521.privateKeyFromSecret(&p521_peer_scalar);
+        defer backend.p521.freeKey(&p521_peer_priv);
+        const p521_peer_raw = try backend.p521.rawPublicKeyFromPrivate(&p521_peer_priv);
+        var p521_peer = try backend.p521.publicKeyFromRaw(&p521_peer_raw);
         defer backend.p521.freeKey(&p521_peer);
-        const p521_peer_pub_bytes = try backend.p521.rawPublicKeyFromPrivate(p521_peer);
-        var p521_peer_pub = try backend.p521.publicKeyFromRaw(&p521_peer_pub_bytes);
-        defer backend.p521.freeKey(&p521_peer_pub);
 
         for (0..region_len) |i| region[i] = 0xa5;
-        _ = try backend.p521.rawPublicKeyFromPrivate(p521_priv);
+        residueFacadeP521(&p521_priv, &p521_peer);
         for (snapshot, 0..) |*byte, i| byte.* = region[i];
-        try expectResidueAbsent(snapshot, "p521 public", &p521_scalar);
-
-        var p521_shared: [66]u8 = undefined;
-        for (0..region_len) |i| region[i] = 0xa5;
-        try backend.p521.sharedSecretDerive(p521_priv, p521_peer_pub, &p521_shared);
-        for (snapshot, 0..) |*byte, i| byte.* = region[i];
-        try expectResidueAbsent(snapshot, "p521 ecdh", &p521_scalar);
-
-        var p521_sig: [160]u8 = undefined;
-        for (0..region_len) |i| region[i] = 0xa5;
-        _ = try backend.sign.sign(
-            p521_priv,
-            .ecdsa_p521_sha512,
-            "residue",
-            &p521_sig,
-            .deterministic,
-        );
-        for (snapshot, 0..) |*byte, i| byte.* = region[i];
-        try expectResidueAbsent(snapshot, "p521 sign", &p521_scalar);
+        try expectResidueAbsent(snapshot, "p521 facade", &p521_scalar);
     }
 }

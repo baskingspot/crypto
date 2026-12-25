@@ -567,14 +567,14 @@ fn certificatePublicKeyInner(leaf_cert_der: []const u8) KeyLoadError!Certificate
 }
 
 pub fn privateKeyPairsWithCertificate(
-    key: pkey,
+    key: *const pkey,
     leaf_cert_der: []const u8,
 ) error{InvalidEncoding}!bool {
     // One exact DER certificate, matching the libcrypto loader's trailing-byte
     // rejection. No signature or path validation belongs to this comparison.
     const leaf = try certificatePublicKey(leaf_cert_der);
 
-    switch (key) {
+    switch (key.*) {
         .p256_private => |*secret| {
             const curve = switch (leaf.algorithm) {
                 .ec => |curve| curve,

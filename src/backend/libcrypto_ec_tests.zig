@@ -24,11 +24,11 @@ test "backend.p256: mutual key agreement with fixed scalars" {
 
     var alice_priv = try backend.p256.privateKeyFromSecret(&alice_scalar);
     defer backend.p256.freeKey(&alice_priv);
-    const alice_pub = try backend.p256.rawPublicKeyFromPrivate(alice_priv);
+    const alice_pub = try backend.p256.rawPublicKeyFromPrivate(&alice_priv);
 
     var bob_priv = try backend.p256.privateKeyFromSecret(&bob_scalar);
     defer backend.p256.freeKey(&bob_priv);
-    const bob_pub = try backend.p256.rawPublicKeyFromPrivate(bob_priv);
+    const bob_pub = try backend.p256.rawPublicKeyFromPrivate(&bob_priv);
 
     // Both public keys must be uncompressed SEC1 (0x04 prefix, 65 bytes).
     try testing.expectEqual(@as(u8, 0x04), alice_pub[0]);
@@ -37,12 +37,12 @@ test "backend.p256: mutual key agreement with fixed scalars" {
     var alice_peer = try backend.p256.publicKeyFromRaw(&bob_pub);
     defer backend.p256.freeKey(&alice_peer);
     var alice_shared: [32]u8 = undefined;
-    try backend.p256.sharedSecretDerive(alice_priv, alice_peer, &alice_shared);
+    try backend.p256.sharedSecretDerive(&alice_priv, &alice_peer, &alice_shared);
 
     var bob_peer = try backend.p256.publicKeyFromRaw(&alice_pub);
     defer backend.p256.freeKey(&bob_peer);
     var bob_shared: [32]u8 = undefined;
-    try backend.p256.sharedSecretDerive(bob_priv, bob_peer, &bob_shared);
+    try backend.p256.sharedSecretDerive(&bob_priv, &bob_peer, &bob_shared);
 
     try testing.expectEqualSlices(u8, &alice_shared, &bob_shared);
 }
@@ -56,7 +56,7 @@ test "backend.p256: non-04 SEC1 prefix is rejected" {
 
     var priv = try backend.p256.privateKeyFromSecret(&fixed_scalar);
     defer backend.p256.freeKey(&priv);
-    const pub_bytes = try backend.p256.rawPublicKeyFromPrivate(priv);
+    const pub_bytes = try backend.p256.rawPublicKeyFromPrivate(&priv);
 
     // Tamper with the prefix: 0x03 (compressed) is not accepted by this facade.
     var bad_pub = pub_bytes;
@@ -119,7 +119,7 @@ test "backend.p256: Wycheproof tcId 1 shared secret" {
     defer backend.p256.freeKey(&peer);
 
     var shared: [32]u8 = undefined;
-    try backend.p256.sharedSecretDerive(priv, peer, &shared);
+    try backend.p256.sharedSecretDerive(&priv, &peer, &shared);
     try testing.expectEqualSlices(u8, &want, &shared);
 }
 
@@ -136,7 +136,7 @@ test "backend.p256: publicFromSecret matches the checked construction" {
     for (&scalars) |*scalar| {
         var priv = try backend.p256.privateKeyFromSecret(scalar);
         defer backend.p256.freeKey(&priv);
-        const want = try backend.p256.rawPublicKeyFromPrivate(priv);
+        const want = try backend.p256.rawPublicKeyFromPrivate(&priv);
         const got = try backend.p256.publicFromSecret(scalar);
         try testing.expectEqualSlices(u8, &want, &got);
     }
@@ -161,7 +161,7 @@ test "backend.p256: ecdhKeyFromSecret derives the Wycheproof secret and range-ch
     var peer = try backend.p256.publicKeyFromRaw(&peer_pub);
     defer backend.p256.freeKey(&peer);
     var shared: [32]u8 = undefined;
-    try backend.p256.sharedSecretDerive(ours, peer, &shared);
+    try backend.p256.sharedSecretDerive(&ours, &peer, &shared);
     try testing.expectEqualSlices(u8, &want, &shared);
 
     const zero: [32]u8 = @splat(0);
@@ -202,11 +202,11 @@ test "backend.p384: mutual key agreement with fixed scalars" {
 
     var alice_priv = try backend.p384.privateKeyFromSecret(&alice_scalar);
     defer backend.p384.freeKey(&alice_priv);
-    const alice_pub = try backend.p384.rawPublicKeyFromPrivate(alice_priv);
+    const alice_pub = try backend.p384.rawPublicKeyFromPrivate(&alice_priv);
 
     var bob_priv = try backend.p384.privateKeyFromSecret(&bob_scalar);
     defer backend.p384.freeKey(&bob_priv);
-    const bob_pub = try backend.p384.rawPublicKeyFromPrivate(bob_priv);
+    const bob_pub = try backend.p384.rawPublicKeyFromPrivate(&bob_priv);
 
     try testing.expectEqual(@as(u8, 0x04), alice_pub[0]);
     try testing.expectEqual(@as(u8, 0x04), bob_pub[0]);
@@ -214,12 +214,12 @@ test "backend.p384: mutual key agreement with fixed scalars" {
     var alice_peer = try backend.p384.publicKeyFromRaw(&bob_pub);
     defer backend.p384.freeKey(&alice_peer);
     var alice_shared: [48]u8 = undefined;
-    try backend.p384.sharedSecretDerive(alice_priv, alice_peer, &alice_shared);
+    try backend.p384.sharedSecretDerive(&alice_priv, &alice_peer, &alice_shared);
 
     var bob_peer = try backend.p384.publicKeyFromRaw(&alice_pub);
     defer backend.p384.freeKey(&bob_peer);
     var bob_shared: [48]u8 = undefined;
-    try backend.p384.sharedSecretDerive(bob_priv, bob_peer, &bob_shared);
+    try backend.p384.sharedSecretDerive(&bob_priv, &bob_peer, &bob_shared);
 
     try testing.expectEqualSlices(u8, &alice_shared, &bob_shared);
 }
@@ -231,7 +231,7 @@ test "backend.p384: non-04 SEC1 prefix is rejected" {
 
     var priv = try backend.p384.privateKeyFromSecret(&scalar);
     defer backend.p384.freeKey(&priv);
-    const pub_bytes = try backend.p384.rawPublicKeyFromPrivate(priv);
+    const pub_bytes = try backend.p384.rawPublicKeyFromPrivate(&priv);
 
     var bad_pub = pub_bytes;
     bad_pub[0] = 0x03;
@@ -291,7 +291,7 @@ test "backend.p384: Wycheproof tcId 1 shared secret" {
     defer backend.p384.freeKey(&peer);
 
     var shared: [48]u8 = undefined;
-    try backend.p384.sharedSecretDerive(priv, peer, &shared);
+    try backend.p384.sharedSecretDerive(&priv, &peer, &shared);
     try testing.expectEqualSlices(u8, &want, &shared);
 }
 

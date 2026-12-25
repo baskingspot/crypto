@@ -301,7 +301,7 @@ test "backend error-queue hygiene: scheme inference preserves caller entries (#1
     var key = try backend.sign.privateKeyFromP256Scalar(&scalar);
     defer backend.sign.freeKey(&key);
 
-    const scheme = try backend.sign.keyScheme(key);
+    const scheme = try backend.sign.keyScheme(&key);
     try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, scheme);
 
     try expectQueueMatchesCallerResidue();
@@ -347,7 +347,7 @@ test "backend error-queue hygiene: cert/key mismatch preservation is lane-depend
     defer backend.sign.freeKey(&key);
 
     try testing.expect(
-        try backend.sign.privateKeyPairsWithCertificate(key, &fixtures.rsa_pss_cert_der) == false,
+        try backend.sign.privateKeyPairsWithCertificate(&key, &fixtures.rsa_pss_cert_der) == false,
     );
 
     if (comptime c_openssl.family == .@"aws-lc") {

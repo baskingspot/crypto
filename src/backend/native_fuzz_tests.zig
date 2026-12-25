@@ -103,13 +103,14 @@ fn fuzzParsers(ctx: FuzzCtx, smith: *testing.Smith) anyerror!void {
 
     // Valid fixture keys isolate the hostile input to the certificate and its
     // nested SPKI walk, including the nested RSA public-key loader.
-    if (native.privateKeyPairsWithCertificate(ctx.ec, input)) |_| {} else |_| {}
-    if (native.privateKeyPairsWithCertificate(ctx.p384, input)) |_| {} else |_| {}
+    if (native.privateKeyPairsWithCertificate(&ctx.ec, input)) |_| {} else |_| {}
+    if (native.privateKeyPairsWithCertificate(&ctx.p384, input)) |_| {} else |_| {}
     if (ctx.p521) |key| {
-        if (native.privateKeyPairsWithCertificate(key, input)) |_| {} else |_| {}
+        var p521_key = key;
+        if (native.privateKeyPairsWithCertificate(&p521_key, input)) |_| {} else |_| {}
     }
-    if (native.privateKeyPairsWithCertificate(ctx.ed25519, input)) |_| {} else |_| {}
-    if (native.privateKeyPairsWithCertificate(ctx.rsa, input)) |_| {} else |_| {}
+    if (native.privateKeyPairsWithCertificate(&ctx.ed25519, input)) |_| {} else |_| {}
+    if (native.privateKeyPairsWithCertificate(&ctx.rsa, input)) |_| {} else |_| {}
     if (rsa.PublicKey.fromDer(input)) |_| {} else |_| {}
 }
 

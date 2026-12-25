@@ -124,7 +124,7 @@ test "backend.sign: RSA-PSS SHA-256 signature verifies natively" {
 
     var sig_buf: [512]u8 = undefined;
     const scheme: SignatureAlgorithm = .rsa_pss_sha256;
-    const sig = try backend.sign.sign(private_key, scheme, content, &sig_buf, .random);
+    const sig = try backend.sign.sign(&private_key, scheme, content, &sig_buf, .random);
     try verifyRsaPssWithLibcrypto(private_key, scheme, content, sig);
 }
 
@@ -138,7 +138,7 @@ test "backend.sign: RSA-PSS SHA-256 tampered signature is rejected natively" {
 
     var sig_buf: [512]u8 = undefined;
     const scheme: SignatureAlgorithm = .rsa_pss_sha256;
-    const sig = try backend.sign.sign(private_key, scheme, content, &sig_buf, .random);
+    const sig = try backend.sign.sign(&private_key, scheme, content, &sig_buf, .random);
     sig_buf[sig.len - 1] ^= 0xff;
 
     try testing.expectError(
@@ -158,7 +158,7 @@ test "backend.sign: RSA-PSS SHA-384 signature verifies natively and tamper is re
 
     var sig_buf: [512]u8 = undefined;
     const scheme: SignatureAlgorithm = .rsa_pss_sha384;
-    const sig = try backend.sign.sign(private_key, scheme, content, &sig_buf, .random);
+    const sig = try backend.sign.sign(&private_key, scheme, content, &sig_buf, .random);
     try verifyRsaPssWithLibcrypto(private_key, scheme, content, sig);
 
     sig_buf[sig.len - 1] ^= 0xff;
@@ -180,19 +180,19 @@ test "backend.sign: ECDSA P-256 signatures verify natively and through libcrypto
 
     // The native verifier takes the certificate's SubjectPublicKey bits
     // directly, so the SEC1 encoding is the whole key.
-    const pub_bytes = try backend.p256.rawPublicKeyFromPrivate(priv);
+    const pub_bytes = try backend.p256.rawPublicKeyFromPrivate(&priv);
 
     const transcript_hash: [32]u8 = @splat(0x99);
     const content = &transcript_hash;
 
     var sig_buf: [128]u8 = undefined;
     const scheme: SignatureAlgorithm = .ecdsa_p256_sha256;
-    const sig = try backend.sign.sign(priv, scheme, content, &sig_buf, .random);
+    const sig = try backend.sign.sign(&priv, scheme, content, &sig_buf, .random);
     try verifyEcdsaBoth(priv, sig, scheme, &pub_bytes, &transcript_hash, content);
 
     var deterministic_buf: [128]u8 = undefined;
     const deterministic = try backend.sign.sign(
-        priv,
+        &priv,
         scheme,
         content,
         &deterministic_buf,
@@ -200,7 +200,7 @@ test "backend.sign: ECDSA P-256 signatures verify natively and through libcrypto
     );
     try verifyEcdsaBoth(priv, deterministic, scheme, &pub_bytes, &transcript_hash, content);
     var again_buf: [128]u8 = undefined;
-    const again = try backend.sign.sign(priv, scheme, content, &again_buf, .deterministic);
+    const again = try backend.sign.sign(&priv, scheme, content, &again_buf, .deterministic);
     try testing.expectEqualSlices(u8, deterministic, again);
 }
 
@@ -217,7 +217,7 @@ test "backend.sign: ECDSA P-256 SHA-256 tampered signature is rejected natively"
     const content = &transcript_hash;
 
     var sig_buf: [128]u8 = undefined;
-    const sig = try backend.sign.sign(priv, .ecdsa_p256_sha256, content, &sig_buf, .random);
+    const sig = try backend.sign.sign(&priv, .ecdsa_p256_sha256, content, &sig_buf, .random);
     sig_buf[0] ^= 0xff;
 
     try testing.expectError(
@@ -239,19 +239,19 @@ test "backend.sign: ECDSA P-384 signatures verify natively and through libcrypto
     var priv = try backend.p384.privateKeyFromSecret(&scalar);
     defer backend.p384.freeKey(&priv);
 
-    const pub_bytes = try backend.p384.rawPublicKeyFromPrivate(priv);
+    const pub_bytes = try backend.p384.rawPublicKeyFromPrivate(&priv);
 
     const transcript_hash: [48]u8 = @splat(0x66);
     const content = &transcript_hash;
 
     var sig_buf: [160]u8 = undefined;
     const scheme: SignatureAlgorithm = .ecdsa_p384_sha384;
-    const sig = try backend.sign.sign(priv, scheme, content, &sig_buf, .random);
+    const sig = try backend.sign.sign(&priv, scheme, content, &sig_buf, .random);
     try verifyEcdsaBoth(priv, sig, scheme, &pub_bytes, &transcript_hash, content);
 
     var deterministic_buf: [160]u8 = undefined;
     const deterministic = try backend.sign.sign(
-        priv,
+        &priv,
         scheme,
         content,
         &deterministic_buf,
@@ -259,7 +259,7 @@ test "backend.sign: ECDSA P-384 signatures verify natively and through libcrypto
     );
     try verifyEcdsaBoth(priv, deterministic, scheme, &pub_bytes, &transcript_hash, content);
     var again_buf: [160]u8 = undefined;
-    const again = try backend.sign.sign(priv, scheme, content, &again_buf, .deterministic);
+    const again = try backend.sign.sign(&priv, scheme, content, &again_buf, .deterministic);
     try testing.expectEqualSlices(u8, deterministic, again);
 
     sig_buf[0] ^= 0xff;
@@ -282,7 +282,7 @@ test "backend.sign: Ed25519 native/libcrypto differential" {
     var linked_buf: backend.sign.Ed25519SignatureBuffer = undefined;
     var native_buf: backend.sign.Ed25519SignatureBuffer = undefined;
     const linked_signature = try backend.sign.sign(
-        linked_private,
+        &linked_private,
         .ed25519,
         message,
         &linked_buf,
@@ -297,13 +297,13 @@ test "backend.sign: Ed25519 native/libcrypto differential" {
     );
     try testing.expectEqualSlices(u8, native_signature, linked_signature);
 
-    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(linked_private);
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(&linked_private);
     var linked_public = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
     defer backend.sign.freeKey(&linked_public);
     var native_public = try backend_native.publicKeyFromEd25519Raw(&public_bytes);
     defer backend_native.freeEcKey(&native_public);
-    try backend.sign.verify(linked_public, .ed25519, message, native_signature);
-    try backend_native.signatureVerify(native_public, .ed25519, message, linked_signature);
+    try backend.sign.verify(&linked_public, .ed25519, message, native_signature);
+    try backend_native.signatureVerify(&native_public, .ed25519, message, linked_signature);
 }
 
 test "backend.sign: Ed25519 native/libcrypto PKCS8 differential and rejection" {
@@ -318,7 +318,7 @@ test "backend.sign: Ed25519 native/libcrypto PKCS8 differential and rejection" {
     var linked_buf: backend.sign.Ed25519SignatureBuffer = undefined;
     var native_buf: backend.sign.Ed25519SignatureBuffer = undefined;
     const linked_signature = try backend.sign.sign(
-        linked_private,
+        &linked_private,
         .ed25519,
         message,
         &linked_buf,
@@ -333,22 +333,22 @@ test "backend.sign: Ed25519 native/libcrypto PKCS8 differential and rejection" {
     );
     try testing.expectEqualSlices(u8, native_signature, linked_signature);
 
-    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(linked_private);
+    const public_bytes = try backend.sign.ed25519RawPublicKeyFromPrivate(&linked_private);
     var linked_public = try backend.sign.publicKeyFromEd25519Raw(&public_bytes);
     defer backend.sign.freeKey(&linked_public);
     var native_public = try backend_native.publicKeyFromEd25519Raw(&public_bytes);
     defer backend_native.freeEcKey(&native_public);
-    try backend.sign.verify(linked_public, .ed25519, message, native_signature);
-    try backend_native.signatureVerify(native_public, .ed25519, message, linked_signature);
+    try backend.sign.verify(&linked_public, .ed25519, message, native_signature);
+    try backend_native.signatureVerify(&native_public, .ed25519, message, linked_signature);
 
     native_buf[0] ^= 1;
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend.sign.verify(linked_public, .ed25519, message, &native_buf),
+        backend.sign.verify(&linked_public, .ed25519, message, &native_buf),
     );
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend_native.signatureVerify(native_public, .ed25519, message, &native_buf),
+        backend_native.signatureVerify(&native_public, .ed25519, message, &native_buf),
     );
 }
 
@@ -415,20 +415,20 @@ fn expectEcdsaCrossVerification(
         .deterministic,
     );
     try verifyEcdsaDigestWithLibcrypto(linked_private, &digest, native_sig);
-    try backend_native.signatureVerify(native_public, scheme, content, native_sig);
+    try backend_native.signatureVerify(&native_public, scheme, content, native_sig);
 
     var linked_buf: [160]u8 = undefined;
     const linked_sig = try signEcdsaDigestWithLibcrypto(linked_private, &digest, &linked_buf);
-    try backend_native.signatureVerify(native_public, scheme, content, linked_sig);
+    try backend_native.signatureVerify(&native_public, scheme, content, linked_sig);
 
     native_buf[native_sig.len - 1] ^= 1;
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend_native.signatureVerify(native_public, scheme, content, native_sig),
+        backend_native.signatureVerify(&native_public, scheme, content, native_sig),
     );
     try testing.expectError(
         error.SignatureVerificationFailed,
-        backend_native.signatureVerify(native_public, scheme, "wrong message", linked_sig),
+        backend_native.signatureVerify(&native_public, scheme, "wrong message", linked_sig),
     );
 }
 
@@ -471,7 +471,7 @@ test "backend.sign: RSA-PSS SHA-512 signature verifies natively" {
 
     var sig_buf: [512]u8 = undefined;
     const scheme: SignatureAlgorithm = .rsa_pss_sha512;
-    const sig = try backend.sign.sign(private_key, scheme, content, &sig_buf, .random);
+    const sig = try backend.sign.sign(&private_key, scheme, content, &sig_buf, .random);
     try verifyRsaPssWithLibcrypto(private_key, scheme, content, sig);
 
     sig_buf[sig.len - 1] ^= 0xff;
@@ -511,16 +511,16 @@ test "backend.native differential: RSA-PSS cross-verifies with libcrypto" {
 
         var linked_buf: [512]u8 = undefined;
         const linked_sig = try backend.sign.sign(
-            linked_private,
+            &linked_private,
             scheme,
             msg,
             &linked_buf,
             .random,
         );
-        try backend_native.signatureVerify(native_public, scheme, msg, linked_sig);
+        try backend_native.signatureVerify(&native_public, scheme, msg, linked_sig);
         try testing.expectError(
             error.SignatureVerificationFailed,
-            backend_native.signatureVerify(native_public, scheme, "wrong message", linked_sig),
+            backend_native.signatureVerify(&native_public, scheme, "wrong message", linked_sig),
         );
     }
 }
@@ -534,7 +534,7 @@ test "backend.sign: BufferTooShort on undersized output" {
     var sig_buf: [1]u8 = undefined;
     try testing.expectError(
         error.BufferTooShort,
-        backend.sign.sign(key, .rsa_pss_sha256, "test message", &sig_buf, .random),
+        backend.sign.sign(&key, .rsa_pss_sha256, "test message", &sig_buf, .random),
     );
 }
 
@@ -550,7 +550,7 @@ test "backend.sign: ECDSA curve mismatch is a named failure" {
     var sig_buf: [104]u8 = undefined;
     try testing.expectError(
         error.LibcryptoFailed,
-        backend.sign.sign(priv, .ecdsa_p384_sha384, "test message", &sig_buf, .deterministic),
+        backend.sign.sign(&priv, .ecdsa_p384_sha384, "test message", &sig_buf, .deterministic),
     );
 }
 
@@ -566,7 +566,7 @@ test "backend.sign: key/scheme mismatch is a libcrypto failure" {
     var sig_buf: [256]u8 = undefined;
     try testing.expectError(
         error.LibcryptoFailed,
-        backend.sign.sign(priv, .rsa_pss_sha256, "test message", &sig_buf, .random),
+        backend.sign.sign(&priv, .rsa_pss_sha256, "test message", &sig_buf, .random),
     );
 }
 

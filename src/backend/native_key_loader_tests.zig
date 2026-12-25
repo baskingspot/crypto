@@ -73,9 +73,9 @@ test "native PKCS#8 loads P-256, P-384, and P-521 from PEM and DER" {
     defer native.freeEcKey(&p256_pem);
     var p256_der = try native.privateKeyFromDer(&fixtures.native_p256_pkcs8_der);
     defer native.freeEcKey(&p256_der);
-    try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, try native.keyScheme(p256_der));
+    try testing.expectEqual(SignatureAlgorithm.ecdsa_p256_sha256, try native.keyScheme(&p256_der));
     try testing.expect(try native.privateKeyPairsWithCertificate(
-        p256_der,
+        &p256_der,
         &fixtures.server_cert_der,
     ));
     const p256_pem_public = try native.p256RawPublicKeyFromPrivate(&p256_pem);
@@ -86,7 +86,7 @@ test "native PKCS#8 loads P-256, P-384, and P-521 from PEM and DER" {
     defer native.freeEcKey(&p384_pem);
     var p384_der = try native.privateKeyFromDer(&fixtures.native_p384_pkcs8_der);
     defer native.freeEcKey(&p384_der);
-    try testing.expectEqual(SignatureAlgorithm.ecdsa_p384_sha384, try native.keyScheme(p384_der));
+    try testing.expectEqual(SignatureAlgorithm.ecdsa_p384_sha384, try native.keyScheme(&p384_der));
     const p384_pem_public = try native.p384RawPublicKeyFromPrivate(&p384_pem);
     const p384_der_public = try native.p384RawPublicKeyFromPrivate(&p384_der);
     try testing.expectEqualSlices(u8, &p384_pem_public, &p384_der_public);
@@ -96,7 +96,7 @@ test "native PKCS#8 loads P-256, P-384, and P-521 from PEM and DER" {
         defer native.freeEcKey(&p521_pem);
         try testing.expectEqual(
             SignatureAlgorithm.ecdsa_p521_sha512,
-            try native.keyScheme(p521_pem),
+            try native.keyScheme(&p521_pem),
         );
         const p521_public = try native.p521RawPublicKeyFromPrivate(&p521_pem);
         try testing.expectEqual(@as(u8, 0x04), p521_public[0]);
@@ -116,7 +116,7 @@ test "native SEC1 loads P-256 from PEM and DER with CRLF tolerance" {
     var der_key = try native.privateKeyFromDer(&fixtures.native_p256_sec1_der);
     defer native.freeEcKey(&der_key);
     try testing.expect(try native.privateKeyPairsWithCertificate(
-        der_key,
+        &der_key,
         &fixtures.server_cert_der,
     ));
 
@@ -139,7 +139,7 @@ test "native PKCS#8 loads the same Ed25519 seed from PEM and DER" {
     defer native.freeEcKey(&pem_key);
     var der_key = try native.privateKeyFromDer(&fixtures.native_ed25519_pkcs8_der);
     defer native.freeEcKey(&der_key);
-    try testing.expectEqual(SignatureAlgorithm.ed25519, try native.keyScheme(pem_key));
+    try testing.expectEqual(SignatureAlgorithm.ed25519, try native.keyScheme(&pem_key));
     const pem_public = switch (pem_key) {
         .ed25519_private => |keypair| keypair.public_key.toBytes(),
         else => unreachable,
@@ -160,12 +160,12 @@ test "native RSA loads PEM and DER and signs PSS" {
     defer native.freeEcKey(&der_key);
     var pkcs1_key = try native.privateKeyFromPem(fixtures.rsa_pkcs1_key_pem);
     defer native.freeEcKey(&pkcs1_key);
-    try testing.expectEqual(SignatureAlgorithm.rsa_pss_sha256, try native.keyScheme(pem_key));
+    try testing.expectEqual(SignatureAlgorithm.rsa_pss_sha256, try native.keyScheme(&pem_key));
     try testing.expect(pem_key.rsa_private.n.toUint().eql(der_key.rsa_private.n.toUint()));
     try testing.expect(pem_key.rsa_private.d.eql(der_key.rsa_private.d));
     try testing.expect(pem_key.rsa_private.d.eql(pkcs1_key.rsa_private.d));
     try testing.expect(try native.privateKeyPairsWithCertificate(
-        pem_key,
+        &pem_key,
         &fixtures.rsa_pss_cert_der,
     ));
 
@@ -181,16 +181,16 @@ test "native RSA loads PEM and DER and signs PSS" {
         var signature_buf: [rsa.max_modulus_len]u8 = undefined;
         const signature = try native.signatureSign(&pem_key, scheme, msg, &signature_buf, .random);
         try testing.expectEqual(@as(usize, 256), signature.len);
-        try native.signatureVerify(public_key, scheme, msg, signature);
-        try native.signatureVerify(pem_key, scheme, msg, signature);
+        try native.signatureVerify(&public_key, scheme, msg, signature);
+        try native.signatureVerify(&pem_key, scheme, msg, signature);
         try testing.expectError(
             error.SignatureVerificationFailed,
-            native.signatureVerify(public_key, scheme, "wrong message", signature),
+            native.signatureVerify(&public_key, scheme, "wrong message", signature),
         );
         signature_buf[signature.len - 1] ^= 1;
         try testing.expectError(
             error.SignatureVerificationFailed,
-            native.signatureVerify(public_key, scheme, msg, signature),
+            native.signatureVerify(&public_key, scheme, msg, signature),
         );
     }
     var short: [255]u8 = undefined;
@@ -266,14 +266,14 @@ test "native RSA-PSS signs and verifies with a 3072-bit key" {
         .random,
     );
     try testing.expectEqual(@as(usize, 384), signature.len);
-    try native.signatureVerify(public, .rsa_pss_sha384, "3072-bit RSA-PSS", signature);
+    try native.signatureVerify(&public, .rsa_pss_sha384, "3072-bit RSA-PSS", signature);
 
     // A different modulus size is a wrong key, not a truncated signature.
     var other = try native.privateKeyFromPem(fixtures.rsa_pss_key_pem);
     defer native.freeEcKey(&other);
     try testing.expectError(
         error.InvalidEncoding,
-        native.signatureVerify(other, .rsa_pss_sha384, "3072-bit RSA-PSS", signature),
+        native.signatureVerify(&other, .rsa_pss_sha384, "3072-bit RSA-PSS", signature),
     );
 }
 
@@ -349,7 +349,7 @@ test "native PEM skips non-key blocks before the first private key" {
     defer native.freeEcKey(&ecparam_key);
     try testing.expectEqual(
         SignatureAlgorithm.ecdsa_p256_sha256,
-        try native.keyScheme(ecparam_key),
+        try native.keyScheme(&ecparam_key),
     );
 
     // cat server.crt server.key
@@ -359,7 +359,7 @@ test "native PEM skips non-key blocks before the first private key" {
     var combined_key = try native.privateKeyFromPem(combined_pem.text());
     defer native.freeEcKey(&combined_key);
     try testing.expect(try native.privateKeyPairsWithCertificate(
-        combined_key,
+        &combined_key,
         &fixtures.server_cert_der,
     ));
 
@@ -413,7 +413,7 @@ test "native P-521 SEC1 rejects invalid embedded points" {
 test "native SEC1 accepts a compressed public point" {
     var key = try native.privateKeyFromDer(&fixtures.native_p256_sec1_compressed_der);
     defer native.freeEcKey(&key);
-    try testing.expect(try native.privateKeyPairsWithCertificate(key, &fixtures.server_cert_der));
+    try testing.expect(try native.privateKeyPairsWithCertificate(&key, &fixtures.server_cert_der));
 
     // The comparison decodes the point, so a different x is still a mismatch.
     var wrong_point = fixtures.native_p256_sec1_compressed_der;

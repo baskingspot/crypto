@@ -19,12 +19,14 @@
 
 const std = @import("std");
 const crypto = std.crypto;
-const P256Scalar = crypto.ecc.P256.scalar.Scalar;
 const Shake256 = crypto.hash.sha3.Shake256;
 const StdMlKem768 = crypto.kem.ml_kem.MLKem768;
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
+
+const stdx = @import("stdx");
+const ct = stdx.ct;
 
 const backend = @import("backend.zig");
 const aead = backend.aead;
@@ -177,9 +179,27 @@ fn labeledExpand(
     @memcpy(out, block[0..out.len]);
 }
 
+/// P-256 group order n, big-endian (SEC 2 §2.4.2).
+const p256_order_be: [32]u8 = .{
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84,
+    0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x51,
+};
+
+/// Constant-time check for `1 <= bytes < n` (big-endian), reading the
+/// caller's bytes directly instead of materialising a scalar temporary.
 fn p256ValidScalar(bytes: *const [32]u8) bool {
-    const scalar = P256Scalar.fromBytes(bytes.*, .big) catch return false;
-    return !scalar.isZero();
+    var borrow: u8 = 0;
+    var i: usize = bytes.len;
+    while (i > 0) {
+        i -= 1;
+        const diff = @as(i16, bytes[i]) - @as(i16, p256_order_be[i]) - @as(i16, borrow);
+        borrow = @intCast(ct.valueBarrier(@as(u16, @bitCast(diff)) >> 15));
+    }
+    const lt_order: u8 = borrow & 1;
+    const non_zero: u8 = ct.isNonZero(bytes) & 1;
+    return (lt_order & non_zero) != 0;
 }
 
 fn p256ScalarFromStream(bytes: []const u8, out: *[32]u8) bool {
@@ -459,7 +479,7 @@ fn hybridEncapsulateGroup(
             var our = p256.privateKeyFromSecret(&sk_e) catch
                 return error.InvalidPrivateKey;
             defer p256.freeKey(&our);
-            const public = p256.rawPublicKeyFromPrivate(our) catch
+            const public = p256.rawPublicKeyFromPrivate(&our) catch
                 return error.InvalidPrivateKey;
             ct_t = public;
             ct_t_len = 65;
@@ -468,7 +488,7 @@ fn hybridEncapsulateGroup(
             var peer = p256.publicKeyFromRaw(ek_arr) catch
                 return error.InvalidPublicKey;
             defer p256.freeKey(&peer);
-            p256.sharedSecretDerive(our, peer, &ss_t) catch
+            p256.sharedSecretDerive(&our, &peer, &ss_t) catch
                 return error.InvalidPublicKey;
         },
         else => unreachable,
@@ -532,7 +552,7 @@ fn hybridDecapsulate(
             var peer = p256.publicKeyFromRaw(ct_arr) catch
                 return error.InvalidPublicKey;
             defer p256.freeKey(&peer);
-            p256.sharedSecretDerive(our, peer, &ss_t) catch
+            p256.sharedSecretDerive(&our, &peer, &ss_t) catch
                 return error.InvalidPublicKey;
         },
         else => unreachable,
@@ -624,7 +644,7 @@ fn dhkemP256Encapsulate(
 
     var dh: [32]u8 = undefined;
     defer wipe([32]u8, &dh);
-    p256.sharedSecretDerive(our, peer, &dh) catch return error.InvalidPublicKey;
+    p256.sharedSecretDerive(&our, &peer, &dh) catch return error.InvalidPublicKey;
     dhkemP256ExtractAndExpand(&dh, &pk_e, pk_r, shared_out);
     @memcpy(enc_out[0..65], &pk_e);
 }
@@ -646,7 +666,7 @@ fn dhkemP256Decapsulate(
 
     var dh: [32]u8 = undefined;
     defer wipe([32]u8, &dh);
-    p256.sharedSecretDerive(our, peer, &dh) catch return error.InvalidPublicKey;
+    p256.sharedSecretDerive(&our, &peer, &dh) catch return error.InvalidPublicKey;
     dhkemP256ExtractAndExpand(&dh, enc_arr, &pk_r, shared_out);
 }
 

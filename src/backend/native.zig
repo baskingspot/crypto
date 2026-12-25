@@ -1326,8 +1326,8 @@ pub const publicKeyFromSpkiDer = key_loader.publicKeyFromSpkiDer;
 pub const publicKeyFromPem = key_loader.publicKeyFromPem;
 pub const privateKeyPairsWithCertificate = key_loader.privateKeyPairsWithCertificate;
 
-pub fn keyScheme(key: pkey) KeySchemeError!SignatureAlgorithm {
-    return switch (key) {
+pub fn keyScheme(key: *const pkey) KeySchemeError!SignatureAlgorithm {
+    return switch (key.*) {
         .p256_private, .p256_public => .ecdsa_p256_sha256,
         .p384_private, .p384_public => .ecdsa_p384_sha384,
         .p521_private, .p521_public => .ecdsa_p521_sha512,
@@ -1486,12 +1486,12 @@ fn signatureVerifyRsaPss(
 }
 
 pub fn signatureVerify(
-    key: pkey,
+    key: *const pkey,
     scheme: SignatureAlgorithm,
     msg: []const u8,
     signature: []const u8,
 ) SignatureError!void {
-    return switch (key) {
+    return switch (key.*) {
         .p256_public => |*public_key| switch (scheme) {
             .ecdsa_p256_sha256 => ecdsa.Ecdsa(P256, Sha256).verify(
                 public_key,
@@ -1630,20 +1630,20 @@ test "native ECDSA P-256 and P-384 sign, verify, and reject invalid inputs" {
             try p384PublicKeyFromRaw(&public_bytes);
         defer freeEcKey(&public);
 
-        try testing.expectEqual(scheme, try keyScheme(private));
+        try testing.expectEqual(scheme, try keyScheme(&private));
         const msg = "native ECDSA differential message";
         var signature_buf: ecdsa.Ecdsa(P384, Sha384).DerSignatureBuffer = undefined;
         const signature = try signatureSign(&private, scheme, msg, &signature_buf, .deterministic);
-        try signatureVerify(public, scheme, msg, signature);
+        try signatureVerify(&public, scheme, msg, signature);
         try testing.expectError(
             error.SignatureVerificationFailed,
-            signatureVerify(public, scheme, "wrong message", signature),
+            signatureVerify(&public, scheme, "wrong message", signature),
         );
 
         signature_buf[signature.len - 1] ^= 1;
         try testing.expectError(
             error.SignatureVerificationFailed,
-            signatureVerify(public, scheme, msg, signature),
+            signatureVerify(&public, scheme, msg, signature),
         );
         var short: [1]u8 = undefined;
         try testing.expectError(

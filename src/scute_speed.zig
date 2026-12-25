@@ -387,7 +387,7 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         defer crypto.p256.freeKey(&ours);
         var peer_priv = try crypto.p256.privateKeyFromSecret(&peer_scalar);
         defer crypto.p256.freeKey(&peer_priv);
-        const peer_pub_raw = try crypto.p256.rawPublicKeyFromPrivate(peer_priv);
+        const peer_pub_raw = try crypto.p256.rawPublicKeyFromPrivate(&peer_priv);
         var peer = try crypto.p256.publicKeyFromRaw(&peer_pub_raw);
         defer crypto.p256.freeKey(&peer);
 
@@ -403,8 +403,11 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             printAsymRow(&printed_header, "p256 keygen", t);
         }
         if (matchesFilter("p256 ecdh", filters)) {
-            const State = struct { ours: crypto.p256.pkey, peer: crypto.p256.pkey };
-            var state: State = .{ .ours = ours, .peer = peer };
+            const State = struct {
+                ours: *const crypto.p256.pkey,
+                peer: *const crypto.p256.pkey,
+            };
+            var state: State = .{ .ours = &ours, .peer = &peer };
             const t = measure(struct {
                 fn f(s: *State) u8 {
                     var shared: crypto.p256.SharedSecret = undefined;
@@ -420,7 +423,7 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             defer crypto.sign.freeKey(&sign_key);
             var sig_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
             const sample_sig = try crypto.sign.sign(
-                sign_key,
+                &sign_key,
                 .ecdsa_p256_sha256,
                 msg,
                 &sig_buf,
@@ -431,8 +434,11 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             defer crypto.p256.freeKey(&verify_key);
 
             if (matchesFilter("ecdsa-p256 sign", filters)) {
-                const State = struct { key: crypto.sign.pkey, msg: []const u8 };
-                var state: State = .{ .key = sign_key, .msg = msg };
+                const State = struct {
+                    key: *const crypto.sign.pkey,
+                    msg: []const u8,
+                };
+                var state: State = .{ .key = &sign_key, .msg = msg };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
                         var buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
@@ -449,8 +455,12 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 printAsymRow(&printed_header, "ecdsa-p256 sign", t);
             }
             if (matchesFilter("ecdsa-p256 verify", filters)) {
-                const State = struct { key: crypto.sign.pkey, msg: []const u8, sig: []const u8 };
-                var state: State = .{ .key = verify_key, .msg = msg, .sig = sample_sig };
+                const State = struct {
+                    key: *const crypto.sign.pkey,
+                    msg: []const u8,
+                    sig: []const u8,
+                };
+                var state: State = .{ .key = &verify_key, .msg = msg, .sig = sample_sig };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
                         crypto.sign.verify(
@@ -475,13 +485,16 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         defer crypto.p384.freeKey(&ours);
         var peer_priv = try crypto.p384.privateKeyFromSecret(&peer_scalar);
         defer crypto.p384.freeKey(&peer_priv);
-        const peer_pub_raw = try crypto.p384.rawPublicKeyFromPrivate(peer_priv);
+        const peer_pub_raw = try crypto.p384.rawPublicKeyFromPrivate(&peer_priv);
         var peer = try crypto.p384.publicKeyFromRaw(&peer_pub_raw);
         defer crypto.p384.freeKey(&peer);
 
         if (matchesFilter("p384 ecdh", filters)) {
-            const State = struct { ours: crypto.p384.pkey, peer: crypto.p384.pkey };
-            var state: State = .{ .ours = ours, .peer = peer };
+            const State = struct {
+                ours: *const crypto.p384.pkey,
+                peer: *const crypto.p384.pkey,
+            };
+            var state: State = .{ .ours = &ours, .peer = &peer };
             const t = measure(struct {
                 fn f(s: *State) u8 {
                     var shared: crypto.p384.SharedSecret = undefined;
@@ -495,19 +508,22 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         if (crypto.supportsScheme(.ecdsa_p384_sha384)) {
             var sig_buf: crypto.sign.EcdsaP384SignatureBuffer = undefined;
             const sample_sig = try crypto.sign.sign(
-                ours,
+                &ours,
                 .ecdsa_p384_sha384,
                 msg,
                 &sig_buf,
                 .random,
             );
-            const our_pub_raw = try crypto.p384.rawPublicKeyFromPrivate(ours);
+            const our_pub_raw = try crypto.p384.rawPublicKeyFromPrivate(&ours);
             var verify_key = try crypto.p384.publicKeyFromRaw(&our_pub_raw);
             defer crypto.p384.freeKey(&verify_key);
 
             if (matchesFilter("ecdsa-p384 sign", filters)) {
-                const State = struct { key: crypto.sign.pkey, msg: []const u8 };
-                var state: State = .{ .key = ours, .msg = msg };
+                const State = struct {
+                    key: *const crypto.sign.pkey,
+                    msg: []const u8,
+                };
+                var state: State = .{ .key = &ours, .msg = msg };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
                         var buf: crypto.sign.EcdsaP384SignatureBuffer = undefined;
@@ -524,8 +540,12 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 printAsymRow(&printed_header, "ecdsa-p384 sign", t);
             }
             if (matchesFilter("ecdsa-p384 verify", filters)) {
-                const State = struct { key: crypto.sign.pkey, msg: []const u8, sig: []const u8 };
-                var state: State = .{ .key = verify_key, .msg = msg, .sig = sample_sig };
+                const State = struct {
+                    key: *const crypto.sign.pkey,
+                    msg: []const u8,
+                    sig: []const u8,
+                };
+                var state: State = .{ .key = &verify_key, .msg = msg, .sig = sample_sig };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
                         crypto.sign.verify(
@@ -552,13 +572,16 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         defer crypto.p521.freeKey(&ours);
         var peer_priv = try crypto.p521.privateKeyFromSecret(&peer_scalar);
         defer crypto.p521.freeKey(&peer_priv);
-        const peer_pub_raw = try crypto.p521.rawPublicKeyFromPrivate(peer_priv);
+        const peer_pub_raw = try crypto.p521.rawPublicKeyFromPrivate(&peer_priv);
         var peer = try crypto.p521.publicKeyFromRaw(&peer_pub_raw);
         defer crypto.p521.freeKey(&peer);
 
         if (matchesFilter("p521 ecdh", filters)) {
-            const State = struct { ours: crypto.p521.pkey, peer: crypto.p521.pkey };
-            var state: State = .{ .ours = ours, .peer = peer };
+            const State = struct {
+                ours: *const crypto.p521.pkey,
+                peer: *const crypto.p521.pkey,
+            };
+            var state: State = .{ .ours = &ours, .peer = &peer };
             const t = measure(struct {
                 fn f(s: *State) u8 {
                     var shared: crypto.p521.SharedSecret = undefined;
@@ -572,19 +595,22 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         if (crypto.supportsScheme(.ecdsa_p521_sha512)) {
             var sig_buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
             const sample_sig = try crypto.sign.sign(
-                ours,
+                &ours,
                 .ecdsa_p521_sha512,
                 msg,
                 &sig_buf,
                 .random,
             );
-            const our_pub_raw = try crypto.p521.rawPublicKeyFromPrivate(ours);
+            const our_pub_raw = try crypto.p521.rawPublicKeyFromPrivate(&ours);
             var verify_key = try crypto.p521.publicKeyFromRaw(&our_pub_raw);
             defer crypto.p521.freeKey(&verify_key);
 
             if (matchesFilter("ecdsa-p521 sign", filters)) {
-                const State = struct { key: crypto.sign.pkey, msg: []const u8 };
-                var state: State = .{ .key = ours, .msg = msg };
+                const State = struct {
+                    key: *const crypto.sign.pkey,
+                    msg: []const u8,
+                };
+                var state: State = .{ .key = &ours, .msg = msg };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
                         var buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
@@ -601,8 +627,12 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
                 printAsymRow(&printed_header, "ecdsa-p521 sign", t);
             }
             if (matchesFilter("ecdsa-p521 verify", filters)) {
-                const State = struct { key: crypto.sign.pkey, msg: []const u8, sig: []const u8 };
-                var state: State = .{ .key = verify_key, .msg = msg, .sig = sample_sig };
+                const State = struct {
+                    key: *const crypto.sign.pkey,
+                    msg: []const u8,
+                    sig: []const u8,
+                };
+                var state: State = .{ .key = &verify_key, .msg = msg, .sig = sample_sig };
                 const t = measure(struct {
                     fn f(s: *State) u8 {
                         crypto.sign.verify(
@@ -624,15 +654,18 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
         const seed: crypto.sign.Ed25519Seed = @splat(0x42);
         var key = try crypto.sign.privateKeyFromEd25519Seed(&seed);
         defer crypto.sign.freeKey(&key);
-        const pub_raw = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
+        const pub_raw = try crypto.sign.ed25519RawPublicKeyFromPrivate(&key);
         var verify_key = try crypto.sign.publicKeyFromEd25519Raw(&pub_raw);
         defer crypto.sign.freeKey(&verify_key);
         var sig_buf: crypto.sign.Ed25519SignatureBuffer = undefined;
-        const sample_sig = try crypto.sign.sign(key, .ed25519, msg, &sig_buf, .deterministic);
+        const sample_sig = try crypto.sign.sign(&key, .ed25519, msg, &sig_buf, .deterministic);
 
         if (matchesFilter("ed25519 sign", filters)) {
-            const State = struct { key: crypto.sign.pkey, msg: []const u8 };
-            var state: State = .{ .key = key, .msg = msg };
+            const State = struct {
+                key: *const crypto.sign.pkey,
+                msg: []const u8,
+            };
+            var state: State = .{ .key = &key, .msg = msg };
             const t = measure(struct {
                 fn f(s: *State) u8 {
                     var buf: crypto.sign.Ed25519SignatureBuffer = undefined;
@@ -649,8 +682,12 @@ fn runAsymmetricAndPqc(io: Io, duration_ns: i96, filters: []const []const u8) !v
             printAsymRow(&printed_header, "ed25519 sign", t);
         }
         if (matchesFilter("ed25519 verify", filters)) {
-            const State = struct { key: crypto.sign.pkey, msg: []const u8, sig: []const u8 };
-            var state: State = .{ .key = verify_key, .msg = msg, .sig = sample_sig };
+            const State = struct {
+                key: *const crypto.sign.pkey,
+                msg: []const u8,
+                sig: []const u8,
+            };
+            var state: State = .{ .key = &verify_key, .msg = msg, .sig = sample_sig };
             const t = measure(struct {
                 fn f(s: *State) u8 {
                     crypto.sign.verify(s.key, .ed25519, s.msg, s.sig) catch unreachable;

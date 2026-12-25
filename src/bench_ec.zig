@@ -51,7 +51,7 @@ pub fn benchmarkP256Ecdh(b: *testingx.B) !void {
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
-        try crypto.p256.sharedSecretDerive(alice, bob_public, &out);
+        try crypto.p256.sharedSecretDerive(&alice, &bob_public, &out);
         sink +%= out[0];
     }
 }
@@ -65,7 +65,7 @@ pub fn benchmarkEd25519Sign(b: *testingx.B) !void {
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
-        const signature = try crypto.sign.sign(key, .ed25519, message, &out, .deterministic);
+        const signature = try crypto.sign.sign(&key, .ed25519, message, &out, .deterministic);
         sink +%= signature[0];
     }
 }
@@ -81,7 +81,7 @@ pub fn benchmarkEcdsaP256Sign(b: *testingx.B) !void {
     defer b.keepAlive(sink);
     while (try b.loop()) {
         const signature = try crypto.sign.sign(
-            key,
+            &key,
             .ecdsa_p256_sha256,
             message,
             &out,
@@ -102,7 +102,7 @@ pub fn benchmarkEcdsaP256Verify(b: *testingx.B) !void {
 
     var signature_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
     const signature = try crypto.sign.sign(
-        private_key,
+        &private_key,
         .ecdsa_p256_sha256,
         message,
         &signature_buf,
@@ -111,7 +111,7 @@ pub fn benchmarkEcdsaP256Verify(b: *testingx.B) !void {
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
-        try crypto.sign.verify(key, .ecdsa_p256_sha256, message, signature);
+        try crypto.sign.verify(&key, .ecdsa_p256_sha256, message, signature);
         sink +%= signature[0];
     }
 }
@@ -122,7 +122,7 @@ pub fn benchmarkP384Ecdh(b: *testingx.B) !void {
 
     var bob = try crypto.p384.privateKeyFromSecret(&bob_p384_secret);
     defer crypto.p384.freeKey(&bob);
-    const bob_public_bytes = try crypto.p384.rawPublicKeyFromPrivate(bob);
+    const bob_public_bytes = try crypto.p384.rawPublicKeyFromPrivate(&bob);
     var bob_public = try crypto.p384.publicKeyFromRaw(&bob_public_bytes);
     defer crypto.p384.freeKey(&bob_public);
 
@@ -130,7 +130,7 @@ pub fn benchmarkP384Ecdh(b: *testingx.B) !void {
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
-        try crypto.p384.sharedSecretDerive(alice, bob_public, &out);
+        try crypto.p384.sharedSecretDerive(&alice, &bob_public, &out);
         sink +%= out[0];
     }
 }
@@ -146,7 +146,7 @@ pub fn benchmarkEcdsaP384Sign(b: *testingx.B) !void {
     defer b.keepAlive(sink);
     while (try b.loop()) {
         const signature = try crypto.sign.sign(
-            key,
+            &key,
             .ecdsa_p384_sha384,
             message,
             &out,
@@ -161,13 +161,13 @@ pub fn benchmarkEcdsaP384Verify(b: *testingx.B) !void {
     scalar[47] = 1;
     var private_key = try crypto.sign.privateKeyFromP384Scalar(&scalar);
     defer crypto.sign.freeKey(&private_key);
-    const public_bytes = try crypto.p384.rawPublicKeyFromPrivate(private_key);
+    const public_bytes = try crypto.p384.rawPublicKeyFromPrivate(&private_key);
     var key = try crypto.p384.publicKeyFromRaw(&public_bytes);
     defer crypto.p384.freeKey(&key);
 
     var signature_buf: crypto.sign.EcdsaP384SignatureBuffer = undefined;
     const signature = try crypto.sign.sign(
-        private_key,
+        &private_key,
         .ecdsa_p384_sha384,
         message,
         &signature_buf,
@@ -176,7 +176,7 @@ pub fn benchmarkEcdsaP384Verify(b: *testingx.B) !void {
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
-        try crypto.sign.verify(key, .ecdsa_p384_sha384, message, signature);
+        try crypto.sign.verify(&key, .ecdsa_p384_sha384, message, signature);
         sink +%= signature[0];
     }
 }
@@ -187,7 +187,7 @@ pub fn benchmarkP521Ecdh(b: *testingx.B) !void {
 
     var bob = try crypto.p521.privateKeyFromSecret(&bob_p521_secret);
     defer crypto.p521.freeKey(&bob);
-    const bob_public_bytes = try crypto.p521.rawPublicKeyFromPrivate(bob);
+    const bob_public_bytes = try crypto.p521.rawPublicKeyFromPrivate(&bob);
     var bob_public = try crypto.p521.publicKeyFromRaw(&bob_public_bytes);
     defer crypto.p521.freeKey(&bob_public);
 
@@ -195,7 +195,7 @@ pub fn benchmarkP521Ecdh(b: *testingx.B) !void {
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
-        try crypto.p521.sharedSecretDerive(alice, bob_public, &out);
+        try crypto.p521.sharedSecretDerive(&alice, &bob_public, &out);
         sink +%= out[0];
     }
 }
@@ -211,7 +211,7 @@ pub fn benchmarkEcdsaP521Sign(b: *testingx.B) !void {
     defer b.keepAlive(sink);
     while (try b.loop()) {
         const signature = try crypto.sign.sign(
-            key,
+            &key,
             .ecdsa_p521_sha512,
             message,
             &out,
@@ -226,13 +226,13 @@ pub fn benchmarkEcdsaP521Verify(b: *testingx.B) !void {
     scalar[65] = 1;
     var private_key = try crypto.sign.privateKeyFromP521Scalar(&scalar);
     defer crypto.sign.freeKey(&private_key);
-    const public_bytes = try crypto.p521.rawPublicKeyFromPrivate(private_key);
+    const public_bytes = try crypto.p521.rawPublicKeyFromPrivate(&private_key);
     var key = try crypto.p521.publicKeyFromRaw(&public_bytes);
     defer crypto.p521.freeKey(&key);
 
     var signature_buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
     const signature = try crypto.sign.sign(
-        private_key,
+        &private_key,
         .ecdsa_p521_sha512,
         message,
         &signature_buf,
@@ -241,7 +241,7 @@ pub fn benchmarkEcdsaP521Verify(b: *testingx.B) !void {
     var sink: usize = 0;
     defer b.keepAlive(sink);
     while (try b.loop()) {
-        try crypto.sign.verify(key, .ecdsa_p521_sha512, message, signature);
+        try crypto.sign.verify(&key, .ecdsa_p521_sha512, message, signature);
         sink +%= signature[0];
     }
 }

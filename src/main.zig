@@ -926,7 +926,7 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 break crypto.p384.privateKeyFromSecret(&secret) catch continue;
             };
             defer crypto.p384.freeKey(&key);
-            const pub_bytes = try crypto.p384.rawPublicKeyFromPrivate(key);
+            const pub_bytes = try crypto.p384.rawPublicKeyFromPrivate(&key);
             if (pem_out) {
                 var priv_buf: crypto.key_encode.Pkcs8PemBuffer = undefined;
                 defer std.crypto.secureZero(u8, &priv_buf);
@@ -952,7 +952,7 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 break crypto.p521.privateKeyFromSecret(&secret) catch continue;
             };
             defer crypto.p521.freeKey(&key);
-            const pub_bytes = try crypto.p521.rawPublicKeyFromPrivate(key);
+            const pub_bytes = try crypto.p521.rawPublicKeyFromPrivate(&key);
             if (pem_out) {
                 var priv_buf: crypto.key_encode.Pkcs8PemBuffer = undefined;
                 defer std.crypto.secureZero(u8, &priv_buf);
@@ -972,7 +972,7 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             }
             var key = try crypto.sign.privateKeyFromEd25519Seed(&seed);
             defer crypto.sign.freeKey(&key);
-            const pub_bytes = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
+            const pub_bytes = try crypto.sign.ed25519RawPublicKeyFromPrivate(&key);
             if (pem_out) {
                 var priv_buf: crypto.key_encode.Pkcs8PemBuffer = undefined;
                 defer std.crypto.secureZero(u8, &priv_buf);
@@ -1269,7 +1269,7 @@ fn cmdDh(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             defer crypto.p256.freeKey(&peer);
             var shared: crypto.p256.SharedSecret = undefined;
             defer std.crypto.secureZero(u8, &shared);
-            try crypto.p256.sharedSecretDerive(ours, peer, &shared);
+            try crypto.p256.sharedSecretDerive(&ours, &peer, &shared);
             if (out_path) |p| {
                 try writeSecretOutput(io, p, &shared, force);
             } else {
@@ -1289,7 +1289,7 @@ fn cmdDh(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             defer crypto.p384.freeKey(&peer);
             var shared: crypto.p384.SharedSecret = undefined;
             defer std.crypto.secureZero(u8, &shared);
-            try crypto.p384.sharedSecretDerive(ours, peer, &shared);
+            try crypto.p384.sharedSecretDerive(&ours, &peer, &shared);
             if (out_path) |p| {
                 try writeSecretOutput(io, p, &shared, force);
             } else {
@@ -1309,7 +1309,7 @@ fn cmdDh(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             defer crypto.p521.freeKey(&peer);
             var shared: crypto.p521.SharedSecret = undefined;
             defer std.crypto.secureZero(u8, &shared);
-            try crypto.p521.sharedSecretDerive(ours, peer, &shared);
+            try crypto.p521.sharedSecretDerive(&ours, &peer, &shared);
             if (out_path) |p| {
                 try writeSecretOutput(io, p, &shared, force);
             } else {
@@ -1500,7 +1500,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 err.print("scute sign: PEM keys do not support {s}\n", .{@tagName(a)});
                 return 2;
             },
-        } else try crypto.sign.keyScheme(key);
+        } else try crypto.sign.keyScheme(&key);
 
         if (context_given) {
             err.print("scute sign: --context is only supported for ml-dsa-* schemes\n", .{});
@@ -1515,7 +1515,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         }
 
         var sig_buf: crypto.sign.SignatureBuffer = undefined;
-        const sig = try crypto.sign.sign(key, scheme, msg, &sig_buf, nonce_mode);
+        const sig = try crypto.sign.sign(&key, scheme, msg, &sig_buf, nonce_mode);
         try emitSig(io, out_path, sig);
         return 0;
     }
@@ -1550,7 +1550,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             var key = try crypto.sign.privateKeyFromEd25519Seed(&seed);
             defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.Ed25519SignatureBuffer = undefined;
-            const sig = try crypto.sign.sign(key, .ed25519, msg, &sig_buf, .deterministic);
+            const sig = try crypto.sign.sign(&key, .ed25519, msg, &sig_buf, .deterministic);
             try emitSig(io, out_path, sig);
         },
         .p256 => {
@@ -1560,7 +1560,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             var key = try crypto.sign.privateKeyFromP256Scalar(&scalar);
             defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.EcdsaP256SignatureBuffer = undefined;
-            const sig = try crypto.sign.sign(key, .ecdsa_p256_sha256, msg, &sig_buf, nonce_mode);
+            const sig = try crypto.sign.sign(&key, .ecdsa_p256_sha256, msg, &sig_buf, nonce_mode);
             try emitSig(io, out_path, sig);
         },
         .p384 => {
@@ -1570,7 +1570,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             var key = try crypto.sign.privateKeyFromP384Scalar(&scalar);
             defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.EcdsaP384SignatureBuffer = undefined;
-            const sig = try crypto.sign.sign(key, .ecdsa_p384_sha384, msg, &sig_buf, nonce_mode);
+            const sig = try crypto.sign.sign(&key, .ecdsa_p384_sha384, msg, &sig_buf, nonce_mode);
             try emitSig(io, out_path, sig);
         },
         .p521 => {
@@ -1580,7 +1580,7 @@ fn cmdSign(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             var key = try crypto.sign.privateKeyFromP521Scalar(&scalar);
             defer crypto.sign.freeKey(&key);
             var sig_buf: crypto.sign.EcdsaP521SignatureBuffer = undefined;
-            const sig = try crypto.sign.sign(key, .ecdsa_p521_sha512, msg, &sig_buf, nonce_mode);
+            const sig = try crypto.sign.sign(&key, .ecdsa_p521_sha512, msg, &sig_buf, nonce_mode);
             try emitSig(io, out_path, sig);
         },
         .@"ml-dsa-44", .@"ml-dsa-65", .@"ml-dsa-87" => {
@@ -1756,9 +1756,9 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 err.print("scute verify: PEM public keys do not support {s}\n", .{@tagName(a)});
                 return 2;
             },
-        } else try crypto.sign.keyScheme(key);
+        } else try crypto.sign.keyScheme(&key);
 
-        crypto.sign.verify(key, scheme, msg, sig) catch {
+        crypto.sign.verify(&key, scheme, msg, sig) catch {
             err.writeAll("verification failed\n");
             return 1;
         };
@@ -1780,7 +1780,7 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
             var key = try crypto.sign.publicKeyFromEd25519Raw(&pub_raw);
             defer crypto.sign.freeKey(&key);
-            crypto.sign.verify(key, .ed25519, msg, sig) catch break :blk false;
+            crypto.sign.verify(&key, .ed25519, msg, sig) catch break :blk false;
             break :blk true;
         },
         .p256 => blk: {
@@ -1788,7 +1788,7 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
             var key = try crypto.p256.publicKeyFromRaw(&pub_raw);
             defer crypto.p256.freeKey(&key);
-            crypto.sign.verify(key, .ecdsa_p256_sha256, msg, sig) catch break :blk false;
+            crypto.sign.verify(&key, .ecdsa_p256_sha256, msg, sig) catch break :blk false;
             break :blk true;
         },
         .p384 => blk: {
@@ -1796,7 +1796,7 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
             var key = try crypto.p384.publicKeyFromRaw(&pub_raw);
             defer crypto.p384.freeKey(&key);
-            crypto.sign.verify(key, .ecdsa_p384_sha384, msg, sig) catch break :blk false;
+            crypto.sign.verify(&key, .ecdsa_p384_sha384, msg, sig) catch break :blk false;
             break :blk true;
         },
         .p521 => blk: {
@@ -1804,7 +1804,7 @@ fn cmdVerify(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
             _ = try resolveFixedBytes(gpa, io, pub_source, &pub_raw, "public key");
             var key = try crypto.p521.publicKeyFromRaw(&pub_raw);
             defer crypto.p521.freeKey(&key);
-            crypto.sign.verify(key, .ecdsa_p521_sha512, msg, sig) catch break :blk false;
+            crypto.sign.verify(&key, .ecdsa_p521_sha512, msg, sig) catch break :blk false;
             break :blk true;
         },
         .@"ml-dsa-44", .@"ml-dsa-65", .@"ml-dsa-87" => blk: {
@@ -2093,7 +2093,7 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                     return 2;
                 };
                 defer crypto.p384.freeKey(&key);
-                const derived = crypto.p384.rawPublicKeyFromPrivate(key) catch {
+                const derived = crypto.p384.rawPublicKeyFromPrivate(&key) catch {
                     err.print("scute key-encode: invalid p384 secret scalar\n", .{});
                     return 2;
                 };
@@ -2108,7 +2108,7 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                     return 2;
                 };
                 defer crypto.p521.freeKey(&key);
-                const derived = crypto.p521.rawPublicKeyFromPrivate(key) catch {
+                const derived = crypto.p521.rawPublicKeyFromPrivate(&key) catch {
                     err.print("scute key-encode: invalid p521 secret scalar\n", .{});
                     return 2;
                 };
@@ -2120,7 +2120,7 @@ fn cmdKeyEncode(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 const seed: *const [32]u8 = @ptrCast(&secret_buf);
                 var key = try crypto.sign.privateKeyFromEd25519Seed(seed);
                 defer crypto.sign.freeKey(&key);
-                const derived = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
+                const derived = try crypto.sign.ed25519RawPublicKeyFromPrivate(&key);
                 pub_buf[0..32].* = derived;
                 pub_len = 32;
                 have_pub = true;
@@ -2316,32 +2316,32 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         };
         defer crypto.sign.freeKey(&key);
 
-        const scheme = try crypto.sign.keyScheme(key);
+        const scheme = try crypto.sign.keyScheme(&key);
         out.writeAll("type: private\n");
         out.print("scheme: {s}\n", .{@tagName(scheme)});
 
         if (show_raw) {
             switch (scheme) {
                 .ecdsa_p256_sha256 => {
-                    const pub_raw = try crypto.p256.rawPublicKeyFromPrivate(key);
+                    const pub_raw = try crypto.p256.rawPublicKeyFromPrivate(&key);
                     out.writeAll("public: ");
                     writeHex(&pub_raw);
                     out.writeByte('\n');
                 },
                 .ecdsa_p384_sha384 => {
-                    const pub_raw = try crypto.p384.rawPublicKeyFromPrivate(key);
+                    const pub_raw = try crypto.p384.rawPublicKeyFromPrivate(&key);
                     out.writeAll("public: ");
                     writeHex(&pub_raw);
                     out.writeByte('\n');
                 },
                 .ecdsa_p521_sha512 => {
-                    const pub_raw = try crypto.p521.rawPublicKeyFromPrivate(key);
+                    const pub_raw = try crypto.p521.rawPublicKeyFromPrivate(&key);
                     out.writeAll("public: ");
                     writeHex(&pub_raw);
                     out.writeByte('\n');
                 },
                 .ed25519 => {
-                    const pub_raw = try crypto.sign.ed25519RawPublicKeyFromPrivate(key);
+                    const pub_raw = try crypto.sign.ed25519RawPublicKeyFromPrivate(&key);
                     out.writeAll("public: ");
                     writeHex(&pub_raw);
                     out.writeByte('\n');
@@ -2361,7 +2361,7 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
                 .limited(max_pem_bytes),
             );
             defer gpa.free(cert_der);
-            const matches = try crypto.sign.privateKeyPairsWithCertificate(key, cert_der);
+            const matches = try crypto.sign.privateKeyPairsWithCertificate(&key, cert_der);
             out.print("cert_match: {}\n", .{matches});
             if (!matches) return 1;
         }
@@ -2391,7 +2391,7 @@ fn cmdKeyInspect(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
         break :blk try crypto.sign.publicKeyFromSpkiDer(p);
     };
     defer crypto.sign.freeKey(&key);
-    const scheme = try crypto.sign.keyScheme(key);
+    const scheme = try crypto.sign.keyScheme(&key);
     out.writeAll("type: public\n");
     out.print("scheme: {s}\n", .{@tagName(scheme)});
 
