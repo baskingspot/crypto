@@ -9,8 +9,9 @@ libcrypto, needs no headers or library, and implements the same facade with
 in-tree code and runtime-dispatched kernels. The independent cross-family
 review at ref `3527720` is recorded in
 `docs/slop/SECURITY_REVIEW_3527720.md`, and the follow-up delta review at ref
-`0c7fc5a` is recorded in `docs/slop/SECURITY_REVIEW_0c7fc5a.md`; all findings
-and residuals from both are fixed. No open GitHub issues remain.
+`0c7fc5a` is recorded in `docs/slop/SECURITY_REVIEW_0c7fc5a.md`; all
+actionable findings from both are fixed, and accepted limits are listed
+below and in that record. No open GitHub issues remain.
 
 ## At a glance
 
@@ -440,12 +441,21 @@ No open GitHub issues. The known limits and evidence gaps are:
   uncompressed SEC1 points; compressed embedded points in private-key files
   are accepted.
 - The two independent reviews at refs `3527720` and `0c7fc5a` are recorded in
-  `docs/slop/`. Every review finding is fixed or noted in this section. The
-  `0c7fc5a` pass used Opus 5.6 and Mythos 5.2 (both Anthropic); the `3527720`
-  pass carried two model families on each surface.
+  `docs/slop/`. All actionable findings are fixed; accepted limits are listed
+  in this section and in `docs/slop/SECURITY_REVIEW_0c7fc5a.md`. The `0c7fc5a`
+  pass used Opus 5.6 and Mythos 5.2 (both Anthropic); the `3527720` pass
+  carried two model families on each surface. A follow-up Opus 5.6
+  verification pass found three remaining defects after the first fix
+  round; they are fixed.
 - scute has build, `info`, and per-command round-trip CLI tests in
   `tools/scute_cli_test.sh`, run by `just check-scute`. Secret outputs are
-  created mode 0600 and exclusively; `--force` overwrites them.
+  created mode 0600 and exclusively; `--force` overwrites them. `scute cert
+  self-signed` writes its four files sequentially, so a partial failure can
+  leave mixed old and new files.
+- Key constructors such as `privateKeyFromSecret` return the key handle by
+  value. A caller that keeps that temporary outside its own key variable can
+  leave a copy on its stack; pass the handle to facade functions by pointer
+  and wipe or free it when finished.
 - Legacy encrypted PEM is unsupported on native. Encrypted PKCS#8 DER is
   rejected by `privateKeyFromDer`; use `privateKeyFromPemWithPassword` with a
   PBES2/PBKDF2 PEM.

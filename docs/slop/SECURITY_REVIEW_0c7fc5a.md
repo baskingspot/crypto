@@ -9,8 +9,8 @@ scute, the parser/fuzz surface, the assembly refresh, and the switch to
 ## Setup
 
 - Ref: `0c7fc5aab96f464c972310939276496bda3445a9` (HEAD when the review
-  started; the tree was clean). Fixes landed in the commits after `96301d3`
-  and in `baskingspot/arch` `40c8879`.
+  started; the tree was clean). Fixes landed in the crypto commits after
+  `96301d3` through `ca16a70` and in `baskingspot/arch` `40c8879`.
 - Environment: the repo's own `nix develop` shell, Zig 0.17.1, OpenSSL 3.5.9
   and 4.1.1, AWS-LC, BoringSSL, Valgrind 3.27.1, and QEMU 11.1.2.
 - Threat model: peer-supplied network bytes (certificates, signatures, public
@@ -29,7 +29,7 @@ scute, the parser/fuzz surface, the assembly refresh, and the switch to
 
 ## Verdicts
 
-| Surface | Reviewer | Initial | After fixes |
+| Surface | Reviewer | Initial | After fixes and verification |
 | --- | --- | --- | --- |
 | Curves and signatures | Opus 5.6, Mythos 5.2 | FIX-FIRST | Approved |
 | Post-quantum | Opus 5.6, Mythos 5.2 | FIX-FIRST | Approved |
@@ -75,8 +75,11 @@ held up under the reviewers' probes.
   shared SPKI policy preflight, EC consistency checks, strict DER validation,
   and `SignatureVerificationFailed` mapping. Fixed in `b977632`.
 - Native EC private-key entry points took the `pkey` handle by value, leaving
-  the private scalar on dead stack after signing and ECDH. Changed them to
-  `*const pkey` and added a painted-stack regression. Fixed in `b977632`.
+  the private scalar on dead stack after signing and ECDH. The first fix in
+  `b977632` changed only the backend entry points; the follow-up verification
+  found the public facade still took the handle by value and copied it in the
+  caller frame. Changed the public `p256`/`p384`/`p521` and `sign` APIs to
+  `*const pkey` and updated all call sites. Fixed in `ca16a70`.
 - `encrypt2` fell back to copying plaintext before reading AAD when AAD
   overlapped the output, and decrypt tag overlap diverged by lane. Added
   consistent `InputAliasesOutput` checks. Fixed in `55c9355`.
@@ -87,7 +90,9 @@ held up under the reviewers' probes.
 - HPKE left shared secrets, AEAD keys, exporter secrets, group secrets, and
   P-256 scalar candidates on dead stack. Wiped the SHA-3 state, filled a
   caller-owned schedule, used `aead.initInto`, and wrote scalars through
-  pointers. Fixed in the final review commit.
+  pointers. The verification pass found the P-256 recipient scalar still tied
+  to the by-value facade and `p256ValidScalar`; fixed with the pointer facade
+  and a bytes-level scalar check in `ca16a70`.
 - RSA-OAEP left the encoded message and RSA key loading left `d`, `p`, and `q`
   on dead stack. Wiped the locals and OAEP field temporaries. Fixed in the
   final review commit.
@@ -125,8 +130,9 @@ held up under the reviewers' probes.
   register. Fixed in the final review commit. Per-file content hashes and
   SPDX coverage for header/inc files remain open.
 - P-521 private-key export with a compressed embedded point now uses
-  uncompressed SEC1 on every libcrypto lane; `crypto.ecdsa` P-384 verification
-  accepts compressed SEC1 keys on native fastp targets. Fixed in `b977632`.
+  uncompressed SEC1 on every libcrypto lane in `b977632`. `crypto.ecdsa`
+  P-384 verification accepts compressed SEC1 keys on native fastp targets in
+  `ca16a70`.
 - ML-KEM `SecretKey.fromBytes` now compares the canonical encoding in constant
   time and wipes it; the in-tree ML-DSA fallback uses the 1024-attempt bound;
   `WipeAllocator.resize`/`remap` decline in-place changes; malformed ML-KEM
@@ -142,12 +148,39 @@ held up under the reviewers' probes.
   Valgrind coverage gaps are documented. Fixed in `55c9355` and the final docs
   commit.
 
+## Verification pass
+
+The first round of fixes landed through `3aca775`. An independent Opus 5.6
+verification pass over `0c7fc5a..3aca775` plus arch `40c8879` re-read the fix
+diff and ran targeted probes in a scratch tree. It confirmed the high findings
+and most medium/low fixes, and found three remaining defects and several
+documentation mismatches:
+
+- the public key facade still took `pkey` by value, so the caller frame kept a
+  copy of the private scalar after `freeKey`;
+- `crypto.ecdsa` P-384 compressed SEC1 verification was still rejected on
+  native fastp;
+- the HPKE P-256 recipient scalar was still copied through `p256ValidScalar`
+  and the by-value key facade.
+
+All three are fixed in `ca16a70`: the public facade takes `*const pkey`, the
+P-384 verifier passes the uncompressed point to fastp, and `p256ValidScalar`
+checks range and nonzero bytes in constant time. The verification pass also
+led to correcting the approved-only and P-521 comments in `src/backend.zig` and
+the by-value key constructor note in this record.
+
 ## Residual disposition
 
 - Accepted low-severity stack residue: by-value field temporaries inside
   `ff.zig` multiplication remain unwiped. Wiping them on every field multiply
   would slow RSA exponentiation; the OAEP encoded message and key-load locals
   are wiped.
+- By-value-returning key constructors such as `privateKeyFromSecret` can leave
+  a return-value temporary in a caller or helper frame until it is overwritten
+  or wiped. The public facade now takes `*const pkey`; callers should keep the
+  handle in one owned variable and free or wipe it there.
+- `scute cert self-signed` writes its four output files sequentially; a partial
+  failure can leave mixed old and new files.
 - `check_asm.py` does not yet record per-file content hashes or check SPDX on
   header/inc files.
 - fastp curve initialization is a one-time spin wait; a forked child that
@@ -158,16 +191,22 @@ held up under the reviewers' probes.
   taken. The vendored C and assembly provenance matched upstream in the
   reviewers' normalized comparisons, and the x86 fastpq target assembly was
   regenerated with no instruction differences.
-- This pass used two Anthropic models (Opus 5.6 and Mythos 5.2); the earlier
-  `3527720` pass carried two model families per surface.
+- The `0c7fc5a` review used two Anthropic models (Opus 5.6 and Mythos 5.2) and
+  a follow-up Opus 5.6 verification pass; the earlier `3527720` pass carried
+  two model families per surface.
 
 ## Validation run after fixes
 
 - `just check` (all backends, baseline/safe modes, fuzz smoke, entropy check,
-  macOS asm, check-asm, scute CLI tests, lint) passed.
-- `just memcheck` passed with 0 errors.
+  macOS asm, check-asm, scute CLI tests, lint) passed after `3aca775` and after
+  `ca16a70`.
+- `just memcheck` passed with 0 errors (16/16 tests).
 - `just package` built the Nix package and ran `scute info`.
+- `just test-qemu-sse` passed under `qemu-x86_64 -cpu Haswell,-avx2` with the
+  AEAD filter, printing the SSE kernel selections.
 - Reviewer probes for the fixed findings (libcrypto SPKI rejection, scrypt
-  boundaries, SPKI-form matrix, P-521 P-384/P-521 vectors, AEAD exhaustive
-  lengths, aliasing, painted-stack residue, HPKE/RSA residue, scute file modes
-  and parser probes) passed in their scratch trees.
+  boundaries, SPKI-form matrix, P-521 vectors, AEAD exhaustive lengths,
+  aliasing, painted-stack residue, HPKE/RSA residue, scute file modes and
+  parser probes) passed in their scratch trees. The verification probes for
+  the facade residue, P-384 compressed verify, and HPKE scalar residue were
+  clean after `ca16a70`.

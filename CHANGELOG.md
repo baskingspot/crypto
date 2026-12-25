@@ -113,7 +113,7 @@ All notable changes to crypto are recorded here. The format follows
 - Native AES-GCM contexts cache the expanded AES key and GHASH H table,
   removing key-dependent setup from each seal and open without allocation.
   aarch64 packs both table layouts into one cached table and selects unroll8
-  at 512 bytes and above, leaving smaller records on the 4x kernel (#21, #50).
+  at 16 bytes and above, leaving smaller records on the 4x kernel (#21, #50).
 - Native x86_64 AES-GCM without AVX-512 now keeps the cached H table out of
   per-call state and uses batched GHASH plus a four-block AES-CTR tail, removing
   fixed per-call copies and separate tail-block multiplies (#21).
