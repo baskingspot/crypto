@@ -124,32 +124,27 @@ const WipeAllocator = struct {
         return self.child.rawAlloc(len, alignment, ret_addr);
     }
 
+    // Wiping after the child has shrunk or remapped memory touches memory the
+    // child owns again. Decline both so the allocator falls back to allocating
+    // a copy and freeing the old buffer through `free`, which wipes first.
     fn resize(
-        ctx: *anyopaque,
-        memory: []u8,
-        alignment: mem.Alignment,
-        new_len: usize,
-        ret_addr: usize,
+        _: *anyopaque,
+        _: []u8,
+        _: mem.Alignment,
+        _: usize,
+        _: usize,
     ) bool {
-        const self: *WipeAllocator = @ptrCast(@alignCast(ctx));
-        const ok = self.child.rawResize(memory, alignment, new_len, ret_addr);
-        if (ok and new_len < memory.len) crypto.secureZero(u8, memory[new_len..]);
-        return ok;
+        return false;
     }
 
     fn remap(
-        ctx: *anyopaque,
-        memory: []u8,
-        alignment: mem.Alignment,
-        new_len: usize,
-        ret_addr: usize,
+        _: *anyopaque,
+        _: []u8,
+        _: mem.Alignment,
+        _: usize,
+        _: usize,
     ) ?[*]u8 {
-        const self: *WipeAllocator = @ptrCast(@alignCast(ctx));
-        const result = self.child.rawRemap(memory, alignment, new_len, ret_addr);
-        if (result != null and new_len < memory.len) {
-            crypto.secureZero(u8, memory[new_len..]);
-        }
-        return result;
+        return null;
     }
 
     fn free(

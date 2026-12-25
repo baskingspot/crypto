@@ -1081,7 +1081,9 @@ fn MldsaImpl(comptime p: Params) type {
             var attempt: u32 = 0;
             while (true) {
                 attempt += 1;
-                if (attempt >= 576) {
+                // FIPS 204 Appendix C sets a lower bound of 814 attempts;
+                // match fastpq's 1024 so the fallback and fastpq lanes agree.
+                if (attempt >= 1024) {
                     @branchHint(.unlikely);
                     return error.SigningFailed;
                 }

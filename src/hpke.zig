@@ -366,8 +366,10 @@ fn hybridEncapsulate(
     var ss_pq: [32]u8 = undefined;
     defer wipe([32]u8, &ss_pq);
 
-    var peer = kem_backend.kemLoadPublic(.mlkem768, public_key[0..mlkem_pub_len]) catch |err|
-        return mapKemError(err);
+    // The length was checked above; a provider load failure here is the peer's
+    // malformed key, not a provider fault.
+    var peer = kem_backend.kemLoadPublic(.mlkem768, public_key[0..mlkem_pub_len]) catch
+        return error.InvalidPublicKey;
     defer kem_backend.freeKey(&peer);
     const encapsulated = kem_backend.kemEncapsulate(
         .mlkem768,

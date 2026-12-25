@@ -28,8 +28,9 @@ pub const Error = error{
 /// Largest log2(N) accepted on every lane. BoringSSL and AWS-LC cap N at 2^32.
 pub const max_log2_n: u8 = 32;
 
-/// Maximum `r * p` allowed by OpenSSL's 32-bit PBKDF2 output length check.
-const max_pr = 0x7fff_ffff / 128;
+/// Maximum `r * p` that keeps `128 * r * p` inside the `u30` arithmetic
+/// std'crypto/scrypt uses and OpenSSL's 32-bit PBKDF2 output length check.
+const max_pr = std.math.maxInt(u30) / 128;
 
 pub fn validate(derived_key_len: usize, params: Params, max_log2_n_allowed: u8) Error!void {
     if (derived_key_len == 0) return error.WeakParameters;
@@ -83,5 +84,20 @@ test "scrypt requiredMemory matches the age default" {
     try testing.expectError(
         error.WeakParameters,
         validate(32, .{ .log2_n = 16, .r = 1, .p = 1 }, 18),
+    );
+
+    // r * p at the largest u30-safe value is accepted; one more overflows
+    // 128 * r * p in u30 arithmetic.
+    const at_limit: Params = .{ .log2_n = 1, .r = 8, .p = 1_048_575 };
+    try validate(32, at_limit, 18);
+    try testing.expectEqual(@as(usize, 1_073_744_896), requiredMemory(at_limit));
+    try testing.expectError(
+        error.WeakParameters,
+        validate(32, .{ .log2_n = 1, .r = 8, .p = 1_048_576 }, 18),
+    );
+    try validate(32, .{ .log2_n = 1, .r = 8_388_607, .p = 1 }, 18);
+    try testing.expectError(
+        error.WeakParameters,
+        validate(32, .{ .log2_n = 1, .r = 8_388_608, .p = 1 }, 18),
     );
 }

@@ -140,8 +140,10 @@ pub const kem = struct {
 pub const ScryptParams = scrypt_params.Params;
 
 /// scrypt over the active backend. `max_log2_n` is the caller's upper bound on
-/// the work factor from untrusted input; parameters above it return
-/// `WorkFactorTooHigh` before any memory is allocated.
+/// `log2(N)` from untrusted input; parameters above it return
+/// `WorkFactorTooHigh` before any memory is allocated. A caller that accepts
+/// `r` or `p` from untrusted input must bound those and the total scratch
+/// memory separately; `max_log2_n` does not cap `r`, `p`, or `r * p`.
 pub const scrypt = struct {
     pub const Params = ScryptParams;
     pub const Error = scrypt_params.Error;

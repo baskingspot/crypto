@@ -74,8 +74,11 @@ fn addFastpSources(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget) 
         },
         .flags = &.{
             "-std=c99",
+            "-O2",
+            "-fno-lto",
             "-fno-jump-tables",
             "-fno-stack-protector",
+            "-fstack-clash-protection",
             "-fvisibility=hidden",
             "-U_FORTIFY_SOURCE",
             "-D_FORTIFY_SOURCE=0",
@@ -95,10 +98,15 @@ fn addFastpqSources(b: *Build, mod: *Build.Module, target: Build.ResolvedTarget)
     mod.addIncludePath(b.path("src/fastpq"));
     const common_flags = [_][]const u8{
         "-std=c11",
+        "-O2",
+        "-fno-lto",
         "-fwrapv",
         "-fno-stack-protector",
         "-fvisibility=hidden",
         "-fstack-clash-protection",
+        // Zig still allocates x18 despite -reserve-x18; keep the upstream flag
+        // for toolchains that honor it and track the portable-target gap in
+        // PRODUCTION_READINESS.
         "-U_FORTIFY_SOURCE",
         "-D_FORTIFY_SOURCE=0",
         "-fno-sanitize-coverage=" ++

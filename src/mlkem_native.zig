@@ -384,7 +384,10 @@ fn Kyber(comptime p: Params) type {
                 comptime var s: usize = 0;
                 const sk_bytes = buf[s .. s + InnerSk.encoded_length];
                 ret.sk = InnerSk.fromBytes(sk_bytes);
-                if (!mem.eql(u8, &ret.sk.toBytes(), sk_bytes)) return error.NonCanonical;
+                var reencoded = ret.sk.toBytes();
+                defer crypto.secureZero(u8, &reencoded);
+                if (ctneqMask(InnerSk.encoded_length, &reencoded, sk_bytes) != 0)
+                    return error.NonCanonical;
                 s += InnerSk.encoded_length;
                 ret.pk = try InnerPk.fromBytes(buf[s .. s + InnerPk.encoded_length]);
                 s += InnerPk.encoded_length;

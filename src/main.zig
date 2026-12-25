@@ -1116,7 +1116,8 @@ fn emitKeypair(
     if (prefix) |p| {
         var path_buf: [512]u8 = undefined;
         const sec_path = try mem.print(&path_buf, "{s}.key", .{p});
-        var sec_hex: [128]u8 = undefined;
+        var sec_hex: [@sizeOf(crypto.p521.Scalar) * 2]u8 = undefined;
+        defer std.crypto.secureZero(u8, &sec_hex);
         const sec_str = encodeHexBuf(secret, &sec_hex);
         try Io.Dir.cwd().writeFile(io, .{ .sub_path = sec_path, .data = sec_str });
 
