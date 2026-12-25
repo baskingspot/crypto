@@ -16,7 +16,7 @@ name = "crypto-notes-fastpq"
 project = "crypto-notes"
 version = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
 reference = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
-allowed_instructions = ["int3", "brk", "mrs", "msr", "dsb", "isb"]
+allowed_instructions = ["int3", "brk", "dsb", "isb"]
 files = [
   "src/asm/fastpq_a64_elf.inc",
   "src/asm/fastpq_a64_macho.inc",
@@ -59,7 +59,7 @@ version = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
 reference = "a9d52cd52f439085d5bcb306a8c318cd258878e9"
 # The generator emits INT3 padding after its code and the AArch64 entry sets
 # PSTATE.DIT and the speculation barrier. Both are part of the proven layout.
-allowed_instructions = ["int3", "brk", "mrs", "msr", "dsb", "isb"]
+allowed_instructions = ["int3", "brk", "dsb", "isb"]
 files = [
   "src/asm/fastp_aarch64.S",
   "src/asm/fastp_abi.h",

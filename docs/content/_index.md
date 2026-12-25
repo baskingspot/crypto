@@ -94,7 +94,10 @@ negotiation to the approved algorithm set.
 
 On OpenSSL and AWS-LC, `-Dcrypto-approved-only=true` is an algorithm policy,
 not a FIPS 140-3 validation claim. It hides ChaCha20-Poly1305, X25519, and
-Ed25519. Native and BoringSSL reject the option at compile time.
+Ed25519. Native and BoringSSL reject the option at compile time. The
+capability predicates report this policy. Primitive calls are not refused on
+an approved-only build, so a caller that needs the policy must check
+`supports*` (and `hpke.supports`) before offering an algorithm.
 
 ## Capability checks
 
@@ -196,11 +199,14 @@ runtime dispatch. The call shape stays the same on every lane.
 draws the scratch memory from `allocator` on the native lane and calls
 `EVP_PBE_scrypt` on each libcrypto family. `params` holds `log2_n`, `r`, and
 `p`; a `log2_n` above `max_log2_n` returns `WorkFactorTooHigh` before any
-allocation. Parameters outside RFC 7914 or that would overflow the scratch
-size return `WeakParameters`. Native scratch and intermediate buffers are
-wiped before their allocation is returned. The libcrypto lanes take no
-allocator argument from the caller and report a provider failure as
-`LibcryptoFailed`; a native allocation failure is `OutOfMemory`.
+allocation. `max_log2_n` bounds only `log2(N)`: a caller that accepts `r` or
+`p` from untrusted input must bound those and the total scratch memory before
+the call. Parameters outside RFC 7914, `r * p` at or above 2^23, or a size
+that would overflow the scratch buffer return `WeakParameters`. Native
+scratch and intermediate buffers are wiped before their allocation is
+returned. The libcrypto lanes take no allocator argument from the caller and
+report a provider failure as `LibcryptoFailed`; a native allocation failure is
+`OutOfMemory`.
 
 The scratch size for `log2_n = 18, r = 8, p = 1` is 256 MiB plus a few
 KiB. PBES2 loading still accepts PBKDF2 only; scrypt is exposed as a
@@ -452,12 +458,14 @@ Commands are `info`, `speed`, `rand`, `dgst`, `kdf`, `seal`, `open`,
 `keygen`, `key-encode`, `cert`, `dh`, `sign`, `verify`, `key-inspect`, and
 `kem`. Most commands take hex values or files with options such as
 `--key-file`, `--in`, and `--out`. `scute speed --json` writes benchmark rows
-as JSON, and `scute keygen --seed` produces deterministic test keys.
-`scute cert self-signed --out <prefix>` writes a P-256 key and a self-signed
-X.509 v3 certificate as `<prefix>.key`, `<prefix>.pub`, `<prefix>.crt`, and
-`<prefix>.crt.der`; `--cn` sets the common name and repeatable `--san` options
-add `dns:` or `ip:` names. Run `scute <command> --help` for the options of one
-command.
+as JSON, and `scute keygen --seed` produces deterministic test keys. Key,
+shared-secret, and decrypted outputs are created with mode 0600 and fail if
+the path already exists; pass `--force` to overwrite. Passwords can be read
+from a file with `--pass-file`. `scute cert self-signed --out <prefix>` writes
+a P-256 key and a self-signed X.509 v3 certificate as `<prefix>.key`,
+`<prefix>.pub`, `<prefix>.crt`, and `<prefix>.crt.der`; `--cn` sets the common
+name and repeatable `--san` options add `dns:` or `ip:` names. Run
+`scute <command> --help` for the options of one command.
 
 # Performance
 

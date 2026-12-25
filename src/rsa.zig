@@ -222,12 +222,15 @@ pub const PrivateKey = struct {
             error.InvalidPublicKey => return error.InvalidPrivateKey,
             else => return err,
         };
-        const d = Fe.fromBytes(public.n, private_exponent, .big) catch
+        var d = Fe.fromBytes(public.n, private_exponent, .big) catch
             return error.InvalidPrivateKey;
+        defer crypto.secureZero(u8, mem.asBytes(&d));
         if (d.isZero()) return error.InvalidPrivateKey;
 
-        const p = Uint.fromBytes(prime1, .big) catch return error.InvalidPrivateKey;
-        const q = Uint.fromBytes(prime2, .big) catch return error.InvalidPrivateKey;
+        var p = Uint.fromBytes(prime1, .big) catch return error.InvalidPrivateKey;
+        defer crypto.secureZero(u8, mem.asBytes(&p));
+        var q = Uint.fromBytes(prime2, .big) catch return error.InvalidPrivateKey;
+        defer crypto.secureZero(u8, mem.asBytes(&q));
         if (p.isZero() or q.isZero() or !p.isOdd() or !q.isOdd() or p.eql(q))
             return error.InvalidPrivateKey;
         const n_uint = public.n.toUint();
@@ -237,16 +240,19 @@ pub const PrivateKey = struct {
         // Check the factors before using them to derive the blinding inverse
         // exponent. A malformed PKCS#1 file must not become a signing oracle
         // with an inverse modulo a different integer.
-        const p_wide = WideUint.fromBytes(prime1, .big) catch
+        var p_wide = WideUint.fromBytes(prime1, .big) catch
             return error.InvalidPrivateKey;
-        const q_wide = WideUint.fromBytes(prime2, .big) catch
+        defer crypto.secureZero(u8, mem.asBytes(&p_wide));
+        var q_wide = WideUint.fromBytes(prime2, .big) catch
             return error.InvalidPrivateKey;
+        defer crypto.secureZero(u8, mem.asBytes(&q_wide));
         const n_wide = WideUint.fromBytes(modulus, .big) catch
             return error.InvalidPrivateKey;
         var product: WideUint = .zero;
         if (product.mulAddWithOverflow(p_wide, q_wide) != 0 or
             !product.eql(n_wide)) return error.InvalidPrivateKey;
         var phi_uint = n_uint;
+        defer crypto.secureZero(u8, mem.asBytes(&phi_uint));
         if (phi_uint.subWithOverflow(p) != 0 or
             phi_uint.subWithOverflow(q) != 0) return error.InvalidPrivateKey;
         const one_uint = Uint.fromPrimitive(u8, 1) catch unreachable;
@@ -255,27 +261,28 @@ pub const PrivateKey = struct {
         var phi_bytes: [max_modulus_len]u8 = undefined;
         defer crypto.secureZero(u8, &phi_bytes);
         phi_uint.toBytes(&phi_bytes, .big) catch return error.InvalidPrivateKey;
-        const phi = Fe.fromBytes(public.n, &phi_bytes, .big) catch
+        var phi = Fe.fromBytes(public.n, &phi_bytes, .big) catch
             return error.InvalidPrivateKey;
+        defer crypto.secureZero(u8, mem.asBytes(&phi));
         if (phi.isZero()) return error.InvalidPrivateKey;
         var phi_minus_one = public.n.sub(phi, public.n.one());
         defer crypto.secureZero(u8, mem.asBytes(&phi_minus_one));
         if (phi_minus_one.isZero()) return error.InvalidPrivateKey;
 
-        var d_bytes: [max_modulus_len]u8 = @splat(0);
-        d.toBytes(d_bytes[0..public.modulus_len], .big) catch return error.InvalidPrivateKey;
-        var phi_minus_one_bytes: [max_modulus_len]u8 = @splat(0);
-        phi_minus_one.toBytes(phi_minus_one_bytes[0..public.modulus_len], .big) catch
-            return error.InvalidPrivateKey;
-
-        return .{
+        var ret: PrivateKey = .{
             .n = public.n,
             .e = public.e,
             .d = d,
-            .d_bytes = d_bytes,
-            .phi_minus_one_bytes = phi_minus_one_bytes,
+            .d_bytes = @splat(0),
+            .phi_minus_one_bytes = @splat(0),
             .modulus_len = public.modulus_len,
         };
+        errdefer crypto.secureZero(u8, mem.asBytes(&ret));
+        d.toBytes(ret.d_bytes[0..public.modulus_len], .big) catch
+            return error.InvalidPrivateKey;
+        phi_minus_one.toBytes(ret.phi_minus_one_bytes[0..public.modulus_len], .big) catch
+            return error.InvalidPrivateKey;
+        return ret;
     }
 
     pub fn publicKey(self: *const PrivateKey) PublicKey {
@@ -366,10 +373,12 @@ fn applyPublic(
     signature: *const [modulus_len]u8,
     public_key: *const PublicKey,
 ) VerifyError![modulus_len]u8 {
-    const signature_element = Fe.fromBytes(public_key.n, signature, .big) catch
+    var signature_element = Fe.fromBytes(public_key.n, signature, .big) catch
         return error.SignatureVerificationFailed;
-    const decoded = public_key.n.powPublic(signature_element, public_key.e) catch
+    defer crypto.secureZero(u8, mem.asBytes(&signature_element));
+    var decoded = public_key.n.powPublic(signature_element, public_key.e) catch
         return error.SignatureVerificationFailed;
+    defer crypto.secureZero(u8, mem.asBytes(&decoded));
     var out: [modulus_len]u8 = undefined;
     decoded.toBytes(&out, .big) catch return error.SignatureVerificationFailed;
     return out;

@@ -18,6 +18,9 @@ ASM_DIR = ROOT / "src" / "asm"
 PREFIX = "baskingspot_"
 
 FORBIDDEN_X86 = {
+    "clflush",
+    "clflushopt",
+    "clts",
     "cli",
     "cpuid",
     "encls",
@@ -27,7 +30,9 @@ FORBIDDEN_X86 = {
     "in",
     "insb",
     "insd",
+    "insl",
     "insw",
+    "invpcid",
     "int",
     "int3",
     "into",
@@ -38,12 +43,18 @@ FORBIDDEN_X86 = {
     "lgdt",
     "lidt",
     "lldt",
+    "lmsw",
     "ltr",
+    "rdpid",
+    "rdrand",
+    "rdseed",
+    "smsw",
     "monitor",
     "mwait",
     "out",
     "outsb",
     "outsd",
+    "outsl",
     "outsw",
     "rdmsr",
     "rdpmc",
@@ -57,10 +68,12 @@ FORBIDDEN_X86 = {
     "sysret",
     "vmcall",
     "vmlaunch",
+    "vmread",
     "vmresume",
     "vmxoff",
     "vmxon",
     "wbinvd",
+    "wrpkru",
     "wrmsr",
     "xgetbv",
     "xsetbv",
@@ -70,7 +83,11 @@ FORBIDDEN_ARM = {
     "at",
     "brk",
     "dc",
+    "dcps1",
+    "dcps2",
+    "dcps3",
     "dmb",
+    "drps",
     "dsb",
     "eret",
     "hlt",
@@ -82,13 +99,19 @@ FORBIDDEN_ARM = {
     "sev",
     "sevl",
     "smc",
+    "smstart",
+    "smstop",
     "svc",
     "sys",
     "sysl",
     "tlbi",
     "wfe",
+    "wfet",
     "wfi",
+    "wfit",
 }
+
+ALLOWED_SYSTEM_REGISTERS = {"dit", "fpsr", "s3_3_c4_c2_5"}
 
 PREFIXES = {"addr32", "data16", "lock", "rep", "repne", "repnz", "repz"}
 
@@ -270,7 +293,25 @@ def check_object(path: Path, obj: Path, allowed: frozenset[str]) -> list[str]:
         text=True,
     )
     for mnemonic, instruction in disassemble_mnemonics(disasm):
-        if mnemonic in forbidden:
+        if mnemonic == "<unknown>" or "<unknown>" in instruction:
+            errors.append(f"{rel}: undecodable instruction {instruction}")
+            continue
+        base = (
+            mnemonic[:-1] if arch == "x86_64" and mnemonic[-1] in "bwlq" else mnemonic
+        )
+        if arch == "aarch64" and mnemonic in {"mrs", "msr"}:
+            lower = instruction.lower()
+            if not any(register in lower for register in ALLOWED_SYSTEM_REGISTERS):
+                errors.append(f"{rel}: forbidden instruction {instruction}")
+            continue
+        if (
+            arch == "x86_64"
+            and base in {"mov", "movq", "movl", "movw", "movb"}
+            and re.search(r"%\s*(?:cr|dr)\d", instruction)
+        ):
+            errors.append(f"{rel}: forbidden instruction {instruction}")
+            continue
+        if mnemonic in forbidden or base in forbidden:
             errors.append(f"{rel}: forbidden instruction {instruction}")
     return errors
 

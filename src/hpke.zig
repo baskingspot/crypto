@@ -182,20 +182,28 @@ fn p256ValidScalar(bytes: *const [32]u8) bool {
     return !scalar.isZero();
 }
 
-fn p256ScalarFromStream(bytes: []const u8) ?[32]u8 {
+fn p256ScalarFromStream(bytes: []const u8, out: *[32]u8) bool {
     var offset: usize = 0;
     while (offset + 32 <= bytes.len) : (offset += 32) {
-        const candidate: [32]u8 = bytes[offset..][0..32].*;
-        if (p256ValidScalar(&candidate)) return candidate;
+        var candidate: [32]u8 = bytes[offset..][0..32].*;
+        defer wipe([32]u8, &candidate);
+        if (p256ValidScalar(&candidate)) {
+            out.* = candidate;
+            return true;
+        }
     }
-    return null;
+    return false;
 }
 
-fn randomP256Scalar() [32]u8 {
+fn randomP256Scalar(out: *[32]u8) void {
     while (true) {
         var candidate: [32]u8 = undefined;
+        defer wipe([32]u8, &candidate);
         entropy.fill(&candidate);
-        if (p256ValidScalar(&candidate)) return candidate;
+        if (p256ValidScalar(&candidate)) {
+            out.* = candidate;
+            return;
+        }
     }
 }
 
@@ -220,9 +228,8 @@ fn expandHybridSeed(
     switch (suite) {
         .mlkem768x25519 => group_secret.* = expanded[mlkem_seed_len..][0..32].*,
         .mlkem768p256 => {
-            group_secret.* = p256ScalarFromStream(
-                expanded[mlkem_seed_len..][0..128],
-            ) orelse return error.RejectionSamplingFailed;
+            if (!p256ScalarFromStream(expanded[mlkem_seed_len..][0..128], group_secret))
+                return error.RejectionSamplingFailed;
         },
         else => unreachable,
     }
@@ -305,6 +312,7 @@ fn combineHybrid(
     out: *[32]u8,
 ) void {
     var hasher = crypto.hash.sha3.Sha3_256.init(.{});
+    defer wipe(@TypeOf(hasher), &hasher);
     hasher.update(ss_pq);
     hasher.update(ss_t);
     hasher.update(ct_t);
@@ -366,8 +374,10 @@ fn hybridEncapsulate(
     var ss_pq: [32]u8 = undefined;
     defer wipe([32]u8, &ss_pq);
 
-    // The length was checked above; a provider load failure here is the peer's
-    // malformed key, not a provider fault.
+    // Validate the ML-KEM modulus check before provider dispatch so a
+    // malformed peer key returns the same error on every lane.
+    _ = StdMlKem768.PublicKey.fromBytes(public_key[0..mlkem_pub_len]) catch
+        return error.InvalidPublicKey;
     var peer = kem_backend.kemLoadPublic(.mlkem768, public_key[0..mlkem_pub_len]) catch
         return error.InvalidPublicKey;
     defer kem_backend.freeKey(&peer);
@@ -391,7 +401,9 @@ fn hybridEncapsulate(
     while (true) {
         entropy.fill(group_randomness[0..needed]);
         if (suite == .mlkem768x25519) break;
-        if (p256ScalarFromStream(group_randomness[0..needed]) != null) break;
+        var candidate: [32]u8 = undefined;
+        defer wipe([32]u8, &candidate);
+        if (p256ScalarFromStream(group_randomness[0..needed], &candidate)) break;
     }
     try hybridEncapsulateGroup(
         suite,
@@ -440,7 +452,8 @@ fn hybridEncapsulateGroup(
         },
         .mlkem768p256 => {
             if (ek_t.len != 65) return error.InvalidEncoding;
-            var sk_e = p256ScalarFromStream(randomness) orelse
+            var sk_e: [32]u8 = undefined;
+            if (!p256ScalarFromStream(randomness, &sk_e))
                 return error.RejectionSamplingFailed;
             defer wipe([32]u8, &sk_e);
             var our = p256.privateKeyFromSecret(&sk_e) catch
@@ -568,6 +581,7 @@ fn dhkemP256DeriveSecret(ikm: []const u8, out: *[32]u8) Error!void {
     while (counter < 4) : (counter += 1) {
         const counter_bytes = [_]u8{counter};
         var candidate: [32]u8 = undefined;
+        defer wipe([32]u8, &candidate);
         labeledExpand(suite_id, &prk, "candidate", &counter_bytes, &candidate);
         if (p256ValidScalar(&candidate)) {
             out.* = candidate;
@@ -599,7 +613,7 @@ fn dhkemP256Encapsulate(
         if (r.len != 32) return error.InvalidEncoding;
         try dhkemP256DeriveSecret(r, &sk_e);
     } else {
-        sk_e = randomP256Scalar();
+        randomP256Scalar(&sk_e);
     }
 
     var our = p256.privateKeyFromSecret(&sk_e) catch
@@ -786,7 +800,8 @@ fn keySchedule(
     suite: Suite,
     shared_secret: *const [32]u8,
     info: []const u8,
-) Schedule {
+    out: *Schedule,
+) void {
     var suite_buf: [10]u8 = undefined;
     const suite_id = suiteIdHpke(suite, &suite_buf);
 
@@ -806,17 +821,16 @@ fn keySchedule(
     defer wipe([32]u8, &secret);
     labeledExtract(suite_id, shared_secret, "secret", "", &secret);
 
-    var schedule: Schedule = .{
+    out.* = .{
         .context = context,
         .secret = secret,
         .key = undefined,
         .base_nonce = undefined,
         .exporter_secret = undefined,
     };
-    labeledExpand(suite_id, &secret, "key", &context, &schedule.key);
-    labeledExpand(suite_id, &secret, "base_nonce", &context, &schedule.base_nonce);
-    labeledExpand(suite_id, &secret, "exp", &context, &schedule.exporter_secret);
-    return schedule;
+    labeledExpand(suite_id, &secret, "key", &context, &out.key);
+    labeledExpand(suite_id, &secret, "base_nonce", &context, &out.base_nonce);
+    labeledExpand(suite_id, &secret, "exp", &context, &out.exporter_secret);
 }
 
 fn sealBaseImpl(
@@ -843,10 +857,12 @@ fn sealBaseImpl(
         _ = try encapsulateImpl(suite, public_key, enc_out, &shared_secret);
     }
 
-    var schedule = keySchedule(suite, &shared_secret, info);
+    var schedule: Schedule = undefined;
     defer wipe(Schedule, &schedule);
+    keySchedule(suite, &shared_secret, info, &schedule);
 
-    var ctx = aead.init(.chacha20_poly1305, &schedule.key) catch
+    var ctx: aead.Context = undefined;
+    aead.initInto(&ctx, .chacha20_poly1305, &schedule.key) catch
         return error.EncryptionFailed;
     defer aead.deinit(&ctx);
     var tag: aead.Tag = undefined;
@@ -952,10 +968,12 @@ pub fn openBase(
         ) catch return error.DecryptionFailed,
     }
 
-    var schedule = keySchedule(suite, &shared_secret, info);
+    var schedule: Schedule = undefined;
     defer wipe(Schedule, &schedule);
+    keySchedule(suite, &shared_secret, info, &schedule);
 
-    var ctx = aead.init(.chacha20_poly1305, &schedule.key) catch
+    var ctx: aead.Context = undefined;
+    aead.initInto(&ctx, .chacha20_poly1305, &schedule.key) catch
         return error.DecryptionFailed;
     defer aead.deinit(&ctx);
     const tag: *const aead.Tag = @ptrCast(ciphertext[body_len..][0..tag_len]);
@@ -1249,8 +1267,9 @@ test "hpke: RFC 9180 A.5 DHKEM(P-256) base vector" {
     const decapped_slice = try kem.decapsulate(.p256, &sk_r, &enc_buf, &decapped);
     try testing.expectEqualSlices(u8, &shared_expected, decapped_slice);
 
-    var schedule = keySchedule(.p256, &shared, &info);
+    var schedule: Schedule = undefined;
     defer wipe(Schedule, &schedule);
+    keySchedule(.p256, &shared, &info, &schedule);
     try testing.expectEqualSlices(u8, &context_expected, &schedule.context);
     try testing.expectEqualSlices(u8, &secret_expected, &schedule.secret);
     try testing.expectEqualSlices(u8, &key_expected, &schedule.key);
@@ -1331,8 +1350,9 @@ test "hpke: draft-ietf-hpke-pq A.5 MLKEM768-X25519 base vector" {
     const decapped_slice = try kem.decapsulate(.mlkem768x25519, &sk_r, &enc_buf, &decapped);
     try testing.expectEqualSlices(u8, &shared_expected, decapped_slice);
 
-    var schedule = keySchedule(.mlkem768x25519, &shared, &info);
+    var schedule: Schedule = undefined;
     defer wipe(Schedule, &schedule);
+    keySchedule(.mlkem768x25519, &shared, &info, &schedule);
     try testing.expectEqualSlices(u8, &key_expected, &schedule.key);
     try testing.expectEqualSlices(u8, &nonce_expected, &schedule.base_nonce);
     try testing.expectEqualSlices(u8, &exporter_expected, &schedule.exporter_secret);
@@ -1421,6 +1441,26 @@ test "hpke: draft-ietf-hpke-pq A.4 MLKEM768-P256 KEM vector" {
         &out,
     );
     try testing.expectEqualSlices(u8, &file_key, opened);
+}
+
+test "hpke: malformed ML-KEM recipient key is InvalidPublicKey" {
+    if (!supports(.mlkem768x25519)) return error.SkipZigTest;
+    inline for (.{ Suite.mlkem768x25519, Suite.mlkem768p256 }) |suite| {
+        const secret: [32]u8 = @splat(0x42);
+        var public_buf: [max_public_key_len]u8 = undefined;
+        const public_key = try kem.publicFromSecret(suite, &secret, &public_buf);
+        var bad: [max_public_key_len]u8 = undefined;
+        @memcpy(bad[0..public_key.len], public_key);
+        bad[0] = 0xff;
+        bad[1] = 0xff;
+        var enc_buf: [max_enc_len]u8 = undefined;
+        var ct_buf: [16 + tag_len]u8 = undefined;
+        const plaintext: [16]u8 = @splat(0);
+        try testing.expectError(
+            error.InvalidPublicKey,
+            sealBase(suite, bad[0..public_key.len], "info", "", &plaintext, &enc_buf, &ct_buf),
+        );
+    }
 }
 
 test "hpke: age recipient suites round trip and reject tampering" {

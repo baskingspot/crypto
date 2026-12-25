@@ -7,9 +7,10 @@ The libcrypto backends (OpenSSL 3.5 and 4.1, AWS-LC, BoringSSL) are the
 reference implementation. `native` is the production target: it links no
 libcrypto, needs no headers or library, and implements the same facade with
 in-tree code and runtime-dispatched kernels. The independent cross-family
-review of ref `3527720` is recorded in
-`docs/slop/SECURITY_REVIEW_3527720.md`; its findings and residuals are fixed.
-No open GitHub issues remain.
+review at ref `3527720` is recorded in
+`docs/slop/SECURITY_REVIEW_3527720.md`, and the follow-up delta review at ref
+`0c7fc5a` is recorded in `docs/slop/SECURITY_REVIEW_0c7fc5a.md`; all findings
+and residuals from both are fixed. No open GitHub issues remain.
 
 ## At a glance
 
@@ -32,8 +33,8 @@ No open GitHub issues remain.
 | HPKE base mode                     | Proven                          | RFC 9180 and draft-ietf-hpke-pq vectors, all KEM suites           |
 | Ed25519 to X25519                  | Proven                          | Independent conversion vectors, small-order and invalid encodings |
 | AES key schedule                   | Proven                          | FIPS 197 vectors, no secret-indexed tables                        |
-| scute CLI                          | Built and installed             | `just check-scute`, `just package`                                |
-| Security review                    | Reviewed                        | Independent review at ref `3527720`                               |
+| scute CLI                          | Built and installed             | `just check-scute` (round-trip CLI tests), `just package`         |
+| Security review                    | Reviewed                        | Independent reviews at refs `3527720` and `0c7fc5a`               |
 
 ## What the native backend runs
 
@@ -65,9 +66,12 @@ V1/V2/V3. Other targets keep the std implementations.
 `-Dcrypto-approved-only=true` is an algorithm policy on OpenSSL and AWS-LC,
 not a FIPS 140-3 validation claim. It hides ChaCha20-Poly1305, X25519, and
 Ed25519. Native and BoringSSL reject the option at compile time. Signature
-verification, key-path code above the primitive, all randomness, and on
-OpenSSL the transcript hash and EC key construction run outside the linked
-module.
+verification, ECDSA signing (the scalar is exported and signed in-tree),
+key-path code above the primitive, all randomness, and on OpenSSL the
+transcript hash and EC key construction run outside the linked module.
+Capability predicates (`supports*`, `hpke.supports`, `mldsa.supports*`)
+report the policy; callers gate on them, and primitive calls are not refused
+on an approved-only build.
 
 ## Evidence
 
@@ -235,21 +239,27 @@ NTT(t0).
 ### Constant time, entropy, and review
 
 Linux Valgrind memcheck (`just memcheck`) classifies secret inputs and covers
-native AES-128/256-GCM, the ChaCha20-Poly1305 stitched path, X25519
-s2n-bignum, ML-KEM-768/1024 decapsulation and implicit rejection,
-ML-DSA-44/65/87 signing, P-256 nistz Booth recoding, table selection,
-fixed-base scalar multiplication, ECDSA P-256 deterministic signing, RSA-PSS
-blinded private exponentiation, and PBES2 AES-128/256-CBC decryption plus
-PKCS#7 unpadding. Runs report 0 errors and 0 leaks. Valgrind clears HWCAP2, so
-the SVE2 ChaCha core and two-pass composition are not memcheck-covered. The
-classified suite covers variable-point P-256 ECDH; one narrow suppression
-names the exceptional-case equality/infinity branch inherited from AWS-LC's
-`point_add`. The vendored fastp P-384/P-521 and fastpq ML-KEM/ML-DSA engines
-are not covered by the Valgrind suite. Their upstream Lean proofs cover the C
-and assembly in their processor models; this repository does not replay those
-proofs. The assembly sets MXCSR and PSTATE.DIT around work on keys and nonces,
-and P-384 and P-521 ECDH each draw a fresh 32-byte blinding seed from
-`entropy` per call. Fastpq's signing stack can reach about 150 KiB.
+native AES-128/256-GCM (including `encrypt2` and the directional contexts),
+the ChaCha20-Poly1305 stitched path, X25519 s2n-bignum, ML-KEM-768/1024
+decapsulation and implicit rejection, ML-DSA-44/65/87 signing, P-256 nistz
+Booth recoding, table selection, fixed-base scalar multiplication, ECDSA
+P-256 deterministic signing, RSA-PSS blinded private exponentiation, and
+PBES2 AES-128/256-CBC decryption plus PKCS#7 unpadding. Runs report 0 errors
+and 0 leaks. Valgrind clears HWCAP2, so the SVE2 ChaCha core, the unroll8 GCM
+kernel, and the fastp/fastpq variants that need those features are not
+memcheck-covered. The classified suite covers variable-point P-256 ECDH; one
+narrow suppression names the exceptional-case equality/infinity branch
+inherited from AWS-LC's `point_add`. The vendored fastp P-384/P-521 and
+fastpq ML-KEM/ML-DSA engines are outside the Valgrind suite. The fastpq path
+has no committed painted-stack or memcheck test; the 0c7fc5a reviewers ran
+probes that reported no residue on the runnable targets, and Valgrind errors
+only in the upstream s1/s2 rejection sampler. Their upstream Lean proofs cover
+the C and assembly in their processor models; this repository does not replay
+those proofs. The assembly sets MXCSR and
+PSTATE.DIT around work on keys and nonces, and P-384 and P-521 ECDH each draw
+a fresh 32-byte blinding seed from `entropy` per call. Fastp routines use up
+to 56 KiB of stack and fastpq signing can reach about 170 KiB; reserve
+192 KiB for a fastpq signing thread.
 
 Entropy uses `arc4random_buf` where libc provides it and Linux `getrandom`
 otherwise; unsupported targets fail at compile time. Short reads and `EINTR`
@@ -267,6 +277,23 @@ Residuals #53-#57 were fixed: ML-DSA caller-storage signing and stack wipe,
 AEAD context storage and temporaries, ML-KEM FIPS 203 section 7.3 load checks,
 x86_64 ChaCha frame wipe, and classified P-256 ECDH memcheck coverage with a
 narrow suppression.
+
+The follow-up review at ref `0c7fc5a` covered the delta since `3527720` (fastp
+and fastpq integration, P-521, AEAD contexts and `encrypt2`, HMAC, HPKE,
+scrypt, RSA-OAEP, Ed25519 conversion, scute, and the assembly refresh) with
+Opus 5.6 on five surfaces and targeted Mythos 5.2 passes on curves and
+post-quantum. It found no peer-reachable memory-safety or authentication
+defect. Findings fixed: a libcrypto SPKI double free on policy rejection, the
+native scrypt `r * p` overflow, the scute P-521 keygen buffer overflow,
+missing OS-state gating in `arch` x86 AVX10/SHA-512 detection and missing
+macOS DIT/SB/SME detection, libcrypto EC SPKI and private-key policy
+divergence, strict ECDSA DER and error mapping, by-value EC key stack residue,
+AEAD `encrypt2`/tag aliasing, AEAD/HMAC stack residue, the `test-qemu-sse`
+lane, scrypt bounds documentation, HPKE/RSA-OAEP stack residue, malformed
+ML-KEM recipient key classification, secret-file permissions and symlink
+handling in scute, scute parser and option validation, canonical PBES2
+parsing, the assembly audit tool, and fuzz/CLI coverage. The fixes landed in
+arch `40c8879` and the crypto commits after `96301d3`.
 
 `scute` is the native CLI in `src/main.zig` and `src/scute_speed.zig`. `zig
 build` installs `zig-out/bin/scute`; `nix/package.nix` builds the same binary
@@ -333,9 +360,10 @@ derives the key pair from the 64-byte seed on each call.
 | ML-DSA-65 sign/verify          | 323887 / 57137 vs 774325 / 128351 | 474549 / 81660 vs 1104047 / 177690 | 319609 / 62742 vs 858808 / 149034 |
 
 AES-GCM on aarch64 caches the expanded key and one 192-byte GHASH table
-packing both kernel layouts in the context. The SHA3 unroll8 kernel runs at
-512 bytes and above; the 4x kernel runs below that cutoff or without SHA3.
-The measured crossover is 256 bytes for seal and 256-384 bytes for open. On
+packing both kernel layouts in the context. The SHA3 unroll8 kernel is
+selected at 16 bytes and above; the 4x kernel runs below that threshold or
+without SHA3. The measured crossover is 256 bytes for seal and 256-384 bytes
+for open. On
 Neoverse-V3, OpenSSL's default armcap
 allowlist omits V3 and uses the 4x kernel. Forcing its unroll8 kernel with
 `OPENSSL_armcap=0x79fd` in one 250 ms run gave forced-OpenSSL seal/open times
@@ -393,20 +421,31 @@ No open GitHub issues. The known limits and evidence gaps are:
   hosts.
 - P-384 and P-521 use the vendored crypto-notes fastp engine on aarch64 Linux
   and macOS and x86_64 Linux. ML-KEM and ML-DSA use the related fastpq engine
-  on the same targets. No independent review of the integrated builds ran, and
-  the upstream Lean proofs are not replayed here. On Granite Rapids,
-  Emerald Rapids and client cores with the same prefetcher, callers must disable
-  speculative store bypass process-wide; this crate does not provide that call.
-  On native, P-521 has no std fallback where fastp is not compiled, so it is
-  unavailable on other targets. Libcrypto builds still provide P-521 ECDH and
-  key handles where the library supports them, but P-521 ECDSA signing uses
-  fastp and advertises `ecdsa_p521_sha512` only when fastp is compiled. P-521
-  raw public keys and SPKI public keys accept only uncompressed SEC1 points;
-  compressed embedded points in private-key files are accepted.
-- The independent review covers ref `3527720`. Later changes are the
-  confirmed-finding fixes, the arch detection switch (#52, reviewed in its PR),
-  and scute. No independent review of the current revision ran.
-- scute has build and `info` checks, but no committed per-command CLI tests.
+  on the same targets. The integrated builds were reviewed at `0c7fc5a`; the
+  upstream Lean proofs are not replayed here. fastp uses up to 56 KiB of stack
+  and fastpq signing up to about 170 KiB; reserve 192 KiB. Both initialise
+  lazily, and curve initialisation is a spin wait that is not fork-safe. The
+  fastpq s1/s2 rejection sampler branches on rejection counts, which upstream
+  documents as permitted. `-ffixed-x18` does not stop Zig from allocating x18
+  on the fastpq portable target, which is not a production target; the
+  production aarch64 and x86-64 targets passed the upstream residue tests.
+  x86_64 fastpq returns with MXCSR exception flags set, as upstream documents.
+  On Granite Rapids, Emerald Rapids and client cores with the same prefetcher,
+  callers must disable speculative store bypass process-wide; this crate does
+  not provide that call. On native, P-521 has no std fallback where fastp is
+  not compiled, so it is unavailable on other targets. Libcrypto builds still
+  provide P-521 ECDH and key handles where the library supports them, but
+  P-521 ECDSA signing uses fastp and advertises `ecdsa_p521_sha512` only when
+  fastp is compiled. P-521 raw public keys and SPKI public keys accept only
+  uncompressed SEC1 points; compressed embedded points in private-key files
+  are accepted.
+- The two independent reviews at refs `3527720` and `0c7fc5a` are recorded in
+  `docs/slop/`. Every review finding is fixed or noted in this section. The
+  `0c7fc5a` pass used Opus 5.6 and Mythos 5.2 (both Anthropic); the `3527720`
+  pass carried two model families on each surface.
+- scute has build, `info`, and per-command round-trip CLI tests in
+  `tools/scute_cli_test.sh`, run by `just check-scute`. Secret outputs are
+  created mode 0600 and exclusively; `--force` overwrites them.
 - Legacy encrypted PEM is unsupported on native. Encrypted PKCS#8 DER is
   rejected by `privateKeyFromDer`; use `privateKeyFromPemWithPassword` with a
   PBES2/PBKDF2 PEM.
