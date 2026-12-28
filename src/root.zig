@@ -30,3 +30,4 @@ pub const hmac = @import("hmac.zig");
 pub const hpke = @import("hpke.zig");
 pub const key_encode = @import("key_encode.zig");
 pub const rsa = @import("rsa.zig");
+pub const x509 = @import("x509.zig");

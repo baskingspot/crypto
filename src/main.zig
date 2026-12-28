@@ -1073,7 +1073,7 @@ fn cmdCert(arena: Allocator, io: Io, args: *cli.Args) !u8 {
         );
         return 2;
     }
-    if (!cert.isValidCommonName(cn)) {
+    if (!crypto.x509.isValidCommonName(cn)) {
         err.print(
             "scute cert self-signed: --cn must be 1-64 UTF-8 characters " ++
                 "without control characters\n",
@@ -1086,7 +1086,7 @@ fn cmdCert(arena: Allocator, io: Io, args: *cli.Args) !u8 {
         return 2;
     };
 
-    var sans: std.ArrayList(cert.San) = .empty;
+    var sans: std.ArrayList(crypto.x509.San) = .empty;
     if (raw_sans.items.len == 0) {
         try sans.append(arena, try cert.parseSan("dns:localhost"));
         try sans.append(arena, try cert.parseSan("ip:127.0.0.1"));

@@ -34,6 +34,7 @@ below and in that record. No open GitHub issues remain.
 | HPKE base mode                     | Proven                          | RFC 9180 and draft-ietf-hpke-pq vectors, all KEM suites           |
 | Ed25519 to X25519                  | Proven                          | Independent conversion vectors, small-order and invalid encodings |
 | AES key schedule                   | Proven                          | FIPS 197 vectors, no secret-indexed tables                        |
+| Self-signed X.509                  | Proven for the seam             | libcrypto and `std.crypto.Certificate` verification, pinned bytes |
 | scute CLI                          | Built and installed             | `just check-scute` (round-trip CLI tests), `just package`         |
 | Security review                    | Reviewed                        | Independent reviews at refs `3527720` and `0c7fc5a`               |
 
@@ -189,6 +190,15 @@ is unsupported on native; encrypted PKCS#8 DER is rejected by
 through SPKI DER or PEM, and `privateKeyPairsWithCertificate` checks a private
 key against one leaf certificate.
 
+`x509.selfSignedDer` writes self-signed P-256 and Ed25519 certificates. Its
+output is checked by `std.crypto.Certificate` on every lane, and by each linked
+libcrypto's parser and path verifier for TLS client and server purposes,
+hostname, and IP address. A pinned SHA-256 of the DER holds every backend to
+the same bytes. AWS-LC and BoringSSL verify an `end_entity` certificate against
+itself only with `X509_V_FLAG_PARTIAL_CHAIN`; a `ca` certificate needs no flag.
+`std.crypto.Certificate` does not check extensions other than the subject
+alternative name.
+
 Safe-mode fuzzing feeds variable-length inputs through 8192 bytes, the PEM
 decoder's DER capacity; generated encrypted-PKCS#8 armor reaches 10999-byte
 PEM inputs. Raw DER, clear and encrypted PEM, PBES2/PBKDF2 nesting, X.509
@@ -307,8 +317,9 @@ arch `40c8879` and the crypto commits after `96301d3`.
 build` installs `zig-out/bin/scute`; `nix/package.nix` builds the same binary
 and `just package` runs it in the sandbox. On Linux the binary is static with
 no libc dependency. It always links the native backend and ignores `-Dcrypto`.
-`just check-scute` builds it and runs `scute info`; there are no committed
-per-command CLI tests.
+`just check-scute` builds it, runs `scute info`, and runs
+`tools/scute_cli_test.sh`, which checks `scute cert self-signed` output with the
+`openssl` command.
 
 ## Test map
 
@@ -327,6 +338,8 @@ The evidence lives beside the code, mostly under `src/`:
   `src/backend/native_key_loader_tests.zig`, `src/backend/encrypted_key.zig`,
   `src/rsa_oaep_wycheproof.zig`, `src/scrypt_tests.zig`, and
   `src/backend/native_fuzz_tests.zig`.
+- Self-signed certificates: `src/x509.zig`, `src/der.zig`, and
+  `src/backend/libcrypto_x509_tests.zig`.
 - HPKE and Ed25519 conversion: `src/hpke.zig`, `src/ed25519_convert.zig`, and
   `src/scrypt_params.zig`.
 - Post-quantum: `src/mlkem_native.zig`, `src/mldsa_native.zig`,

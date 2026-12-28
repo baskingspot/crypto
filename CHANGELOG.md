@@ -5,6 +5,11 @@ All notable changes to crypto are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `crypto.x509.selfSignedDer` writes a self-signed X.509 v3 certificate for a P-256 scalar or Ed25519 seed into a caller buffer, with a caller-supplied serial number, validity interval, common name, `dns`/`ip4`/`ip6` subject alternative names, `server_auth`/`client_auth` purposes, and `.end_entity` or `.ca` basic constraints; the signature is deterministic, so one template is one byte string on every backend (#68).
+- `scute cert self-signed` certificates carry a subject key identifier, which RFC 5280 requires of a CA certificate.
+
 ## [0.1.1] - 2026-12-26
 
 ### Fixed

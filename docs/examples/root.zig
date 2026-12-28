@@ -14,6 +14,7 @@ pub const mlkem = @import("mlkem.zig");
 pub const scrypt = @import("scrypt.zig");
 pub const seal_open = @import("seal_open.zig");
 pub const sign_verify = @import("sign_verify.zig");
+pub const x509 = @import("x509.zig");
 
 test {
     std.testing.refAllDecls(@This());

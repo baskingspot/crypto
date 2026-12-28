@@ -194,6 +194,30 @@ run_expect_fail 2 "$scute" cert self-signed --out "$tmpdir/badcert" --cn "$longc
 run_expect_fail 1 "$scute" cert self-signed --out "$tmpdir/cert"
 "$scute" cert self-signed --out "$tmpdir/cert" --force >/dev/null
 
+# The certificate as an independent implementation reads it: a CA that is its
+# own trust anchor, for server authentication only, with the requested names.
+if command -v openssl >/dev/null 2>&1; then
+    "$scute" cert self-signed --out "$tmpdir/cert" --force --cn example.com \
+        --san 'dns:*.example.com' --san 'ip:127.0.0.1' >/dev/null
+    verify() {
+        openssl verify -x509_strict -check_ss_sig -CAfile "$tmpdir/cert.crt" \
+            "$@" "$tmpdir/cert.crt" >/dev/null 2>&1
+    }
+    verify -purpose sslserver -verify_hostname a.example.com ||
+        fail "openssl rejects the cert for a server"
+    verify -purpose sslserver -verify_ip 127.0.0.1 || fail "openssl rejects the cert IP SAN"
+    run_reject verify -purpose sslclient
+    run_reject verify -verify_hostname other.test
+    openssl x509 -in "$tmpdir/cert.crt" -noout -text >"$tmpdir/cert.txt"
+    grep -q 'CA:TRUE' "$tmpdir/cert.txt" || fail "cert is not a CA"
+    grep -q 'Subject Key Identifier' "$tmpdir/cert.txt" || fail "cert has no subject key id"
+    grep -q 'Digital Signature, Certificate Sign' "$tmpdir/cert.txt" || fail "cert key usage"
+    cmp <(openssl pkey -in "$tmpdir/cert.key" -pubout) \
+        <(openssl x509 -in "$tmpdir/cert.crt" -noout -pubkey) || fail "cert key mismatch"
+    cmp <(openssl x509 -in "$tmpdir/cert.crt" -outform DER) "$tmpdir/cert.crt.der" ||
+        fail "PEM and DER certificates differ"
+fi
+
 # RSA-PKCS#1 verification routes SPKI through the library parser and accepts
 # bare PKCS#1 outer forms, while rejecting mismatched PEM armor.
 if command -v openssl >/dev/null 2>&1; then

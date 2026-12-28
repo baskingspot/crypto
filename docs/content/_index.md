@@ -21,6 +21,7 @@ The API is pre-1.0: pin a release tag, and expect it to move.
 - [Key agreement](#key-agreement): `x25519`, `p256`, `p384`, and `p521` build keys from raw bytes and derive a shared secret; `ed25519` converts Ed25519 keys to X25519; a low-order or off-curve peer is rejected with `IdentityElement`.
 - [Signatures](#signatures): `sign` loads keys, signs, and verifies ECDSA P-256, P-384, and P-521, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly, including RSA-OAEP encryption.
 - [Key formats](#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
+- [Certificates](#certificates): `x509.selfSignedDer` encodes and signs a self-signed P-256 or Ed25519 certificate into a caller buffer.
 - [ML-KEM](#ml-kem): `kem` runs FIPS 203 ML-KEM-768 and ML-KEM-1024 key generation, deterministic seeds, encapsulation, and implicit-rejection decapsulation.
 - [HPKE](#hpke): `hpke` runs RFC 9180 base mode with HKDF-SHA256 and ChaCha20-Poly1305 for the age recipient KEMs `mlkem768x25519`, `p256`, and `mlkem768p256`.
 - [ML-DSA](#ml-dsa): `mldsa` signs and verifies FIPS 204 pure-mode ML-DSA-44, ML-DSA-65, and ML-DSA-87 with a context string up to 255 bytes.
@@ -352,6 +353,43 @@ DER function with `encodePem` and wipe their temporary private-key DER.
 `Pkcs8DerBuffer`, `SpkiDerBuffer`, `Pkcs8PemBuffer`, and `SpkiPemBuffer` are
 sized for the largest supported key. A short buffer returns `BufferTooShort`.
 
+# Certificates
+
+`crypto.x509.selfSignedDer(&template, out)` writes a self-signed X.509 v3
+certificate in DER and returns the slice of `out` that holds it. The caller
+supplies everything: the private key, the serial number, the validity interval,
+and the names. It reads no clock, draws no entropy, touches no file, and
+allocates nothing.
+
+```zig
+{{ load_data(path="examples/x509.zig", format="plain") | trim_end }}
+```
+
+`Template.key` is a P-256 scalar or an Ed25519 seed. `serial` is an unsigned
+big-endian integer of at most 20 octets, and not zero. `not_before` and
+`not_after` are Unix seconds from 0 through `time_max`, the RFC 5280 value for
+"no expiration date". `common_name` is both subject and issuer.
+`subject_alt_names` takes `.dns`, `.ip4`, and `.ip6` entries, and `purposes`
+takes `server_auth` and `client_auth`. An empty list omits the extension.
+
+Every certificate carries a subject key identifier, the RFC 7093 truncated
+SHA-256 of the public key.
+
+The signature is deterministic, so the same template gives the same bytes on
+every backend. A different serial number gives a different certificate, and a
+different fingerprint, for the same key.
+
+`kind` is `.end_entity` by default: CA:FALSE, `digitalSignature`. Use it when
+the peer pins the certificate. Use `.ca` when the peer treats the certificate
+as a trust root. It adds CA:TRUE and `keyCertSign`. AWS-LC and BoringSSL need
+those to verify a self-signed certificate against itself.
+
+Invalid input is `InvalidPrivateKey`, `InvalidSerial`, `InvalidValidity`,
+`InvalidCommonName`, or `InvalidDnsName`. `selfSignedDerLenMax(&template)`
+gives a buffer length that always fits. A shorter buffer can return
+`BufferTooShort`. `isValidCommonName` and `isValidDnsName` check a name before
+you build a template.
+
 # ML-KEM
 
 `crypto.kem` implements FIPS 203 ML-KEM-768 and ML-KEM-1024. `ParameterSet`
@@ -464,7 +502,9 @@ the path already exists; pass `--force` to overwrite. Passwords can be read
 from a file with `--pass-file`. `scute cert self-signed --out <prefix>` writes
 a P-256 key and a self-signed X.509 v3 certificate as `<prefix>.key`,
 `<prefix>.pub`, `<prefix>.crt`, and `<prefix>.crt.der`; `--cn` sets the common
-name and repeatable `--san` options add `dns:` or `ip:` names. Run
+name and repeatable `--san` options add `dns:` or `ip:` names. The
+certificate comes from [`crypto.x509`](#certificates): a CA for server
+authentication, valid for ten years. Run
 `scute <command> --help` for the options of one command.
 
 # Performance
@@ -495,10 +535,10 @@ library. ML-KEM has `kemKeygen` and ML-DSA has deterministic seed derivation.
 
 ## Certificates
 
-`sign.privateKeyPairsWithCertificate` only checks a private key against a
-leaf certificate. The library does not parse a certificate chain, issue
-certificates, build a CSR, or validate a trust path. `scute cert self-signed`
-builds a self-signed test certificate above the facade.
+`x509.selfSignedDer` only certifies the key that signs, and
+`sign.privateKeyPairsWithCertificate` only checks a private key against a leaf
+certificate. The library does not parse a certificate chain, issue
+certificates for another key, build a CSR, or validate a trust path.
 
 ## AEAD streaming
 
