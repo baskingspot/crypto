@@ -1,29 +1,28 @@
 # The scute package for `nix run github:baskingspot/crypto`. The Zig
-# dependencies come from build.zig.zon.nix (`just zon2nix` regenerates it after
-# a dependency bump), so the build needs no network.
-#
-# The version comes from build.zig.zon, which release-prep.py rewrites. If that
-# line ever stops matching, this evaluation fails instead of shipping a stale
-# version.
+# dependencies are one directory from the shared `zigPackages` fixed-output
+# derivation: `zig build --fetch=all` assembles it, and one hash covers every
+# dependency. `just nix-hash` prints the new hash after a bump.
 {
   lib,
-  stdenv,
-  callPackage,
   zig_0_17,
+  zigPackages,
+  zigPackage,
 }:
 let
-  version = lib.head (
-    builtins.match ''[ ]*\.version = "([^"]+)".*'' (
-      lib.findFirst (line: lib.hasInfix ".version = " line) "" (
-        lib.splitString "\n" (builtins.readFile ../build.zig.zon)
-      )
-    )
-  );
-  zigPackages = callPackage ../build.zig.zon.nix { };
+  packageSet = zigPackages {
+    zig = zig_0_17;
+    src = lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions [
+        ../build.zig
+        ../build.zig.zon
+      ];
+    };
+    hash = "sha256-3QW1weHPhJd+jtSe1VZPloO6rqAzFLLtThYBb6wD9tc=";
+  };
 in
-stdenv.mkDerivation {
+zigPackage {
   pname = "scute";
-  inherit version;
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -36,12 +35,9 @@ stdenv.mkDerivation {
       ../src
     ];
   };
-  nativeBuildInputs = [ zig_0_17.hook ];
-  zigBuildFlags = [
-    "-Doptimize=fast"
-    "--system"
-    "${zigPackages}"
-  ];
+  zig = zig_0_17;
+  inherit packageSet;
+  zigBuildFlags = [ "-Doptimize=fast" ];
   postInstall = ''
     install -Dm644 LICENSE "$out/share/doc/scute/LICENSE"
     install -Dm644 LICENSE-ZIG "$out/share/doc/scute/LICENSE-ZIG"
@@ -58,6 +54,5 @@ stdenv.mkDerivation {
       lib.licenses.mit0
     ];
     mainProgram = "scute";
-    platforms = lib.platforms.unix;
   };
 }

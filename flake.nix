@@ -6,12 +6,6 @@
       url = "github:baskingspot/nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Generates build.zig.zon.nix: the scute package's Zig dependencies as
-    # fixed-output fetches, so the Nix build needs no network.
-    zon2nix = {
-      url = "github:jcollie/zon2nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -31,10 +25,12 @@
           config,
           lib,
           pkgs,
-          system,
           ...
         }:
         let
+          # zigPackages and zigPackage, the package set and the derivation,
+          # are in the org overlay.
+          orgPkgs = pkgs.extend inputs.baskingspot.overlays.default;
           # OpenSSL 3.5 is the current LTS line; 3.6 went end of life
           # upstream on 2026-11-01 and nixpkgs removes it. The 4.1 line runs
           # beside it, because nixpkgs' plain `openssl` is still 3.5.
@@ -93,7 +89,6 @@
                   pkgs.ruff
                   pkgs.ty
                   pkgs.llvmPackages.bintools-unwrapped
-                  inputs.zon2nix.packages.${system}.zon2nix
                 ]
                 ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.valgrind ];
               shellHook = ''
@@ -112,7 +107,7 @@
         in
         {
           packages = rec {
-            scute = pkgs.callPackage ./nix/package.nix { };
+            scute = orgPkgs.callPackage ./nix/package.nix { };
             default = scute;
           };
 

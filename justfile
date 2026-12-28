@@ -194,11 +194,20 @@ package:
 scute *ARGS:
     zig build run -Doptimize=fast -- {{ ARGS }}
 
-[doc("Regenerate build.zig.zon.nix, the scute package's Zig dependencies, after a dependency bump")]
+[doc("Print the Nix package-set hash after a dependency bump. Cold-fetches every dependency with `--fetch=all` and hashes the result; put the value in nix/package.nix")]
 [group("build")]
-zon2nix:
-    zon2nix --17 --nix=build.zig.zon.nix build.zig.zon
-    nix fmt build.zig.zon.nix
+nix-hash:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    mkdir -p "$tmp/src" "$tmp/global" "$tmp/local"
+    cp build.zig build.zig.zon "$tmp/src/"
+    cd "$tmp/src"
+    ZIG_GLOBAL_CACHE_DIR="$tmp/global" ZIG_LOCAL_CACHE_DIR="$tmp/local" \
+        zig build --fetch=all --pkg-dir "$tmp/p"
+    mkdir -p "$tmp/p"
+    nix hash path "$tmp/p"
 
 [doc("Every backend's unit suite (including safe and approved-only), scute build, and lint, without benchmarks")]
 [group("ci")]
