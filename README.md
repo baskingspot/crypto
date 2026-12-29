@@ -63,12 +63,12 @@ const crypto = b.dependency("crypto", .{
 exe.root_module.addImport("crypto", crypto.module("crypto"));
 ```
 
-`crypto` builds with Zig 0.17. The default backend is `native` and links no
-libcrypto. Set `.crypto = .auto`, `.crypto = .openssl`, `.crypto = .@"aws-lc"`,
-or `.crypto = .boringssl` on the dependency to choose another backend, or pass
-the same name to `-Dcrypto`. An explicit libcrypto backend needs `pkg-config`
-and the library's headers and library on the search path; the dev shell
-provides all three families.
+The default backend is `native` and links no libcrypto. Set `.crypto = .auto`,
+`.crypto = .openssl`, `.crypto = .@"aws-lc"`, or `.crypto = .boringssl` on the
+dependency to choose another backend, or pass the same name to `-Dcrypto`. An
+explicit libcrypto backend needs `pkg-config` and the library's headers and
+library on the search path; the dev shell provides all three families. `crypto`
+builds with Zig 0.17.
 
 ## Documentation
 
