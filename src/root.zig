@@ -2,6 +2,7 @@
 
 const backend = @import("backend.zig");
 
+pub const aes = @import("aes.zig");
 pub const active = backend.active;
 pub const aead = backend.aead;
 pub const AeadAlgorithm = backend.AeadAlgorithm;

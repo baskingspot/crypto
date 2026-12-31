@@ -137,6 +137,13 @@ pub fn available() bool {
     return detectAvailable();
 }
 
+/// Single-block AES-128 encryption needs only ARMv8 AES (`aese`/`aesmc`), not
+/// `pmull` or `sha3`.
+pub fn blockAvailable() bool {
+    if (comptime !compiled) return false;
+    return arch.aarch64.detect().has(.aes);
+}
+
 fn unroll8Available() bool {
     if (comptime !compiled) return false;
     return detectUnroll8Available();

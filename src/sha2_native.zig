@@ -1,7 +1,8 @@
 // Portions changed for Zig from OpenSSL 4.1.1 and AWS-LC v5.18.0; see THIRD_PARTY.md.
 //! Runtime-dispatched native SHA-256, SHA-384, and SHA-512.
 //!
-//! SHA-256 uses x86_64 SHA-NI on Linux when CPUID advertises it. SHA-384 and
+//! SHA-256 uses ARMv8 SHA2 instructions on aarch64 Linux and macOS and x86_64
+//! SHA-NI on Linux when feature detection advertises support. SHA-384 and
 //! SHA-512 use ARMv8.2 SHA-512 instructions on aarch64 Linux and macOS and
 //! AVX2+BMI1+BMI2 on x86_64 Linux when CPU and OS feature detection reports
 //! support. Every hardware state is a copyable value with no pointers or
@@ -21,7 +22,7 @@ const cpu = @import("cpu.zig");
 const armv8_compiled = cpu.aarch64_asm;
 const x86_64_compiled = cpu.x86_64_linux;
 
-pub const sha256_compiled = x86_64_compiled;
+pub const sha256_compiled = armv8_compiled or x86_64_compiled;
 
 pub const sha512_compiled = armv8_compiled or x86_64_compiled;
 
@@ -47,6 +48,10 @@ fn detectShaNi() bool {
     return arch.x86_64.detect().has(.sha);
 }
 
+fn detectArmv8Sha256() bool {
+    return arch.aarch64.detect().has(.sha2);
+}
+
 fn detectArmv8Sha512() bool {
     return arch.aarch64.detect().has(.sha512);
 }
@@ -60,7 +65,7 @@ fn detectX86Avx2Sha512() bool {
 
 pub fn sha256Available() bool {
     if (comptime !sha256_compiled) return false;
-    return detectShaNi();
+    return if (comptime armv8_compiled) detectArmv8Sha256() else detectShaNi();
 }
 
 pub fn sha512Available() bool {
@@ -68,8 +73,77 @@ pub fn sha512Available() bool {
     return if (comptime armv8_compiled) detectArmv8Sha512() else detectX86Avx2Sha512();
 }
 
+const sha256_k = [64]u32{
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+};
+
+fn compressSha256Armv8(state: *[8]u32, input: [*]const u8, blocks: usize) void {
+    const V4u32 = @Vector(4, u32);
+    var st0: V4u32 = state[0..4].*;
+    var st1: V4u32 = state[4..8].*;
+    var ptr = input;
+    var remaining = blocks;
+    while (remaining != 0) : (remaining -= 1) {
+        var s: [16]V4u32 = undefined;
+        inline for (0..4) |j| {
+            const off = j * 16;
+            s[j] = .{
+                mem.readInt(u32, ptr[off..][0..4], .big),
+                mem.readInt(u32, ptr[off + 4 ..][0..4], .big),
+                mem.readInt(u32, ptr[off + 8 ..][0..4], .big),
+                mem.readInt(u32, ptr[off + 12 ..][0..4], .big),
+            };
+        }
+        var x = st0;
+        var y = st1;
+        inline for (0..16) |k| {
+            if (k > 3) {
+                s[k] = asm (
+                    \\.arch_extension sha2
+                    \\sha256su0.4s %[w0_3], %[w4_7]
+                    \\sha256su1.4s %[w0_3], %[w8_11], %[w12_15]
+                    : [w0_3] "=&w" (-> V4u32),
+                    : [_] "0" (s[k - 4]),
+                      [w4_7] "w" (s[k - 3]),
+                      [w8_11] "w" (s[k - 2]),
+                      [w12_15] "w" (s[k - 1]),
+                );
+            }
+            const w: V4u32 = s[k] +% @as(V4u32, sha256_k[4 * k ..][0..4].*);
+            asm volatile (
+                \\.arch_extension sha2
+                \\mov.4s v0, %[x]
+                \\sha256h.4s %[x], %[y], %[w]
+                \\sha256h2.4s %[y], v0, %[w]
+                : [x] "=w" (x),
+                  [y] "=w" (y),
+                : [_] "0" (x),
+                  [_] "1" (y),
+                  [w] "w" (w),
+                : .{ .v0 = true });
+        }
+        st0 +%= x;
+        st1 +%= y;
+        ptr += 64;
+    }
+    state[0..4].* = st0;
+    state[4..8].* = st1;
+}
+
 fn compressSha256(state: *[8]u32, input: [*]const u8, blocks: usize) void {
-    baskingspot_sha256_block_data_order_shaext(state, input, blocks);
+    if (comptime armv8_compiled) {
+        compressSha256Armv8(state, input, blocks);
+    } else {
+        comptime assert(x86_64_compiled);
+        baskingspot_sha256_block_data_order_shaext(state, input, blocks);
+    }
 }
 
 fn compressSha512(state: *[8]u64, input: [*]const u8, blocks: usize) void {

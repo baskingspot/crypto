@@ -18,7 +18,7 @@ let
         ../build.zig.zon
       ];
     };
-    hash = "sha256-3QW1weHPhJd+jtSe1VZPloO6rqAzFLLtThYBb6wD9tc=";
+    hash = "sha256-MFG7UBNkqlKEgB85+KzIfomxPgM6BTlYU2pAOZnQ2Gw=";
   };
 in
 zigPackage {
