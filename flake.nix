@@ -16,6 +16,7 @@
     flake-parts.lib.mkFlake { inherit inputs; } {
       imports = with inputs.baskingspot.flakeModules; [
         base
+        shed
         docs
         zig."0.17"
       ];
@@ -112,7 +113,19 @@
           };
 
           devShells = {
-            default = opensslShell;
+            default = pkgs.mkShell {
+              inputsFrom = [
+                opensslShell
+                config.devShells.shed
+              ];
+              # Only the default shell delegates the backend's caches to shed.
+              shellHook = ''
+                case "''${SHED_DISABLE:-}" in
+                  1|true) ;;
+                  *) unset ZIG_LOCAL_CACHE_DIR ZIG_GLOBAL_CACHE_DIR ;;
+                esac
+              '';
+            };
             openssl = opensslShell;
             openssl-4 = backendShell {
               name = "crypto-openssl-4";
