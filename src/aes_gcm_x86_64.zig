@@ -204,6 +204,14 @@ pub fn available() bool {
     return kernelPath() != kernel_unavailable;
 }
 
+/// Single-block AES-128 encryption (`baskingspot_aes_set_encrypt_key_x86_64` /
+/// `baskingspot_aes_encrypt_x86_64`) uses only SSE2 + AES-NI, not AVX or
+/// PCLMULQDQ.
+pub fn blockAvailable() bool {
+    if (comptime !compiled) return false;
+    return arch.x86_64.detect().has(.aes);
+}
+
 pub fn kernelName() []const u8 {
     return switch (kernelPath()) {
         kernel_avx512 => "avx512",

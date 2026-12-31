@@ -241,6 +241,59 @@ pub const AeadError = error{
     AeadEncryptFailed,
 };
 
+const aes128_compiled = aes_gcm_armv8.compiled or aes_gcm_x86_64.compiled;
+const Aes128HardwareKey = if (aes_gcm_armv8.compiled)
+    aes_gcm_armv8.AesKey
+else
+    aes_gcm_x86_64.AesKey;
+
+/// A precomputed AES-128 hardware key on a supported native target.
+pub const Aes128EncryptContext = struct {
+    key: Aes128HardwareKey,
+
+    /// Return a hardware context, or null when the running CPU is unsupported.
+    pub fn init(key: *const [16]u8) ?Aes128EncryptContext {
+        var self: Aes128EncryptContext = undefined;
+        return if (self.initInto(key)) self else null;
+    }
+
+    /// Initialize a hardware context and return whether one was available.
+    /// Existing state is wiped before the availability check.
+    pub fn initInto(self: *Aes128EncryptContext, key: *const [16]u8) bool {
+        crypto.secureZero(u8, mem.asBytes(self));
+        if (comptime !aes128_compiled) return false;
+        if (comptime aes_gcm_armv8.compiled) {
+            if (!aes_gcm_armv8.blockAvailable()) return false;
+            aes_gcm_armv8.expandKeyInto(&self.key, key);
+        } else {
+            if (!aes_gcm_x86_64.blockAvailable()) return false;
+            aes_gcm_x86_64.expandKeyInto(&self.key, key);
+        }
+        return true;
+    }
+
+    /// Wipe the precomputed key.
+    pub fn deinit(self: *Aes128EncryptContext) void {
+        crypto.secureZero(u8, mem.asBytes(self));
+        self.* = undefined;
+    }
+
+    /// Encrypt one block into caller-owned storage. Input and output may alias.
+    pub fn encrypt(self: *const Aes128EncryptContext, out: *[16]u8, input: *const [16]u8) void {
+        if (comptime !aes128_compiled) unreachable;
+        if (comptime aes_gcm_armv8.compiled) {
+            aes_gcm_armv8.encryptBlock(&self.key, input, out);
+        } else {
+            aes_gcm_x86_64.encryptBlock(&self.key, input, out);
+        }
+    }
+};
+
+comptime {
+    assert(@sizeOf(Aes128EncryptContext) == 244);
+    assert(@alignOf(Aes128EncryptContext) == 4);
+}
+
 /// Cached AES-GCM key-dependent state on targets with a stitched kernel, or
 /// `void` when neither stitched kernel is compiled in.
 const AesGcmCache = if (aes_gcm_armv8.compiled)

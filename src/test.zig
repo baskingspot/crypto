@@ -2,6 +2,7 @@ const backend = @import("backend.zig");
 
 test {
     _ = backend;
+    _ = @import("aes.zig");
     _ = @import("aes_ct.zig");
     _ = @import("der.zig");
     _ = @import("ed25519.zig");

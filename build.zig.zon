@@ -19,8 +19,8 @@
             .hash = "stdx-0.12.0-CcWegndgGQDZk_VjaOmxKS6jw5rpVBkYNQLCpg3EDOV7",
         },
         .arch = .{
-            .url = "git+https://github.com/baskingspot/arch#40c8879ceba39b437ad6ec6c8a958bd568fb336e",
-            .hash = "arch-0.1.0-cFqf7KzRAQCZMfq8ns2cX159U7Nqds3_2Bj3GYlLRgpI",
+            .url = "https://baskingspot.dev/arch/v0.2.0.tar.gz",
+            .hash = "arch-0.2.0-cFqf7FLUAQDMCVKryt0JzH8WQOAneP7DIXdruJVF7pKZ",
         },
     },
     .paths = .{
