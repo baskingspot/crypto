@@ -101,7 +101,23 @@ capability predicates report this policy. Primitive calls are not refused on
 an approved-only build, so a caller that needs the policy must check
 `supports*` (and `hpke.supports`) before offering an algorithm.
 
-## Before the first request
+## Capability checks
+
+Each primitive has a matching predicate:
+
+- `crypto.supportsAlg(.aes_128_gcm)` checks an `AeadAlgorithm`.
+- `crypto.supportsCurve(.p256)` checks a `CurveId`.
+- `crypto.supportsScheme(.ed25519)` checks a `SignatureAlgorithm`.
+- `crypto.supportsParameterSet(.mlkem768)` checks an ML-KEM `ParameterSet`.
+- `crypto.mldsa.supports` and `crypto.mldsa.supportsSign` check an ML-DSA
+  parameter set.
+
+Call these before you offer an algorithm. The error names can also differ
+where the provider owns the failure: a wrong password from
+`privateKeyFromPemWithPassword` is `InvalidPassword` on native and
+`LibcryptoFailed` on a libcrypto backend.
+
+# Before the first request
 
 The first operation that needs provider randomness can take longer than the
 rest. For example, AWS-LC can initialize its random number generator during
@@ -123,22 +139,6 @@ The provider can keep per-thread state or reseed after a fork. In a prefork
 server, make the call in each worker after the fork. If the provider reports
 failure, the call returns `error.LibcryptoFailed`. Some providers abort
 internally instead.
-
-## Capability checks
-
-Each primitive has a matching predicate:
-
-- `crypto.supportsAlg(.aes_128_gcm)` checks an `AeadAlgorithm`.
-- `crypto.supportsCurve(.p256)` checks a `CurveId`.
-- `crypto.supportsScheme(.ed25519)` checks a `SignatureAlgorithm`.
-- `crypto.supportsParameterSet(.mlkem768)` checks an ML-KEM `ParameterSet`.
-- `crypto.mldsa.supports` and `crypto.mldsa.supportsSign` check an ML-DSA
-  parameter set.
-
-Call these before you offer an algorithm. The error names can also differ
-where the provider owns the failure: a wrong password from
-`privateKeyFromPemWithPassword` is `InvalidPassword` on native and
-`LibcryptoFailed` on a libcrypto backend.
 
 # AEAD
 
