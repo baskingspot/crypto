@@ -14,7 +14,8 @@ buffers and named errors, with no allocator argument.
 
 The API is pre-1.0: pin a release tag, and expect it to move.
 
-- [Backends](#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `crypto.rng.warm()` moves provider RNG setup to startup.
+- [Backends](#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
+- [Before the first request](#before-the-first-request): `crypto.rng.warm()` moves provider RNG setup to startup.
 - [AEAD](#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
 - [Hashing](#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, `hmac` provides prekeyed `Hmac(Hash)` with `HmacSha256` and `HmacSha384`, and `std.crypto.kdf.hkdf.Hkdf` instantiates over the hash types.
 - [scrypt](#scrypt): `scrypt.kdf` derives keys with RFC 7914 scrypt over the active backend, with a caller-set upper bound on log2(N).
@@ -114,6 +115,9 @@ after provider configuration and before the first request.
 Each call draws and discards one byte through `RAND_bytes` on OpenSSL,
 AWS-LC and BoringSSL. Native does nothing. This call does not change the OS
 entropy source that `crypto.entropy.fill` uses.
+
+A successful call does not test key generation. For example, OpenSSL uses
+separate public and private generators. `RAND_bytes` uses the public one.
 
 The provider can keep per-thread state or reseed after a fork. In a prefork
 server, make the call in each worker after the fork. If the provider reports

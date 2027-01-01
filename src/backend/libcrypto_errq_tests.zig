@@ -438,3 +438,25 @@ test "rng warm-up leaves a clean queue and preserves caller errors" {
     try backend.rng.warm();
     try expectQueueMatchesCallerResidue();
 }
+
+test "rng warm-up reports an OpenSSL failure without leaking provider errors" {
+    if (comptime !@hasDecl(c, "RAND_set0_public")) return error.SkipZigTest;
+
+    // TEST-RAND has no seed. Install it only on this thread and reset the
+    // public generator before any other test uses it.
+    const rand = c.EVP_RAND_fetch(null, "TEST-RAND", null) orelse return error.TestUnexpectedResult;
+    defer c.EVP_RAND_free(rand);
+    {
+        const ctx = c.EVP_RAND_CTX_new(rand, null) orelse return error.TestUnexpectedResult;
+        if (c.RAND_set0_public(null, ctx) != 1) {
+            c.EVP_RAND_CTX_free(ctx);
+            return error.TestUnexpectedResult;
+        }
+        defer if (c.RAND_set0_public(null, null) != 1) @panic("Cannot reset the OpenSSL test RNG");
+        c.ERR_clear_error();
+        pushCallerQueueEntries();
+        try testing.expectError(error.LibcryptoFailed, backend.rng.warm());
+        try expectQueueMatchesCallerResidue();
+    }
+    try backend.rng.warm();
+}
