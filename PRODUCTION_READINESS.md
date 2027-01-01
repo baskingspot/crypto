@@ -69,7 +69,7 @@ V1/V2/V3. Other targets keep the std implementations.
 not a FIPS 140-3 validation claim. It hides ChaCha20-Poly1305, X25519, and
 Ed25519. Native and BoringSSL reject the option at compile time. Signature
 verification, ECDSA signing (the scalar is exported and signed in-tree),
-key-path code above the primitive, all randomness, and on OpenSSL the
+key-path code above the primitive, OS entropy from `entropy.fill`, and on OpenSSL the
 transcript hash and EC key construction run outside the linked module.
 Capability predicates (`supports*`, `hpke.supports`, `mldsa.supports*`)
 report the policy; callers gate on them, and primitive calls are not refused
@@ -278,6 +278,10 @@ work on keys and nonces, and P-384 and P-521 ECDH each draw a fresh 32-byte
 blinding seed from `entropy` per call. Fastp routines use up to 56 KiB of
 stack and fastpq signing can reach about 170 KiB; reserve 192 KiB for a fastpq
 signing thread.
+
+The optional `rng.warm()` call draws one byte from the linked provider RNG.
+It does nothing on native. Provider operations such as ML-KEM key generation
+can use that RNG independently of `entropy.fill`.
 
 Entropy uses `arc4random_buf` where libc provides it and Linux `getrandom`
 otherwise; unsupported targets fail at compile time. Short reads and `EINTR`

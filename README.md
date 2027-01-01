@@ -23,7 +23,7 @@ The API is pre-1.0: pin a release tag, and expect it to move.
 
 ## What is in it
 
-- [Backends](https://baskingspot.dev/crypto/#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `active`, `approved_only`, and the `supports*` predicates report what the build can do.
+- [Backends](https://baskingspot.dev/crypto/#backends): `native`, `auto`, `openssl`, `aws-lc`, and `boringssl` choose at build time; `crypto.rng.warm()` moves provider RNG setup to startup.
 - [AEAD](https://baskingspot.dev/crypto/#aead): `aead.init` and `aead.encrypt` and `aead.decrypt` wrap AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305 over a reusable `Context`, and a failed open clears the plaintext.
 - [Hashing](https://baskingspot.dev/crypto/#hashing): `sha2.Sha256`, `sha2.Sha384`, and `sha2.Sha512` follow the std hash interface, `hmac` provides prekeyed `Hmac(Hash)` with `HmacSha256` and `HmacSha384`, and `std.crypto.kdf.hkdf.Hkdf` instantiates over the hash types.
 - [scrypt](https://baskingspot.dev/crypto/#scrypt): `scrypt.kdf` derives keys with RFC 7914 scrypt over the active backend, with a caller-set upper bound on log2(N).

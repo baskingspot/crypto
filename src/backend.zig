@@ -89,7 +89,7 @@ fn activeLibcrypto() Backend {
 ///
 /// This is an algorithm-policy switch, not a validation claim. This package is
 /// not a FIPS 140-3 validated module: signature verification, ECDSA signing,
-/// key-path code above the primitive, all randomness, and on OpenSSL the
+/// key-path code above the primitive, OS entropy from `entropy.fill`, and on OpenSSL the
 /// transcript hash and EC key construction run outside the linked module.
 /// `PRODUCTION_READINESS.md` lists the split.
 pub const approved_only: bool = build_options.crypto_approved_only;
@@ -101,6 +101,20 @@ const Impl = switch (active) {
     .openssl, .@"openssl-approved" => backend_openssl,
     .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
     .boringssl => backend_boringssl,
+};
+
+/// The selected provider's random number generator, separate from `entropy.fill`.
+pub const rng = struct {
+    /// Draw and discard one byte to pay for lazy provider setup before the
+    /// first request. Native does nothing. Each call on libcrypto draws again.
+    /// If the provider reports failure, return `error.LibcryptoFailed`.
+    pub fn warm() error{LibcryptoFailed}!void {
+        if (comptime native_selected) return;
+        backend_openssl.errqEnter();
+        defer backend_openssl.errqExit();
+        var byte: [1]u8 = undefined;
+        if (c_openssl.openssl.RAND_bytes(&byte, byte.len) != 1) return error.LibcryptoFailed;
+    }
 };
 
 /// The KEM module itself, exported as `crypto.kem`.

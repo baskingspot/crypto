@@ -5,6 +5,10 @@ All notable changes to crypto are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `crypto.rng.warm()` moves lazy libcrypto RNG setup to startup. Native does nothing (#72).
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

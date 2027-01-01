@@ -15,6 +15,7 @@ pub const p256 = backend.p256;
 pub const p384 = backend.p384;
 pub const p521 = backend.p521;
 pub const ParameterSet = backend.ParameterSet;
+pub const rng = backend.rng;
 pub const scrypt = backend.scrypt;
 pub const sha2 = backend.sha2;
 pub const sign = backend.sign;

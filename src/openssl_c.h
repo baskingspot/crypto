@@ -49,6 +49,7 @@ size_t baskingspot_evp_aead_ctx_align(void);
 #endif
 #include <openssl/obj_mac.h>
 #include <openssl/pem.h>
+#include <openssl/rand.h>
 #include <openssl/rsa.h>
 #include <openssl/sha.h>
 // X509_PURPOSE_*, for the certificate tests.

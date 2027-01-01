@@ -429,3 +429,12 @@ test "backend error-queue hygiene: failed ML-DSA verify preserves caller entries
 
     try expectQueueMatchesCallerResidue();
 }
+
+test "rng warm-up leaves a clean queue and preserves caller errors" {
+    c.ERR_clear_error();
+    try backend.rng.warm();
+    try testing.expect(c.ERR_get_error() == 0);
+    pushCallerQueueEntries();
+    try backend.rng.warm();
+    try expectQueueMatchesCallerResidue();
+}
