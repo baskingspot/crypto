@@ -31,7 +31,7 @@ The API is pre-1.0: pin a release tag, and expect it to move.
 - [Key agreement](https://baskingspot.dev/crypto/#key-agreement): `x25519`, `p256`, `p384`, and `p521` build keys from raw bytes and derive a shared secret; `ed25519` converts Ed25519 keys to X25519; a low-order or off-curve peer is rejected with `IdentityElement`.
 - [Signatures](https://baskingspot.dev/crypto/#signatures): `sign` loads keys, signs, and verifies ECDSA P-256, P-384, and P-521, RSA-PSS, and Ed25519; `ecdsa` and `rsa` expose the primitive layers directly, including RSA-OAEP encryption.
 - [Key formats](https://baskingspot.dev/crypto/#key-formats): `sign` loads PKCS#8, SEC1, PKCS#1, SPKI, and PBES2-encrypted PEM, and `key_encode` writes PKCS#8 and SPKI PEM or DER into caller buffers.
-- [Certificates](https://baskingspot.dev/crypto/#certificates): `x509.selfSignedDer` encodes and signs a self-signed P-256 or Ed25519 certificate into a caller buffer.
+- [Certificates](https://baskingspot.dev/crypto/#certificates): `x509.selfSignedDer` supports P-256, P-384, and Ed25519. `x509.issueDer` signs P-384 client or server leaves with a test CA.
 - [ML-KEM](https://baskingspot.dev/crypto/#ml-kem): `kem` runs FIPS 203 ML-KEM-768 and ML-KEM-1024 key generation, deterministic seeds, encapsulation, and implicit-rejection decapsulation.
 - [HPKE](https://baskingspot.dev/crypto/#hpke): `hpke` runs RFC 9180 base mode with HKDF-SHA256 and ChaCha20-Poly1305 for the age recipient KEMs `mlkem768x25519`, `p256`, and `mlkem768p256`.
 - [ML-DSA](https://baskingspot.dev/crypto/#ml-dsa): `mldsa` signs and verifies FIPS 204 pure-mode ML-DSA-44, ML-DSA-65, and ML-DSA-87 with a context string up to 255 bytes.
@@ -43,7 +43,7 @@ Not implemented:
 
 - Legacy encrypted PEM on native: `EncryptedPrivateKeyUnsupported`; use PBES2/PBKDF2 PKCS#8 PEM.
 - Key generation for ECDSA, Ed25519, and RSA: pass raw scalars or seeds; `scute keygen` builds test keys above the facade.
-- X.509 parsing beyond key pairing: `privateKeyPairsWithCertificate` checks one leaf certificate, and `x509` only writes self-signed certificates; the library has no chain validation, CSR, or issuance.
+- General X.509 chain validation and CSRs. `x509.issueDer` accepts only the P-384 test CA profile.
 - Streaming AEAD: `aead.encrypt` and `aead.decrypt` handle one message per call and do not manage nonces.
 - RSA keys outside 2048-4096 bits or with more than two primes, and RSA key encoding in `key_encode`.
 - HPKE modes and ML-DSA pre-hash mode: `hpke` covers base mode with HKDF-SHA256 and ChaCha20-Poly1305 only, `kem` is pure ML-KEM and the hybrid KEMs are under `hpke.kem`, and `mldsa` is pure mode with an optional context.

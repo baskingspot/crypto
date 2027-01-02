@@ -127,9 +127,9 @@ lint:
     ziglint
     baskingspot-lint src build.zig
     ziglint fmt --check src docs/examples build.zig build.zig.zon
-    ruff check tools/check_asm.py
-    ruff format --check tools/check_asm.py
-    ty check tools/check_asm.py
+    ruff check tools
+    ruff format --check tools
+    ty check tools
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml tools/asm_sources.toml .github .oxfmtrc.jsonc
     actionlint
@@ -140,7 +140,7 @@ lint:
 [group("lint")]
 fmt:
     ziglint fmt src docs/examples build.zig build.zig.zon
-    ruff format tools/check_asm.py
+    ruff format tools
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md PRODUCTION_READINESS.md docs/content docs/config.toml tools/asm_sources.toml .github .oxfmtrc.jsonc
     just --fmt
@@ -182,6 +182,7 @@ check-scute:
     zig build -Doptimize=fast
     ./zig-out/bin/scute info > /dev/null
     bash tools/scute_cli_test.sh ./zig-out/bin/scute
+    python3 tools/scute_mtls_test.py ./zig-out/bin/scute
 
 [doc("Build the scute Nix package in the sandbox with no network, and run it")]
 [group("test")]

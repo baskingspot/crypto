@@ -8,6 +8,7 @@ All notable changes to crypto are recorded here. The format follows
 ### Added
 
 - `crypto.rng.warm()` moves lazy libcrypto RNG setup to startup. Native does nothing (#72).
+- `crypto.x509.issueDer`, `scute cert ca`, and `scute cert sign` support P-384 test certificates for mutual TLS with URI SANs (#69).
 
 ## [0.2.0] - 2026-12-28
 

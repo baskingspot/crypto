@@ -35,6 +35,7 @@ below and in that record. No open GitHub issues remain.
 | Ed25519 to X25519                  | Proven                          | Independent conversion vectors, small-order and invalid encodings |
 | AES key schedule                   | Proven                          | FIPS 197 vectors, no secret-indexed tables                        |
 | Self-signed X.509                  | Proven for the seam             | libcrypto and `std.crypto.Certificate` verification, pinned bytes |
+| P-384 test CA and TLS leaves       | Test profile only               | `std.crypto.Certificate`, OpenSSL, and local mutual TLS           |
 | scute CLI                          | Built and installed             | `just check-scute` (round-trip CLI tests), `just package`         |
 | Security review                    | Reviewed                        | Independent reviews at refs `3527720` and `0c7fc5a`               |
 
@@ -190,14 +191,22 @@ is unsupported on native; encrypted PKCS#8 DER is rejected by
 through SPKI DER or PEM, and `privateKeyPairsWithCertificate` checks a private
 key against one leaf certificate.
 
-`x509.selfSignedDer` writes self-signed P-256 and Ed25519 certificates. Its
-output is checked by `std.crypto.Certificate` on every lane, and by each linked
+`x509.selfSignedDer` writes self-signed P-256, P-384, and Ed25519 certificates.
+For P-256 and Ed25519, the output is checked by `std.crypto.Certificate` on every lane, and by each linked
 libcrypto's parser and path verifier for TLS client and server purposes,
 hostname, and IP address. A pinned SHA-256 of the DER holds every backend to
 the same bytes. AWS-LC and BoringSSL verify an `end_entity` certificate against
 itself only with `X509_V_FLAG_PARTIAL_CHAIN`; a `ca` certificate needs no flag.
 `std.crypto.Certificate` does not check extensions other than the subject
 alternative name.
+
+`x509.issueDer` accepts a self-signed P-384 test CA without SANs or extended
+key usage (#69). It checks the CA profile and self-signature against the
+supplied key. It issues only P-384 end entities. `src/x509.zig` checks the
+URI tag and bytes, authority key identifier, validity bounds, and key matches.
+`tools/scute_mtls_test.py` uses fresh keys and strict OpenSSL path checks.
+It checks both TLS roles, rejects the opposite role, and runs a mutual TLS
+handshake with memory BIOs. It also checks that a key mismatch leaves no files.
 
 Safe-mode fuzzing feeds variable-length inputs through 8192 bytes, the PEM
 decoder's DER capacity; generated encrypted-PKCS#8 armor reaches 10999-byte
@@ -342,8 +351,8 @@ The evidence lives beside the code, mostly under `src/`:
   `src/backend/native_key_loader_tests.zig`, `src/backend/encrypted_key.zig`,
   `src/rsa_oaep_wycheproof.zig`, `src/scrypt_tests.zig`, and
   `src/backend/native_fuzz_tests.zig`.
-- Self-signed certificates: `src/x509.zig`, `src/der.zig`, and
-  `src/backend/libcrypto_x509_tests.zig`.
+- Certificates: `src/x509.zig`, `src/der.zig`, `src/backend/libcrypto_x509_tests.zig`,
+  and `tools/scute_mtls_test.py`.
 - HPKE and Ed25519 conversion: `src/hpke.zig`, `src/ed25519_convert.zig`, and
   `src/scrypt_params.zig`.
 - Post-quantum: `src/mlkem_native.zig`, `src/mldsa_native.zig`,
@@ -485,8 +494,9 @@ No open GitHub issues. The known limits and evidence gaps are:
   PBES2/PBKDF2 PEM.
 - The library takes raw scalars and seeds. It has no key generation API for
   ECDSA, Ed25519, or RSA; `scute keygen` builds test keys above the facade.
-- `privateKeyPairsWithCertificate` only checks a private key against a leaf
-  certificate. There is no chain validation, CSR, or issuance.
+- `privateKeyPairsWithCertificate` only checks a key match. `x509.issueDer`
+  supports the P-384 test CA profile only. The library does not validate a
+  trust path, create CSRs, or track serial numbers.
 - AEAD seals or opens one message per call. It has no streaming API and does
   not manage nonces.
 - RSA covers two-prime moduli from 2048 to 4096 bits. Multi-prime keys return

@@ -154,7 +154,7 @@ fn printTopUsage() void {
         \\  open          decrypt and verify AEAD ciphertext
         \\  keygen        generate raw keypair (x25519, p256, p384, p521, ed25519, ml-dsa-*)
         \\  key-encode    convert raw P-256/P-384/P-521/Ed25519 keys to PKCS#8/SPKI PEM or DER
-        \\  cert          generate a self-signed test certificate and its key
+        \\  cert          generate a self-signed certificate, test CA, or signed TLS leaf
         \\  dh            compute raw ECDH shared secret (x25519, p256, p384, p521)
         \\  sign          sign data with a PEM/DER or raw private key
         \\  verify        verify a signature with a PEM/DER or raw public key
@@ -1012,125 +1012,98 @@ fn cmdKeygen(gpa: Allocator, io: Io, args: *cli.Args) !u8 {
 }
 
 fn cmdCert(arena: Allocator, io: Io, args: *cli.Args) !u8 {
-    const first = args.next() orelse {
-        err.print("scute cert: expected 'self-signed'\n", .{});
-        return 2;
-    };
-    switch (first) {
-        .positional => |sub| {
-            if (!mem.eql(u8, sub, "self-signed")) {
-                err.print("scute cert: unknown subcommand '{s}'\n", .{sub});
-                return 2;
-            }
-        },
+    const first = args.next() orelse return certUsageError("expected self-signed, ca, or sign");
+    const command = switch (first) {
+        .positional => |sub| std.meta.stringToEnum(std.meta.Tag(cert.Mode), sub) orelse
+            return certUsageError("unknown subcommand"),
         .option => |opt| {
-            if (opt.isSwitch("help", 'h')) {
-                printCertUsage();
-                return 0;
-            }
-            err.print("scute cert: unknown option before subcommand\n", .{});
-            return 2;
+            if (opt.isSwitch("help", 'h')) return printCertUsage();
+            return certUsageError("expected a subcommand before options");
         },
-    }
-
-    var alg: []const u8 = "p256";
-    var cn: []const u8 = "localhost";
-    var raw_sans: std.ArrayList([]const u8) = .empty;
+    };
+    var cn: ?[]const u8 = null;
+    var sans: std.ArrayList(crypto.x509.San) = .empty;
     var prefix: ?[]const u8 = null;
     var force = false;
-
+    var ca: ?[]const u8 = null;
+    var ca_key: ?[]const u8 = null;
+    var purpose: ?crypto.x509.Purpose = null;
     while (args.next()) |tok| switch (tok) {
-        .positional => |p| {
-            err.print("scute cert self-signed: unexpected argument '{s}'\n", .{p});
-            return 2;
-        },
+        .positional => return certUsageError("unexpected argument"),
         .option => |opt| {
-            if (opt.isSwitch("help", 'h')) {
-                printCertUsage();
-                return 0;
-            } else if (opt.is("alg", 'a')) {
-                alg = args.takeValue(opt) orelse return 2;
-            } else if (opt.is("cn", null)) {
-                cn = args.takeValue(opt) orelse return 2;
-            } else if (opt.is("san", null)) {
-                const value = args.takeValue(opt) orelse return 2;
-                try raw_sans.append(arena, value);
-            } else if (opt.is("out", 'o')) {
-                prefix = args.takeValue(opt) orelse return 2;
-            } else if (opt.isSwitch("force", null)) {
+            if (opt.isSwitch("help", 'h')) return printCertUsage();
+            if (command == .@"self-signed" and opt.isSwitch("force", null)) {
                 force = true;
-            } else {
-                err.print("scute cert self-signed: unknown option\n", .{});
-                return 2;
+                continue;
             }
+            const value = args.takeValue(opt) orelse return certUsageError("missing option value");
+            if (opt.is("cn", null)) {
+                if (!crypto.x509.isValidCommonName(value)) return certUsageError("invalid --cn");
+                cn = value;
+            } else if (opt.is("out", 'o')) {
+                prefix = value;
+            } else if (command != .ca and opt.is("san", null)) {
+                const san = cert.parseSan(value) catch return certUsageError("invalid --san");
+                try sans.append(arena, san);
+            } else if (command == .@"self-signed" and opt.is("alg", 'a')) {
+                if (!mem.eql(u8, value, "p256")) return certUsageError("expected --alg p256");
+            } else if (command != .@"self-signed" and opt.is("key", null)) {
+                if (!mem.eql(u8, value, "p384")) return certUsageError("expected --key p384");
+            } else if (command == .sign and opt.is("ca", null) and ca == null) {
+                ca = value;
+            } else if (command == .sign and opt.is("ca-key", null) and ca_key == null) {
+                ca_key = value;
+            } else if (command == .sign and opt.is("eku", null) and purpose == null) {
+                purpose = certPurpose(value) orelse return certUsageError("invalid --eku");
+            } else return certUsageError("unexpected option");
         },
     };
-
-    if (!mem.eql(u8, alg, "p256")) {
-        err.print(
-            "scute cert self-signed: unsupported --alg '{s}'; only p256 is supported\n",
-            .{alg},
-        );
-        return 2;
-    }
-    if (!crypto.x509.isValidCommonName(cn)) {
-        err.print(
-            "scute cert self-signed: --cn must be 1-64 UTF-8 characters " ++
-                "without control characters\n",
-            .{},
-        );
-        return 2;
-    }
-    const out_prefix = prefix orelse {
-        err.print("scute cert self-signed: --out <prefix> is required\n", .{});
-        return 2;
+    if (command == .sign and sans.items.len == 0) return certUsageError("sign requires --san");
+    const mode: cert.Mode = switch (command) {
+        .@"self-signed" => .{ .@"self-signed" = force },
+        .ca => .ca,
+        .sign => .{ .sign = .{
+            .ca = ca orelse return certUsageError("sign requires --ca"),
+            .ca_key = ca_key orelse return certUsageError("sign requires --ca-key"),
+            .purpose = purpose orelse return certUsageError("sign requires --eku"),
+        } },
     };
-
-    var sans: std.ArrayList(crypto.x509.San) = .empty;
-    if (raw_sans.items.len == 0) {
-        try sans.append(arena, try cert.parseSan("dns:localhost"));
-        try sans.append(arena, try cert.parseSan("ip:127.0.0.1"));
-    } else {
-        for (raw_sans.items) |raw| {
-            const san = cert.parseSan(raw) catch {
-                err.print(
-                    "scute cert self-signed: invalid --san '{s}'; " ++
-                        "expected dns:<name> or ip:<address>\n",
-                    .{raw},
-                );
-                return 2;
-            };
-            try sans.append(arena, san);
-        }
-    }
-
-    cert.generate(arena, io, .{
-        .cn = cn,
+    try cert.generate(arena, io, &.{
+        .mode = mode,
+        .cn = cn orelse mode.defaultName(),
         .sans = sans.items,
-        .prefix = out_prefix,
-        .force = force,
-    }) catch |e| {
-        err.print("scute cert self-signed: {s}\n", .{@errorName(e)});
-        return 1;
-    };
+        .prefix = prefix orelse return certUsageError("--out <prefix> is required"),
+    });
     return 0;
 }
 
-fn printCertUsage() void {
+fn certPurpose(value: []const u8) ?crypto.x509.Purpose {
+    if (mem.eql(u8, value, "serverAuth")) return .server_auth;
+    if (mem.eql(u8, value, "clientAuth")) return .client_auth;
+    return null;
+}
+
+fn certUsageError(message: []const u8) u8 {
+    err.print("scute cert: {s}\n", .{message});
+    return 2;
+}
+
+fn printCertUsage() u8 {
     out.writeAll(
-        \\usage: scute cert self-signed [--alg p256] [--cn <name>]
-        \\                              [--san dns:<name>] [--san ip:<address>]
-        \\                              --out <prefix> [--force]
+        \\usage: scute cert self-signed [--alg p256] [--cn <name>] [--san <name>]
+        \\                             --out <prefix> [--force]
+        \\       scute cert ca [--key p384] [--cn <name>] --out <prefix>
+        \\       scute cert sign [--key p384] [--cn <name>] --ca <ca.crt> --ca-key <ca.key>
+        \\                       --eku serverAuth|clientAuth --san <name> --out <prefix>
         \\
-        \\Generate a P-256 key and a self-signed X.509 v3 certificate.
-        \\Writes <prefix>.key (PKCS#8 PEM), <prefix>.pub (SPKI PEM),
-        \\<prefix>.crt (PEM), and <prefix>.crt.der (DER).
-        \\Defaults: --cn localhost, --san dns:localhost, --san ip:127.0.0.1.
-        \\--cn is at most 64 characters; DNS SANs use LDH labels with an optional
-        \\leading "*." wildcard. <prefix>.key is created 0600 and --force is needed
-        \\to overwrite it.
+        \\Use only test keys. For sign, use a CA from scute cert ca (PEM or DER).
+        \\Repeat --san for dns:<name>, ip:<address>, or uri:<scheme>://<host>/<path>.
+        \\The self-signed defaults are P-256, CN localhost, dns:localhost, and ip:127.0.0.1.
+        \\Each command writes a new .key (PKCS#8 PEM, 0600), .pub (SPKI PEM),
+        \\.crt (PEM), and .crt.der (DER). Use separate prefixes for the CA and leaves.
         \\
     );
+    return 0;
 }
 
 fn emitPemKeypair(
